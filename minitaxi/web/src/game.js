@@ -217,8 +217,8 @@
     if (G.fuel <= 0) input.gas = 0;
     if (input.gas) p.v += ACC * input.gas * dt * (p.v < 0 ? 3 : 1);
     G.braking = !!input.brake && p.v > .05;
-    if (input.brake && p.v > 2.5 && p.occ) p.occ.harsh = (p.occ.harsh || 0) + dt;   /* a passenger feels hard braking */
-    if (input.brake) { if (p.v > .05) p.v -= BRK * perf('brake') * (1 - (G.rain || 0) * .3 * perf('grip')) * dt; else p.v = Math.max(-1.5, p.v - 1.8 * dt); }
+    if (input.brake > .6 && p.v > 2.5 && p.occ) p.occ.harsh = (p.occ.harsh || 0) + dt;   /* a passenger feels hard braking */
+    if (input.brake) { if (p.v > .05) p.v -= BRK * Math.min(1, input.brake * 1.15) * perf('brake') * (1 - (G.rain || 0) * .3 * perf('grip')) * dt; else p.v = Math.max(-1.5, p.v - 1.8 * dt); }
     if (!input.gas && !input.brake) p.v -= p.v * DRAG * dt + Math.sign(p.v) * Math.min(Math.abs(p.v), .6 * dt);
     if (p.v > max) p.v -= Math.min(p.v - max, 5 * dt);
     var turn = input.steer * 2.3 * MT.clamp(p.v / 1.2, -1, 1); p.a += turn * dt;

@@ -42,6 +42,14 @@
   function bind(id, on) { var el = $(id); var set = function (v) { return function (e) { e.preventDefault(); if (v) { held[id] = e.pointerId; try { el.setPointerCapture(e.pointerId); } catch (er) {} } else if (held[id] === e.pointerId) delete held[id]; el.classList.toggle('on', !!held[id]); apply(); }; };
     el.addEventListener('pointerdown', set(true)); el.addEventListener('pointerup', set(false)); el.addEventListener('pointercancel', set(false)); el.addEventListener('lostpointercapture', set(false)); }
   ['b-left', 'b-right', 'b-gas', 'b-brake'].forEach(function (id) { bind(id); });
+  /* pedals are analog, as real ones are: where the finger rests sets how far the pedal goes down - near the bottom (the heel
+     end of an organ-type pedal) a light touch of 35%, at the top all the way. Slide the finger to ease on or off: braking
+     gently keeps a passenger comfortable, only a hard stop (over 60%) jolts them */
+  var pedal = { 'b-gas': 0, 'b-brake': 0 };
+  ['b-gas', 'b-brake'].forEach(function (id) { var el = $(id);
+    var at = function (e) { if (held[id] !== e.pointerId) return; var r = el.getBoundingClientRect(), f = 1 - (e.clientY - r.top) / (r.height - 16); pedal[id] = Math.max(.35, Math.min(1, .35 + .65 * f / .85)); el.style.setProperty('--p', pedal[id]); apply(); };
+    el.addEventListener('pointerdown', at); el.addEventListener('pointermove', at);
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (ev) { el.addEventListener(ev, function () { if (held[id] == null) { pedal[id] = 0; el.style.setProperty('--p', 0); } }); }); });
   var hornEl = $('b-horn'), hornSet = function (v) { return function (e) { e.preventDefault(); hornEl.classList.toggle('on', v); MT.audio && MT.audio.horn(v); }; };   // the horn sounds while held
   hornEl.addEventListener('pointerdown', hornSet(true)); ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) { hornEl.addEventListener(ev, hornSet(false)); });
   addEventListener('keydown', function (e) { if (e.key === 'h' && !e.repeat) MT.audio && MT.audio.horn(true); }); addEventListener('keyup', function (e) { if (e.key === 'h') MT.audio && MT.audio.horn(false); });
@@ -63,7 +71,7 @@
     wG.setAttribute('transform', 'rotate(' + wRot.toFixed(1) + ')'); requestAnimationFrame(wLoop); })(0);
   function steerUI() { var w = steerMode === 'wheel'; wEl.hidden = !w; $('b-left').hidden = $('b-right').hidden = w; $('b-horn').style.left = w ? 'calc(186px + env(safe-area-inset-left))' : ''; $('p-steer').textContent = '조향 · ' + (w ? '핸들' : '좌우 버튼'); if (!w) { wRot = 0; wId = null; } apply(); }
   $('p-steer').addEventListener('click', function () { steerMode = steerMode === 'wheel' ? 'buttons' : 'wheel'; try { localStorage.setItem('minitaxi.steer', steerMode); } catch (e) {} steerUI(); });
-  function apply() { var i = MT.input, kb = (keys.right ? 1 : 0) - (keys.left ? 1 : 0); if (steerMode === 'wheel') { i.steer = wRot ? wRot / WMAX : kb; i.wheel = wRot ? wRot * Math.PI / 180 : null; } else { i.wheel = null; i.steer = ((held['b-right'] != null || keys.right) ? 1 : 0) - ((held['b-left'] != null || keys.left) ? 1 : 0); } i.gas = (held['b-gas'] != null || keys.up) ? 1 : 0; i.brake = (held['b-brake'] != null || keys.down) ? 1 : 0; }
+  function apply() { var i = MT.input, kb = (keys.right ? 1 : 0) - (keys.left ? 1 : 0); if (steerMode === 'wheel') { i.steer = wRot ? wRot / WMAX : kb; i.wheel = wRot ? wRot * Math.PI / 180 : null; } else { i.wheel = null; i.steer = ((held['b-right'] != null || keys.right) ? 1 : 0) - ((held['b-left'] != null || keys.left) ? 1 : 0); } i.gas = keys.up ? 1 : held['b-gas'] != null ? pedal['b-gas'] || 1 : 0; i.brake = keys.down ? 1 : held['b-brake'] != null ? pedal['b-brake'] || 1 : 0; }
   setTimeout(steerUI, 0);
   var KM = { ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', ArrowUp: 'up', w: 'up', ArrowDown: 'down', s: 'down' };
   addEventListener('keydown', function (e) { if (KM[e.key]) { keys[KM[e.key]] = true; apply(); e.preventDefault(); } });

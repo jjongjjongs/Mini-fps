@@ -38,6 +38,11 @@
   #b-brake { right: calc(116px + env(safe-area-inset-right)); bottom: 18px; width: 82px; height: 82px; border-color: rgba(224, 80, 63, .7); }
   #b-wheel { position: absolute; pointer-events: auto; touch-action: none; left: calc(8px + env(safe-area-inset-left)); bottom: 6px; width: 170px; height: 170px; opacity: .9; }
   #b-wheel svg { width: 100%; height: 100%; display: block; } #b-wheel.on { opacity: 1; }
+  .btn.pedal, .btn.pedal.on { background: none; border: none; flex-direction: column; justify-content: flex-end; gap: 2px; perspective: 260px; }
+  .pedal .pd { flex: 1; width: 100%; transform-origin: 50% 100%; transform: rotateX(calc(var(--p, 0) * 34deg)); filter: brightness(calc(1 - var(--p, 0) * .3)) drop-shadow(0 3px 0 rgba(0,0,0,.5)); }
+  .pedal svg { width: 100%; height: 100%; display: block; } .pedal span { font-size: 11px; color: #fff; text-shadow: 0 1px 2px #000; white-space: nowrap; }
+  .pedal::after { content: ''; position: absolute; left: -9px; bottom: 16px; width: 5px; height: calc((100% - 16px) * var(--p, 0)); background: var(--pc); border-radius: 2px; }
+  #b-gas.pedal { width: 70px; height: 150px; --pc: #3cc070; } #b-brake.pedal { width: 108px; height: 104px; right: calc(104px + env(safe-area-inset-right)); --pc: #e0503f; }
   #b-horn { left: calc(206px + env(safe-area-inset-left)); bottom: 30px; width: 58px; height: 58px; font-size: 18px; border-radius: 50%; border-color: rgba(242, 194, 48, .7); }
   #b-pause { right: calc(136px + env(safe-area-inset-right)); top: 10px; width: 42px; height: 38px; font-size: 16px; }
   #b-cam { right: calc(136px + env(safe-area-inset-right)); top: 54px; width: 42px; height: 38px; font-size: 11px; line-height: 1.05; flex-direction: column; }
@@ -93,7 +98,7 @@
     <rect x="-9" y="-6" width="18" height="10" fill="#f2c230"/><rect x="-9" y="-1" width="18" height="2" fill="#111"/>
     <rect x="-4" y="-58" width="8" height="13" fill="#f2c230"/>
   </g></svg></div>
-  <div id="b-brake" class="btn">브레이크<br>/후진</div><div id="b-gas" class="btn">가속</div>
+  <div id="b-brake" class="btn pedal"><div class="pd"><svg viewBox="0 0 100 80"><rect x="2" y="2" width="96" height="76" rx="8" fill="#8a8f99"/><rect x="7" y="7" width="86" height="66" rx="5" fill="#1d1f24"/><rect x="13" y="13" width="74" height="3" fill="#3a3d45"/><rect x="13" y="21" width="74" height="3" fill="#3a3d45"/><rect x="13" y="29" width="74" height="3" fill="#3a3d45"/><rect x="13" y="37" width="74" height="3" fill="#3a3d45"/><rect x="13" y="45" width="74" height="3" fill="#3a3d45"/><rect x="13" y="53" width="74" height="3" fill="#3a3d45"/><rect x="13" y="61" width="74" height="3" fill="#3a3d45"/><rect x="13" y="69" width="74" height="3" fill="#3a3d45"/></svg></div><span>브레이크·후진</span></div><div id="b-gas" class="btn pedal"><div class="pd"><svg viewBox="0 0 60 120"><rect x="2" y="2" width="56" height="116" rx="7" fill="#8a8f99"/><rect x="6" y="6" width="48" height="108" rx="4" fill="#1d1f24"/><rect x="11" y="12" width="38" height="3" fill="#3a3d45"/><rect x="11" y="19" width="38" height="3" fill="#3a3d45"/><rect x="11" y="26" width="38" height="3" fill="#3a3d45"/><rect x="11" y="33" width="38" height="3" fill="#3a3d45"/><rect x="11" y="40" width="38" height="3" fill="#3a3d45"/><rect x="11" y="47" width="38" height="3" fill="#3a3d45"/><rect x="11" y="54" width="38" height="3" fill="#3a3d45"/><rect x="11" y="61" width="38" height="3" fill="#3a3d45"/><rect x="11" y="68" width="38" height="3" fill="#3a3d45"/><rect x="11" y="75" width="38" height="3" fill="#3a3d45"/><rect x="11" y="82" width="38" height="3" fill="#3a3d45"/><rect x="11" y="89" width="38" height="3" fill="#3a3d45"/><rect x="11" y="96" width="38" height="3" fill="#3a3d45"/><rect x="11" y="103" width="38" height="3" fill="#3a3d45"/></svg></div><span>가속</span></div>
   <div id="b-horn" class="btn">빵</div>
   <div id="b-pause" class="btn">❚❚</div>
   <div id="b-cam" class="btn">시점<br><span id="cam-l">운전석</span></div>
