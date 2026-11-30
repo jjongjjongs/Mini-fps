@@ -206,7 +206,7 @@
     var p = G.car, c = at(p.x, p.y), rough = c === T.GRASS || c === T.FIELD || c === T.PATH, walk = c === T.WALK, max = rough ? 1.4 : walk ? 2.2 : MAXV;
     if (G.fuel <= 0) input.gas = 0;
     if (input.gas) p.v += ACC * input.gas * dt * (p.v < 0 ? 3 : 1);
-    if (input.brake) { if (p.v > .05) p.v -= BRK * dt; else p.v = Math.max(-1.5, p.v - 1.8 * dt); }
+    if (input.brake) { if (p.v > .05) p.v -= BRK * (1 - (G.rain || 0) * .3) * dt; else p.v = Math.max(-1.5, p.v - 1.8 * dt); }
     if (!input.gas && !input.brake) p.v -= p.v * DRAG * dt + Math.sign(p.v) * Math.min(Math.abs(p.v), .6 * dt);
     if (p.v > max) p.v -= Math.min(p.v - max, 5 * dt);
     var turn = input.steer * 2.3 * MT.clamp(p.v / 1.2, -1, 1); p.a += turn * dt;
@@ -230,9 +230,17 @@
   }
   var bump = 0;
 
+  /* the weather: every few minutes it may turn to rain (about one spell in three) or clear up; rain comes and goes gradually */
+  function weather(dt) {
+    if (G.rainTarget == null) { G.rainTarget = 0; G.rain = 0; G.wxT = 200 + Math.random() * 200; }
+    G.wxT -= dt; if (G.wxT <= 0) { var was = G.rainTarget; G.rainTarget = Math.random() < .35 ? .55 + Math.random() * .45 : 0; G.wxT = 240 + Math.random() * 360;
+      if (G.rainTarget && !was) toast('비가 내리기 시작합니다 · 길이 젖어 미끄러워요', 3); else if (!G.rainTarget && was) toast('비가 그쳤습니다', 2.5); }
+    G.rain += MT.clamp(G.rainTarget - G.rain, -dt / 25, dt / 25);
+  }
   // ---- one step of the world ----
   function step(dt) {
     G.clock += dt * 20 / 60;   /* 1 real second = 20 game seconds: a day is 72 real minutes */
+    weather(dt);
     G.sigT = (G.sigT || 0) + dt; sigStep++; G.nearFare = nearestFare();
     var p = G.car, moved = updCar(dt), i;
     redLight(p);

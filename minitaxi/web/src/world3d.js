@@ -4,7 +4,7 @@
 // Cameras: behind the taxi, as when driving in GTA (default), or the driver's seat.
 'use strict';
 (function () {
-  var M = 5, T = MT.T, V = MT.view = { mode: 'chase' }, THR = window.THREE;
+  var M = 5, T = MT.T, V = MT.view = { mode: 'chase', windT: { value: 0 }, gust: { value: 0 } }, THR = window.THREE;
   var renderer, scene, cam, sun, hemi, C, PIX = 2, chunks = {}, CH = 32, mats = {}, labels = null, carGeo = {}, pedTex = new Map(), objs = { npc: new Map(), ped: new Map(), fare: new Map() };
   var tmpV = new THR.Vector3(), tmpL = new THR.Vector3(), camPos = new THR.Vector3(), camLook = new THR.Vector3(), first = true;
 
@@ -193,7 +193,10 @@
     labels.tex = tex(labels.cv.c); var lmat = new THR.MeshLambertMaterial({ map: labels.tex, emissive: 0xffffff, emissiveMap: labels.tex, emissiveIntensity: .15, polygonOffset: true, polygonOffsetFactor: -2 }); mats.label = lmat; scene.add(new THR.Mesh(lab.geo(), lmat));
     // trees: one instanced mesh (a trunk and two blocky crowns), lamps likewise; lamp heads glow at night
     var tg = new GB(); tg.box(-.25, 0, -.25, .25, 2.2, .25, rgb('#6b4a2f')); tg.box(-1.6, 2, -1.6, 1.6, 4.2, 1.6, rgb('#3f8a3a')); tg.box(-1.1, 4.2, -1.1, 1.1, 5.4, 1.1, rgb('#56a548'));
-    var tm = new THR.InstancedMesh(tg.geo(), lm, trees.length), mt = new THR.Matrix4(), qq = new THR.Quaternion(), sv = new THR.Vector3();
+    /* the crowns sway in the wind (more in the rain); the trunk's foot stays put */
+    var treeMat = new THR.MeshLambertMaterial({ vertexColors: true }); treeMat.onBeforeCompile = function (sh) { sh.uniforms.uTime = V.windT; sh.uniforms.uGust = V.gust;
+      sh.vertexShader = 'uniform float uTime; uniform float uGust;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n float sw = max(0., position.y - 1.8) * (.05 + .07 * uGust); vec3 ip = vec3(instanceMatrix[3][0], 0., instanceMatrix[3][2]);\n transformed.x += sin(uTime * 1.6 + ip.x * .23 + ip.z * .11) * sw; transformed.z += cos(uTime * 1.2 + ip.z * .19) * sw * .6;'); };
+    var tm = new THR.InstancedMesh(tg.geo(), treeMat, trees.length), mt = new THR.Matrix4(), qq = new THR.Quaternion(), sv = new THR.Vector3();
     trees.forEach(function (t, k) { var s = t[2]; qq.setFromAxisAngle(new THR.Vector3(0, 1, 0), (t[0] * 3 + t[1]) % 6.28); mt.compose(new THR.Vector3(t[0], 0, t[1]), qq, sv.set(s, s, s)); tm.setMatrixAt(k, mt); });
     tm.castShadow = true; scene.add(tm);
     var lg = new GB(); lg.box(-.12, 0, -.12, .12, 6, .12, rgb('#3d4248')); lg.box(-.12, 5.8, -.12, 1.6, 6, .12, rgb('#3d4248'));
@@ -201,9 +204,30 @@
     var lh = new THR.InstancedMesh(hg.geo(), new THR.MeshBasicMaterial({ color: 0x8a8a80 }), lamps.length); mats.lampHead = lh.material;
     lamps.forEach(function (l, k) { var rot = ((Math.round(l[0] / M) + Math.round(l[1] / M)) % 4) * Math.PI / 2; qq.setFromAxisAngle(new THR.Vector3(0, 1, 0), rot); mt.compose(new THR.Vector3(l[0], 0, l[1]), qq, sv.set(1, 1, 1)); lpm.setMatrixAt(k, mt); lh.setMatrixAt(k, mt); });
     scene.add(lpm); scene.add(lh);
+    /* at night each street lamp throws a warm pool on the ground under its head: a stepped pixel disc added on top of the
+       ground (no real light: dozens of lights would be too much for a phone), brighter on a wet road */
+    var pg2 = new THR.PlaneGeometry(10, 10); pg2.rotateX(-Math.PI / 2); pg2.translate(1.45, .07, 0);
+    var pool = new THR.InstancedMesh(pg2, new THR.MeshBasicMaterial({ map: glowTex(32, [[1, .1], [.8, .22], [.6, .38], [.4, .55]]), color: 0xffd9a0, transparent: true, opacity: 0, blending: THR.AdditiveBlending, depthWrite: false, fog: true, polygonOffset: true, polygonOffsetFactor: -3 }), lamps.length);
+    lamps.forEach(function (l, k) { lpm.getMatrixAt(k, mt); pool.setMatrixAt(k, mt); }); pool.renderOrder = 2; scene.add(pool); mats.pool = pool.material;
+    buildWater();
     buildSignals(lm);
     // the far ground beyond the map, and a water plane a little below the street so the river reads as a river
     var far = new THR.Mesh(new THR.PlaneGeometry(4000, 4000), new THR.MeshLambertMaterial({ color: 0x4f7a3f })); far.rotation.x = -Math.PI / 2; far.position.set(C.N * M / 2, -1.2, C.N * M / 2);   /* well below the street: closer, its depth fights the ground's on phones with coarse depth buffers */ scene.add(far); V.far = far;
+  }
+
+  /* a round glow in pixel rings: rings = [[radius 0..1, strength], ...] from the edge inwards */
+  function glowTex(n, rings) { var c = MT.canvas(n, n), x = c.x, img = x.createImageData(n, n);
+    for (var y = 0; y < n; y++) for (var i = 0; i < n; i++) { var r = Math.hypot(i + .5 - n / 2, y + .5 - n / 2) / (n / 2), a = 0; rings.forEach(function (q) { if (r <= q[0]) a = q[1]; }); var o = (y * n + i) * 4; img.data[o] = img.data[o + 1] = img.data[o + 2] = Math.round(a * 255); img.data[o + 3] = 255; }
+    x.putImageData(img, 0, 0); var t = new THR.CanvasTexture(c.c); t.magFilter = t.minFilter = THR.NearestFilter; t.generateMipmaps = false; return t; }
+  V.glowTex = glowTex;
+  /* the river: a layer over the water tiles whose pixel ripples drift with the current */
+  var waterTex = null;
+  function buildWater() {
+    var c = MT.canvas(32, 32), x = c.x, R = MT.rng(11); x.fillStyle = '#3d7fb8'; x.fillRect(0, 0, 32, 32); x.fillStyle = '#4b8fc6'; for (var k = 0; k < 26; k++) x.fillRect(R.int(0, 31), R.int(0, 31), R.int(2, 5), 1);
+    x.fillStyle = '#8cc0e2'; for (k = 0; k < 9; k++) x.fillRect(R.int(0, 31), R.int(0, 31), R.int(1, 3), 1); x.fillStyle = '#336fa4'; for (k = 0; k < 14; k++) x.fillRect(R.int(0, 31), R.int(0, 31), R.int(2, 4), 1);
+    waterTex = tex(c.c); waterTex.wrapS = waterTex.wrapT = THR.RepeatWrapping; waterTex.repeat.set(1, 1);
+    var g = new GB(), n = 0; for (var y = 0; y < C.N; y++) for (var i = 0; i < C.N; i++) if (C.t[y * C.N + i] === T.WATER) { g.quad([i * M, .03, (y + 1) * M], [(i + 1) * M, .03, (y + 1) * M], [(i + 1) * M, .03, y * M], [i * M, .03, y * M], [0, 1, 0], [i / 2, (y + 1) / 2, (i + 1) / 2, y / 2], [1, 1, 1]); n++; }
+    if (!n) return; var wm = new THR.Mesh(g.geo(), new THR.MeshLambertMaterial({ map: waterTex, vertexColors: true, transparent: true, opacity: .92 })); wm.receiveShadow = true; scene.add(wm); mats.water = wm.material;
   }
 
   // ---------- signals ----------
@@ -310,6 +334,26 @@
     var ang = ((h - 6) / 12) * Math.PI; sun.position.set(camLook.x + Math.cos(ang) * 120, 60 + Math.max(0, Math.sin(ang)) * 160, camLook.z - 80); sun.target.position.copy(camLook);
     var e = nk * 1.1; Object.keys(mats).forEach(function (k) { var m = mats[k]; if (m && m.userData && m.userData.night) m.emissiveIntensity = e; }); mats.label.emissiveIntensity = .15 + nk * .8;
     mats.lampHead.color.setHex(nk > .3 ? 0xfff0b8 : 0x8a8a80);
+    /* rain: a greyer, darker sky, a weaker sun, nearer haze, and roads darkened by water, on which every light spreads
+       further; at night the lamp pools and headlight beams fade in */
+    var rn = Math.max(0, Math.min(1, G.rain || 0)), grey = new THR.Color(nk > .5 ? 0x101318 : 0x7d8590);
+    if (rn > 0) { scene.background.lerp(grey, rn * .65); scene.fog.color.lerp(grey, rn * .65); skyDome(scene.fog.color, Math.max(nk, rn * .5)); sun.intensity *= 1 - rn * .65; hemi.intensity *= 1 - rn * .2; }
+    scene.fog.near = 90 - rn * 55; scene.fog.far = 260 - rn * 120;
+    var wet = 1 - rn * .38; Object.keys(chunks).forEach(function (k) { chunks[k].material.color.setRGB(wet, wet, wet * (1 + rn * .06)); });
+    var glow = Math.max(0, (nk - .25) / .75); mats.pool.opacity = glow * (.55 + rn * .45); if (MT.beamMat) MT.beamMat.opacity = glow * (.38 + rn * .3);
+    if (mats.water) mats.water.color.setRGB(1 - nk * .7, 1 - nk * .7, 1 - nk * .6);
+  }
+  /* falling rain: streaks in a box that follows the camera, wrapped round as they fall out of it */
+  var rain = null, RN = 1600, RB = [60, 30, 60];
+  function updRain(G, dt) {
+    var rn = Math.max(0, Math.min(1, G.rain || 0));
+    if (!rain) { var pos = new Float32Array(RN * 6); for (var i = 0; i < RN; i++) { var x = Math.random() * RB[0], y = Math.random() * RB[1], z = Math.random() * RB[2]; pos.set([x, y, z, x - .1, y + .9, z], i * 6); }
+      var g = new THR.BufferGeometry(); g.setAttribute('position', new THR.BufferAttribute(pos, 3)); rain = new THR.LineSegments(g, new THR.LineBasicMaterial({ color: 0xc8d4e0, transparent: true, opacity: 0, fog: false, depthWrite: false })); rain.frustumCulled = false; scene.add(rain); }
+    rain.visible = rn > .03; if (!rain.visible) return; rain.material.opacity = .25 + rn * .4;
+    var a = rain.geometry.attributes.position.array, fall = 26 * dt, n = Math.floor(RN * rn);
+    for (var k = 0; k < RN; k++) { var o = k * 6; if (k >= n) { a[o + 1] = a[o + 4] = -999; continue; } if (a[o + 1] < -50) { a[o + 1] = Math.random() * RB[1]; a[o + 4] = a[o + 1] + .9; }
+      a[o + 1] -= fall; a[o + 4] -= fall; a[o] -= fall * .08; a[o + 3] -= fall * .08; if (a[o + 1] < 0) { a[o + 1] += RB[1]; a[o + 4] += RB[1]; } if (a[o] < 0) { a[o] += RB[0]; a[o + 3] += RB[0]; } }
+    rain.geometry.attributes.position.needsUpdate = true; rain.position.set(cam.position.x - RB[0] / 2, cam.position.y - RB[1] * .6, cam.position.z - RB[2] / 2);
   }
 
   // ---------- the camera ----------
@@ -345,7 +389,9 @@
         '  float l = iw(vUv + vec2(px.x, 0.)), r = iw(vUv - vec2(px.x, 0.)), u = iw(vUv + vec2(0., px.y)), d = iw(vUv - vec2(0., px.y));',
         '  float lap = (l + r + u + d - 4. * w) / w, nearer = max(max(w - l, w - r), max(w - u, w - d)) / w;',   // nearer: how much this pixel stands in front of a neighbour
         '  float edge = step(.12, -lap) * step(.25, nearer) * step(.006, w);',   // within ~170 m
-        '  gl_FragColor = vec4(mix(c.rgb, c.rgb * vec3(.42, .42, .5), edge), 1.); }'].join('\n'), depthTest: false, depthWrite: false });
+        '  float crest = (1. - edge) * step(.025, -lap) * step(nearer, .25) * step(.012, w);',   // a convex fold (a box corner, a roof edge) facing the camera: a bright line
+        '  vec3 col = mix(c.rgb, c.rgb * vec3(.42, .42, .5), edge); col = mix(col, min(vec3(1.), c.rgb * 1.32 + .05), crest * .85);',
+        '  gl_FragColor = vec4(col, 1.); }'].join('\n'), depthTest: false, depthWrite: false });
     var q = new THR.Mesh(new THR.PlaneGeometry(2, 2), mat), sc = new THR.Scene(); q.frustumCulled = false; sc.add(q);
     return { rt: rt, mat: mat, scene: sc, cam: new THR.OrthographicCamera(-1, 1, 1, -1, 0, 1) };
   }
@@ -363,8 +409,8 @@
   V.frame = function (G, dt) {
     if (!renderer) return; dynRes(dt); markers(); var p = G.car, X = p.x * M, Z = p.y * M;
     streamGround(X, Z); first = false;
-    if (!me) me = carMesh('taxi', '#e8913a'); me.position.set(X, 0, Z); me.rotation.y = -p.ra; me.visible = V.mode !== 'cab';
-    if (me.userData.forHire) me.userData.forHire.visible = !p.occ;
+    if (!me) me = carMesh('taxi', '#e8913a'); me.position.set(X, 0, Z); me.rotation.y = -p.ra; me.children.forEach(function (o) { o.visible = V.mode !== 'cab' || o.material === MT.beamMat; });   /* from the driver's seat only the headlights' pool shows */
+    if (me.userData.forHire) me.userData.forHire.visible = !p.occ && V.mode !== 'cab';
     // traffic
     var live = new Set(); G.npcs.forEach(function (n) { var m = objs.npc.get(n); if (!m) { m = carMesh(n.kind, n.col, n.body); objs.npc.set(n, m); } m.position.set(n.x * M, 0, n.y * M); m.rotation.y = -n.ra; live.add(n); });
     objs.npc.forEach(function (m, n) { if (!live.has(n)) { scene.remove(m); objs.npc.delete(n); } });
@@ -380,7 +426,7 @@
     // parked cars near the taxi (the city has a few thousand; only those within ~120 m are built)
     if (!V.parkT || performance.now() - V.parkT > 400) { V.parkT = performance.now(); objs.park = objs.park || new Map();
       C.parked.forEach(function (q) { var near = Math.abs(q.x - p.x) < 24 && Math.abs(q.y - p.y) < 24, m = objs.park.get(q);
-        if (near && !m) { m = MT.carModel('car', q.col, bodyOf(q, q.x * 7 + q.y * 13)); m.position.set(q.x * M, 0, q.y * M); m.rotation.y = q.a; scene.add(m); objs.park.set(q, m); }
+        if (near && !m) { m = MT.carModel('car', q.col, bodyOf(q, q.x * 7 + q.y * 13)); m.traverse(function (o) { if (o.material === MT.beamMat) o.visible = false; });   /* parked: lights off */ m.position.set(q.x * M, 0, q.y * M); m.rotation.y = q.a; scene.add(m); objs.park.set(q, m); }
         else if (!near && m) { scene.remove(m); objs.park.delete(q); } }); }
     // waiting fares: a waving person and a yellow badge above
     live = new Set(); G.fares.forEach(function (f) { var o = objs.fare.get(f); if (!o) { o = { s: pedSprite(f.sp), b: new THR.Sprite(new THR.SpriteMaterial({ map: badge, depthTest: false, fog: false })) }; o.b.scale.set(1.6, 1.95, 1); o.b.renderOrder = 8; scene.add(o.b); objs.fare.set(f, o); }
@@ -392,7 +438,8 @@
     var tgt = o ? o.dk : G.nearFare; arrowM.visible = !!tgt && V.mode === 'chase';
     if (tgt) { var ax = tgt.x * M - X, az = tgt.y * M - Z; arrowM.position.set(X, 3.4, Z); arrowM.rotation.y = Math.atan2(-ax, -az); arrowM.material.color.setHex(o ? 0xff5a4a : 0xffd23a); }
     paintSignals();
-    placeCam(G, dt); light(G); draw();
+    V.windT.value += dt; V.gust.value = Math.min(1, (G.rain || 0) + .15 * Math.sin(V.windT.value * .2)); if (waterTex) waterTex.offset.set((V.windT.value * .05) % 1, (V.windT.value * .012) % 1);
+    placeCam(G, dt); light(G); updRain(G, dt); draw();
   };
   V.add = function (o) { scene.add(o); return o; };   // tests: put a model in the scene
   V.px = function (k, x, y) { var c = chunks[k].material.map.image; return Array.from(c.getContext('2d').getImageData(x, y, 1, 1).data); };

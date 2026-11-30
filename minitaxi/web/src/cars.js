@@ -163,7 +163,7 @@
       [-1, 1].forEach(function (s) { m.box(.08, .5, .08, s * (W / 2 + .2), 2.4, -L / 2 + .15, '#22262b'); m.box(.12, .35, .1, s * (W / 2 + .26), 2.2, -L / 2 + .05, '#22262b'); });   // the mirrors on their arms
       cache.busDet = m.geo(); }
     grp.add(new THR.Mesh(cache.busDet, mats.det || (mats.det = new THR.MeshLambertMaterial({ vertexColors: true }))));
-    grp.add(MT.contactShadow(W, L)); grp.traverse(function (o) { if (o.isMesh) o.castShadow = true; }); return grp;
+    grp.add(MT.contactShadow(W, L)); grp.traverse(function (o) { if (o.isMesh) o.castShadow = true; }); grp.add(MT.headBeam(W, L)); return grp;
   }
   /* the one-ton truck seen on every Korean street (the Porter class: 5.1 x 1.74 m, a cab over the front wheels and a
      drop-side bed), blue or white */
@@ -191,7 +191,7 @@
       [-1, 1].forEach(function (s) { m.box(.06, .3, .12, s * (W / 2 + .12), 1.6, -L / 2 + .3, '#22262b'); });
       cache[dk] = m.geo(); }
     grp.add(new THR.Mesh(cache[dk], mats.det || (mats.det = new THR.MeshLambertMaterial({ vertexColors: true }))));
-    grp.add(MT.contactShadow(W, L)); grp.traverse(function (o) { if (o.isMesh) o.castShadow = true; }); return grp;
+    grp.add(MT.contactShadow(W, L)); grp.traverse(function (o) { if (o.isMesh) o.castShadow = true; }); grp.add(MT.headBeam(W, L)); return grp;
   }
 
   var LOOK = { taxi: { body: '#e8762c' }, otaxi: { body: '#eceae4', stripe: '#f0c419' } };   /* no lettering on the doors: one picture serves both sides, so words would read backwards on one */
@@ -213,11 +213,22 @@
       var fh = mats.forHire || (mats.forHire = new THR.MeshBasicMaterial({ map: forHireTex() })); grp.userData.forHire = box(.32, .12, .02, fh, .45, 1.0, -.86); grp.userData.forHire.rotation.x = -.55;
     }
     grp.traverse(function (o) { if (o.isMesh) o.castShadow = true; });
-    grp.add(MT.contactShadow(T.W, T.L));
+    grp.add(MT.contactShadow(T.W, T.L)); if (kind !== 'parked') grp.add(MT.headBeam(T.W, T.L));
     return grp;
   };
   MT.carSize = function (kind, bodyType) { return kind === 'bus' ? { L: BUS.L, W: BUS.W } : kind === 'truck' ? { L: TRK.L, W: TRK.W } : TYPES[kind === 'taxi' ? 'sedan' : bodyType] || TYPES.sedan; };
   MT.carDims = { L: TYPES.sedan.L, W: TYPES.sedan.W };
+  /* headlights at night: a widening pool of light on the road ahead, added on top of the ground in pixel steps; one shared
+     material, faded in at dusk (world3d) */
+  MT.beamMat = null;
+  MT.headBeam = function (w, l) {
+    if (!MT.beamMat) { var c = MT.canvas(32, 64), x = c.x, img = x.createImageData(32, 64);
+      for (var y = 0; y < 64; y++) for (var i = 0; i < 32; i++) { var t = y / 63, half = 6 + t * 9, d = Math.abs(i + .5 - 16), side = Math.max(0, 1 - Math.max(0, d - half * .55) / (half * .45)), a = Math.pow(1 - t, 1.6) * side * Math.min(1, t * 6 + .3);
+        a = Math.round(a * 8) / 8; var o = (y * 32 + i) * 4; img.data[o] = img.data[o + 1] = img.data[o + 2] = Math.round(a * 255); img.data[o + 3] = 255; }
+      x.putImageData(img, 0, 0); var t2 = new THR.CanvasTexture(c.c); t2.magFilter = t2.minFilter = THR.NearestFilter; t2.generateMipmaps = false;
+      MT.beamMat = new THR.MeshBasicMaterial({ map: t2, color: 0xffe0a0, transparent: true, opacity: 0, blending: THR.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }); }
+    var len = 12, g = new THR.PlaneGeometry(w + 3, len); g.rotateX(-Math.PI / 2); g.translate(0, .06, -l / 2 - len / 2 + .3); var m = new THR.Mesh(g, MT.beamMat); m.renderOrder = 2; return m;
+  };
   /* the dark patch right under a car, where the sky cannot reach (ambient occlusion): without it the body seems to hover,
      because the sun's shadow falls off to one side. Drawn as a pixel blob, darkest in the middle, stepped at the edges. */
   var blobMat = null;
