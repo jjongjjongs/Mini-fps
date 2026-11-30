@@ -361,7 +361,13 @@
     var live = new Set(); G.npcs.forEach(function (n) { var m = objs.npc.get(n); if (!m) { m = carMesh(n.kind, n.col, n.body); objs.npc.set(n, m); } m.position.set(n.x * M, 0, n.y * M); m.rotation.y = -n.ra; live.add(n); });
     objs.npc.forEach(function (m, n) { if (!live.has(n)) { scene.remove(m); objs.npc.delete(n); } });
     // people
-    live = new Set(); G.peds.forEach(function (q) { var s = objs.ped.get(q); if (!s) { s = pedSprite(q.sp); objs.ped.set(q, s); } s.position.set(q.x * M, 0, q.y * M); var fr = q.sp[q.v > .05 ? 1 + (Math.floor(q.t * 4) & 1) : 0]; if (s.material.map !== spriteTex(fr)) s.material.map = spriteTex(fr); live.add(q); });
+    live = new Set(); G.peds.forEach(function (q) { var s = objs.ped.get(q); if (!s) { s = pedSprite(q.sp); objs.ped.set(q, s); } s.position.set(q.x * M, 0, q.y * M);
+      /* which way the person faces, from how they move (or their heading standing still), against where the camera sees
+         them from: walking away shows the back, towards the camera the front, across the side (mirrored for leftwards) */
+      if (q._px != null && (Math.abs(q.x - q._px) + Math.abs(q.y - q._py)) > 1e-4) { q._hx = q.x - q._px; q._hy = q.y - q._py; } q._px = q.x; q._py = q.y;
+      var hx = q._hx != null ? q._hx : [0, 1, 0, -1][q.d || 0], hy = q._hy != null ? q._hy : [-1, 0, 1, 0][q.d || 0], hl = Math.hypot(hx, hy) || 1, vx = q.x * M - cam.position.x, vz = q.y * M - cam.position.z, vl = Math.hypot(vx, vz) || 1;
+      hx /= hl; hy /= hl; vx /= vl; vz /= vl; var fw = hx * vx + hy * vz, rt = hx * -vz + hy * vx, set = fw > .6 ? q.sp.back : fw < -.6 ? null : rt > 0 ? q.sp.side : q.sp.sideL, k = q.v > .05 ? 1 + (Math.floor(q.t * 4) & 1) : 0;
+      var fr = set ? set[k] : q.sp[k]; if (s.material.map !== spriteTex(fr)) s.material.map = spriteTex(fr); live.add(q); });
     objs.ped.forEach(function (s, q) { if (!live.has(q)) { scene.remove(s); s.material.dispose(); objs.ped.delete(q); } });
     // parked cars near the taxi (the city has a few thousand; only those within ~120 m are built)
     if (!V.parkT || performance.now() - V.parkT > 400) { V.parkT = performance.now(); objs.park = objs.park || new Map();

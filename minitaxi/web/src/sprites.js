@@ -197,7 +197,8 @@
   };
 })();
 
-// ---- people of a Korean street, 12 x 26 pixels, front view: [stand, step A, step B, wave] ----
+// ---- people of a Korean street, 12 x 26 pixels: front view [stand, step A, step B, wave], plus .back and .side
+//      [stand, step A, step B] (the side faces right; .sideL is it mirrored) ----
 // Looks seen on any Seoul pavement: office workers in dark suits with a lanyard, school uniforms with a backpack, the
 // knee-length padded coat (롱패딩), a hoodie and jeans, an older woman in a purple quilted vest with permed grey hair,
 // a traveller pulling a suitcase, someone carrying shopping, a delivery rider in a helmet.
@@ -256,6 +257,73 @@
     else if (P.acc === 'box') { px(a, 3, top - 2, 6, 0); }
     return c.c;
   }
-  MT.people = function () { return PEOPLE.map(function (P, i) { var skin = SK[i % SK.length]; return [0, 1, 2, 3].map(function (f) { return draw(P, f, skin); }); }); };
+  // seen from behind: no face, the hair over the back of the head, the backpack or the coat's back seam; hands swap sides
+  function drawBack(P, f, skin) {
+    var c = MT.canvas(12, 26), x = c.x, px = function (col, X, Y, w, h) { x.fillStyle = col; x.fillRect(X, Y, w || 1, h || 1); }, dk = function (h) { return MT.shade(h, -.3); };
+    var step = f === 1 ? 1 : f === 2 ? -1 : 0, oy = P.old ? 1 : 0, coatLong = P.top === 'longpad';
+    px('rgba(0,0,0,.28)', 2, 25, 8, 1);
+    var legTop = coatLong ? 19 : 16 + oy;
+    if (P.skirt) { px(P.bot, 3, 16, 6, 4); px(dk(P.bot), 3, 19, 6, 1); px(skin, 4, 20, 1, 4 - Math.max(0, -step)); px(skin, 7, 20, 1, 4 - Math.max(0, step)); }
+    else { px(P.bot, 4, legTop, 2, 24 - legTop - Math.max(0, -step)); px(P.bot, 6, legTop, 2, 24 - legTop - Math.max(0, step)); px(dk(P.bot), 5, legTop, 1, 24 - legTop); }
+    px(dk(P.shoe), 3, 24 - Math.max(0, -step), 3, 1); px(dk(P.shoe), 6, 24 - Math.max(0, step), 3, 1);
+    var tc = P.tc, top = 8 + oy, armC = P.top === 'vest' ? P.shirt : tc;
+    if (coatLong) { px(tc, 3, top, 6, 12); for (var q = top + 2; q < top + 12; q += 3) px(dk(tc), 3, q, 6, 1); px(dk(tc), 3, top - 1, 6, 2); }   // the hood folded at the back
+    else if (P.top === 'hoodie') { px(tc, 3, top, 6, 8); px(dk(tc), 4, top - 1, 4, 3); }
+    else if (P.top === 'vest') { px(tc, 3, top, 6, 8); for (q = top + 1; q < top + 8; q += 2) px(dk(tc), 3, q, 6, 1); }
+    else { px(tc, 3, top, 6, 8); px(dk(tc), 6, top + 3, 1, 5); px(dk(tc), 3, top + 7, 6, 1); }   // a jacket's back vent
+    px(armC, 2, top + 1 - step, 1, 6); px(skin, 2, top + 7 - step, 1, 1); px(armC, 9, top + 1 + step, 1, 6); px(skin, 9, top + 7 + step, 1, 1);
+    var hy = 2 + oy, hc = P.hc; px(skin, 4, hy, 4, 5); px(MT.shade(skin, -.15), 4, hy + 4, 4, 1);   // the neck in shade
+    if (P.hair === 'short') px(hc, 3, hy - 1, 6, 5);
+    else if (P.hair === 'bob') px(hc, 3, hy - 1, 6, 6);
+    else if (P.hair === 'long') { px(hc, 3, hy - 1, 6, 6); px(hc, 4, hy + 5, 4, 4); }
+    else if (P.hair === 'perm') { px(hc, 2, hy - 2, 8, 6); px(MT.shade(hc, .2), 4, hy - 1, 1, 1); px(MT.shade(hc, .2), 7, hy + 1, 1, 1); }
+    else if (P.hair === 'cap') { px(hc, 3, hy - 2, 6, 3); px('#1a1a1a', 4, hy + 1, 4, 2); px(dk(hc), 5, hy, 2, 1); }
+    else if (P.hair === 'helmet') { px(hc, 3, hy - 2, 6, 6); px(P.ac || '#2fa0c8', 3, hy - 1, 6, 1); }
+    var hy2 = top + 7 - step, a = P.ac || '#555';
+    if (P.acc === 'pack') { px(a, 3, top + 1, 6, 6); px(dk(a), 3, top + 5, 6, 1); px(MT.shade(a, .2), 4, top + 2, 4, 1); }
+    else if (P.acc === 'brief') { px('#2a1d14', 9, hy2, 3, 3); }
+    else if (P.acc === 'bag') px(a, 1, top + 2, 2, 4);
+    else if (P.acc === 'suitcase') { px(a, 0, 18, 3, 6); px(dk(a), 0, 20, 3, 1); px('#2a2a2a', 1, 14, 1, 4); }
+    else if (P.acc === 'shop') px(a, 9, hy2, 3, 4);
+    else if (P.acc === 'cart') { px(a, 9, 17, 3, 6); px('#5a5a5a', 10, 14, 1, 3); }
+    else if (P.acc === 'box') { px(a, 3, top, 6, 5); px(dk(a), 3, top + 2, 6, 1); }   // the delivery box on the back
+    return c.c;
+  }
+  // from the side, walking to the right: a narrow body, one eye and the nose, legs and arms swinging front and back
+  function drawSide(P, f, skin) {
+    var c = MT.canvas(12, 26), x = c.x, px = function (col, X, Y, w, h) { x.fillStyle = col; x.fillRect(X, Y, w || 1, h || 1); }, dk = function (h) { return MT.shade(h, -.3); };
+    var step = f === 1 ? 1 : f === 2 ? -1 : 0, oy = P.old ? 1 : 0, coatLong = P.top === 'longpad', bob = step ? 0 : 0;
+    px('rgba(0,0,0,.28)', 3, 25, 6, 1);
+    var legTop = coatLong ? 19 : 16 + oy, far = dk(P.bot);
+    // the far leg, then the near one: apart in a stride, together standing
+    if (step) { px(far, 6 - 2 * step, legTop + 2, 2, 22 - legTop); px(dk(P.shoe), 6 - 2 * step, 24, 3, 1); px(P.bot, 5 + 2 * step, legTop, 2, 24 - legTop); px(P.shoe, 5 + 2 * step, 24, 3, 1); px(P.bot, 5, legTop, 2, 3); }
+    else { px(P.bot, 5, legTop, 2, 24 - legTop); px(P.shoe, 5, 24, 3, 1); }
+    if (P.skirt) { px(P.bot, 4, 16, 4, 4); if (!coatLong) { px(skin, 5 + 2 * step, 20, 1, 4); } }
+    var tc = P.tc, top = 8 + oy, armC = P.top === 'vest' ? P.shirt : tc;
+    if (P.acc === 'pack') { px(P.ac, 2, top + 1, 2, 6); px(dk(P.ac), 2, top + 5, 2, 1); }   // the backpack behind
+    if (P.acc === 'box') { px(P.ac, 1, top, 3, 5); }
+    if (coatLong) { px(tc, 4, top, 4, 12); for (var q = top + 2; q < top + 12; q += 3) px(dk(tc), 4, q, 4, 1); px(dk(tc), 4, top - 1, 2, 2); }
+    else { px(tc, 4, top, 4, 8); px(dk(tc), 4, top + 7, 4, 1); if (P.shirt && P.top !== 'vest') px(P.shirt, 7, top, 1, 3); if (P.top === 'vest') px(P.shirt, 4, top, 4, 8), px(tc, 4, top, 3, 8); if (P.top === 'hoodie') px(dk(tc), 3, top - 1, 2, 3); }
+    // the near arm swings against the near leg
+    var sw = -step; px(armC, 5 + sw, top + 1, 2, 5); px(skin, 5 + 2 * sw, top + 6, 1, 1); px(armC, 5 + 2 * sw, top + 5, 1, 1);
+    var hy = 2 + oy, hc = P.hc; px(skin, 4, hy, 4, 5); px(skin, 8, hy + 2, 1, 1); px('#1a1a1a', 7, hy + 2, 1, 1); px(MT.shade(skin, -.18), 6, hy + 4, 2, 1);
+    if (P.hair === 'short') { px(hc, 4, hy - 1, 4, 2); px(hc, 3, hy, 2, 3); }
+    else if (P.hair === 'bob') { px(hc, 4, hy - 1, 4, 2); px(hc, 3, hy, 3, 5); }
+    else if (P.hair === 'long') { px(hc, 4, hy - 1, 4, 2); px(hc, 3, hy, 2, 8); }
+    else if (P.hair === 'perm') { px(hc, 3, hy - 2, 5, 3); px(hc, 2, hy - 1, 2, 4); }
+    else if (P.hair === 'cap') { px(hc, 3, hy - 2, 5, 3); px(dk(hc), 7, hy, 3, 1); }
+    else if (P.hair === 'helmet') { px(hc, 3, hy - 2, 5, 5); px('#2a3440', 7, hy + 1, 2, 2); }
+    var hy2 = top + 6, a = P.ac || '#555';
+    if (P.acc === 'brief') px('#2a1d14', 4 + 2 * sw, hy2 + 1, 3, 3);
+    else if (P.acc === 'bag') px(a, 3, top + 2, 2, 4);
+    else if (P.acc === 'phone') { px('#1a1a1a', 8, hy + 2, 1, 2); px(skin, 7, top + 1, 1, 2); }
+    else if (P.acc === 'suitcase') { px(a, 0, 18, 3, 6); px(dk(a), 0, 20, 3, 1); px('#2a2a2a', 2, 14, 1, 1); px('#2a2a2a', 3, 13, 2, 1); px('#141414', 0, 24, 1, 1); px('#141414', 2, 24, 1, 1); }
+    else if (P.acc === 'shop') px(a, 4 + 2 * sw, hy2 + 1, 3, 4);
+    else if (P.acc === 'cart') { px(a, 9, 17, 3, 6); px('#5a5a5a', 8, 14, 1, 3); px('#141414', 9, 23, 1, 1); px('#141414', 11, 23, 1, 1); }
+    return c.c;
+  }
+  function mirror(cv) { var c = MT.canvas(cv.width, cv.height); c.x.translate(cv.width, 0); c.x.scale(-1, 1); c.x.drawImage(cv, 0, 0); return c.c; }
+  MT.people = function () { return PEOPLE.map(function (P, i) { var skin = SK[i % SK.length], fr = [0, 1, 2, 3].map(function (f) { return draw(P, f, skin); });
+    fr.back = [0, 1, 2].map(function (f) { return drawBack(P, f, skin); }); fr.side = [0, 1, 2].map(function (f) { return drawSide(P, f, skin); }); fr.sideL = fr.side.map(mirror); return fr; }); };
   MT.peopleNames = PEOPLE.map(function (P) { return P.n; });
 })();
