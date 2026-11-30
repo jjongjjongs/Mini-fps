@@ -312,7 +312,13 @@
     if (badge) return; var b = MT.canvas(9, 11); b.x.fillStyle = '#1b1d21'; b.x.fillRect(0, 0, 9, 9); b.x.fillStyle = '#ffd23a'; b.x.fillRect(1, 1, 7, 7); b.x.fillStyle = '#3a2a0a'; b.x.fillRect(4, 2, 1, 3); b.x.fillRect(4, 6, 1, 1); b.x.fillStyle = '#1b1d21'; b.x.fillRect(3, 9, 3, 2);
     badge = tex(b.c);
     beacon = new THR.Mesh(new THR.CylinderGeometry(2.4, 2.4, 14, 16, 1, true), new THR.MeshBasicMaterial({ color: 0xff4a3a, transparent: true, opacity: .35, depthWrite: false, side: THR.DoubleSide, fog: false })); beacon.visible = false; scene.add(beacon);
-    var ag = new THR.ConeGeometry(.5, 1.2, 4); ag.rotateX(-Math.PI / 2); arrowM = new THR.Mesh(ag, new THR.MeshBasicMaterial({ color: 0xffd23a, depthTest: false, fog: false })); arrowM.renderOrder = 9; arrowM.visible = false; scene.add(arrowM);
+    /* the way to go: a flat pixel arrow painted on the road a few metres ahead, like a navigation arrow, following the
+       route's next turns rather than the straight line; it lies on the road, so it never hides what is in front */
+    var ac = MT.canvas(16, 24), ax2 = ac.x; ax2.fillStyle = '#fff';
+    ax2.beginPath(); ax2.moveTo(8, 1); ax2.lineTo(15, 10); ax2.lineTo(11, 10); ax2.lineTo(11, 23); ax2.lineTo(5, 23); ax2.lineTo(5, 10); ax2.lineTo(1, 10); ax2.closePath(); ax2.fill();
+    ax2.globalCompositeOperation = 'destination-out'; ax2.fillRect(5, 14, 6, 2); ax2.fillRect(5, 19, 6, 2);   // gaps, as road arrows have
+    var at = tex(ac.c), ag = new THR.PlaneGeometry(2.4, 3.6); ag.rotateX(-Math.PI / 2);
+    arrowM = new THR.Mesh(ag, new THR.MeshBasicMaterial({ map: at, color: 0xffd23a, transparent: true, opacity: .75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 })); arrowM.renderOrder = 4; arrowM.visible = false; scene.add(arrowM);
   }
 
   // ---------- day and night ----------
@@ -455,8 +461,12 @@
     // the destination: a red column of light at the kerb
     var o = p.occ; beacon.visible = !!o; if (o) { beacon.position.set(o.dk.x * M, 7, o.dk.y * M); beacon.material.opacity = .25 + Math.sin(performance.now() / 300) * .08; }
     // a chevron over the taxi pointing at the fare or the destination (chase view)
-    var tgt = o ? o.dk : G.nearFare; arrowM.visible = !!tgt && V.mode === 'chase';
-    if (tgt) { var ax = tgt.x * M - X, az = tgt.y * M - Z; arrowM.position.set(X, 3.4, Z); arrowM.rotation.y = Math.atan2(-ax, -az); arrowM.material.color.setHex(o ? 0xff5a4a : 0xffd23a); }
+    var tgt = o ? o.dk : G.nearFare, aim = tgt;
+    if (o && G.route && G.route.length) { var bi = 0, bd = 1e9; G.route.forEach(function (ti, k) { var d = Math.abs(ti % C.N + .5 - p.x) + Math.abs(Math.floor(ti / C.N) + .5 - p.y); if (d < bd) { bd = d; bi = k; } });
+      var ti2 = G.route[Math.min(G.route.length - 1, bi + 3)]; aim = { x: ti2 % C.N + .5, y: Math.floor(ti2 / C.N) + .5 }; }   // three tiles along the route
+    var adist = tgt ? Math.hypot(tgt.x - p.x, tgt.y - p.y) : 0; arrowM.visible = !!tgt && adist > 2.2;
+    if (arrowM.visible) { var ax = aim.x * M - X, az = aim.y * M - Z, al = Math.hypot(ax, az) || 1, reach = Math.min(11, al); arrowM.position.set(X + ax / al * reach, .09, Z + az / al * reach); arrowM.rotation.y = Math.atan2(-ax, -az);
+      arrowM.material.color.setHex(o ? 0xff7a3a : 0xffd23a); arrowM.material.opacity = .72 + Math.sin(performance.now() / 260) * .14; }
     paintSignals();
     V.windT.value += dt; V.gust.value = Math.min(1, (G.rain || 0) + .15 * Math.sin(V.windT.value * .2)); if (waterTex) waterTex.offset.set((V.windT.value * .05) % 1, (V.windT.value * .012) % 1);
     placeCam(G, dt); light(G); updRain(G, dt); draw();

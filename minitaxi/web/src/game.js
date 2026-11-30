@@ -89,11 +89,19 @@
       if (n.turn === 0 && o.d === n.d && Math.abs((o.x - ex) * fy - (o.y - ey) * fx) < .6 && Math.abs((o.x - ex) * fx + (o.y - ey) * fy) < 1.2 + o.len / 2 && o.v < .6) return false; }
     var p = G.car; return C.jid[Math.floor(p.y) * N + Math.floor(p.x)] !== J.id || Math.abs(p.v) > .4;
   }
+  function rightPeds(n, J) {
+    var exitArm = 'nesw'[(n.d + 1) % 4], nearArm = 'swne'[n.d], s2 = J.sig ? sigOf(J) : null;
+    for (var i = 0; i < G.peds.length; i++) { var q = G.peds[i]; if (!q.cw || q.cw.J !== J || (q.cw.c.arm !== exitArm && q.cw.c.arm !== nearArm)) continue;
+      if (q.st === 'cross') return true; if (q.st === 'wait' && (!s2 || s2[q.cw.c.cross] === 'G')) return true; }
+    return false;
+  }
   function mayGo(n, J, stopAt, dt) {
     if (!boxClear(n, J)) return false;
     if (!J.sig) return true;
     var st = sigOf(J)[n.d % 2 ? 'ew' : 'ns'], close = stopAt < .9 && n.v > 1;
-    if (n.turn === 1) { if (st === 'G') return true; if (n.v < .05) n.rstop = (n.rstop || 0) + dt; return n.rstop > 1.2; }
+    /* turning right, as Korean law has it since 2022-23: stop for anyone crossing, or about to cross, on either crosswalk
+       the turn passes (the near one and the one on the street turned into); on red, a full stop at the line first, then go */
+    if (n.turn === 1) { if (rightPeds(n, J)) { n.rstop = 0; return false; } if (st === 'G') return true; if (n.v < .05) n.rstop = (n.rstop || 0) + dt; return n.rstop > 1.2; }
     if (n.turn === -1 && J.kind === 'AA') return st === 'L' || (st === 'LY' && close);
     return st === 'G' || (st === 'Y' && close);
   }
