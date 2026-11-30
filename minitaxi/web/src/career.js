@@ -27,13 +27,13 @@
      (2-3 million won); banks lend against the licence (Hana Bank's private-taxi loan: up to 50 million, 12-72 months).
      All of these are sources of uneven reliability (blogs and an old bank page). In the game, as in the garage, prices
      are halved; the game asks for a month on the company's payroll and ten shifts running without a knock or a red
-     light; the licence is 80 % on loan at 6 % a year over 60 months and the car on 60-month instalments (game values),
+     light; the licence is 80 % on loan at 3 % a year over 60 months and the car on 60-month instalments (game values),
      the mutual-fund cover 80,000 won a month (a game value).
      A shift is ten hours squeezed into ten minutes, so far fewer passengers ride than in a real day: a private driver's
      takings are counted DAY_K times over. DAY_K = 15: Seoul's 2025 company-taxi wage model sets the monthly takings
      target at 4.6 million won (2025 labour-management model, as reported), about 7.7 times the game's 600,000, times the
      game's doubling of wages. Fuel bought as a private driver is counted the same way, at half price. */
-  var LICENSE = 115000000, EDU = 520000, FUND = 2500000, LOAN_SHARE = .8, RATE = .06, MONTHS = 60, INSURE = 80000, DAY_K = 15;
+  var LICENSE = 115000000, EDU = 520000, FUND = 2500000, LOAN_SHARE = .8, RATE = .03, MONTHS = 60, INSURE = 80000, DAY_K = 15;
   var G = MT.G, $ = function (id) { return document.getElementById(id); };
   var ITEMS = [
     // interior: a company driver may fit these
