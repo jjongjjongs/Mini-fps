@@ -42,8 +42,11 @@
   function tex(c, mip) { var t = new THR.CanvasTexture(c); t.magFilter = THR.NearestFilter; t.minFilter = THR.NearestFilter; t.generateMipmaps = false; t.encoding = THR.sRGBEncoding; if (mip) smoothFar(t); return t; }
   /* up close a texel stays a hard square; far off, mipmaps average it (as Minecraft's mipmap setting does) so road lines,
      crosswalks and window grids do not shimmer and crawl while driving */
-  function smoothFar(t) { t.minFilter = THR.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy()); t.needsUpdate = true; return t; }
+  function smoothFar(t) { t.minFilter = THR.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.needsUpdate = true; return t; }
   V.smoothFar = function (t) { return renderer ? smoothFar(t) : t; };
+  /* walls are seen side-on from the street: averaging blurs them, so they keep hard texels at every distance and only
+     get anisotropic filtering */
+  function sharpFar(t) { t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.needsUpdate = true; return t; }
 
   V.init = function (city, canvas) {
     C = city; renderer = new THR.WebGLRenderer({ canvas: canvas, antialias: false, powerPreference: 'high-performance' });
@@ -77,7 +80,7 @@
     'snew'.split('').forEach(function (f) { if (cnt(f) > 1) out += f; }); return out || 's';
   }
   function mat(key, make) { return mats[key] || (mats[key] = make()); }
-  function facadeMat(kind, col) { return mat('f' + kind + col, function () { var m = new THR.MeshLambertMaterial({ map: V.smoothFar(MT.facade(kind, col, false)), emissiveMap: V.smoothFar(MT.facade(kind, col, true)), emissive: new THR.Color(0xffffff), emissiveIntensity: 0 }); m.userData.night = true; return m; }); }
+  function facadeMat(kind, col) { return mat('f' + kind + col, function () { var m = new THR.MeshLambertMaterial({ map: sharpFar(MT.facade(kind, col, false)), emissiveMap: sharpFar(MT.facade(kind, col, true)), emissive: new THR.Color(0xffffff), emissiveIntensity: 0 }); m.userData.night = true; return m; }); }
   function buildCity() {
     labels = new Labels(); var parts = {}, misc = new GB(), roof = new GB(), lab = new GB();
     var part = function (key, m) { if (!parts[key]) parts[key] = { gb: new GB(), m: m }; return parts[key].gb; };
@@ -116,7 +119,17 @@
         if (b.kind === 'hospital') { misc.box((X0 + X1) / 2 - .6, H, (Z0 + Z1) / 2 - 3, (X0 + X1) / 2 + .6, H + .3, (Z0 + Z1) / 2 + 3, rgb('#d8423a')); misc.box((X0 + X1) / 2 - 3, H, (Z0 + Z1) / 2 - .6, (X0 + X1) / 2 + 3, H + .3, (Z0 + Z1) / 2 + .6, rgb('#d8423a')); }
         if (b.kind === 'garage') for (var gx = X0 + 3; gx + 5 < X1; gx += 8) misc.box(gx, 0, Z1, gx + 5, 3.6, Z1 + .08, rgb('#9aa2ab'));
       }
-      roof.quad([X0, H + .02, Z1], [X1, H + .02, Z1], [X1, H + .02, Z0], [X0, H + .02, Z0], [0, 1, 0], [X0 / 6, Z1 / 6, X1 / 6, Z0 / 6], rgb(b.kind === 'villa' ? '#8f9a7a' : b.kind === 'school' ? '#b06f4f' : '#a7adb3'));
+      /* Korean rooftops: most low and mid-rise roofs carry green urethane waterproofing (the cheapest coating from the
+         1970s-80s on, still the common choice; newer ones go grey or white), with a stair hut and a water tank on many */
+      var rh = ((b.x * 73856093) ^ (b.y * 19349663)) >>> 0, low = b.kind === 'villa' || b.kind === 'shop' || b.kind === 'mart' || b.kind === 'apt';
+      var rc = b.kind === 'school' ? '#b06f4f' : low && rh % 10 < 7 ? (rh % 3 ? '#3f8a70' : '#4b967b') : low && rh % 10 < 9 ? '#9da3a8' : b.kind === 'office' ? '#a7adb3' : '#c9ccce';
+      roof.quad([X0, H + .02, Z1], [X1, H + .02, Z1], [X1, H + .02, Z0], [X0, H + .02, Z0], [0, 1, 0], [X0 / 6, Z1 / 6, X1 / 6, Z0 / 6], rgb(rc));
+      if (b.kind === 'shop' || b.kind === 'mart') {
+        misc.box(X0, H, Z0, X1, H + .9, Z0 + .3, rgb('#d9d4c8')); misc.box(X0, H, Z1 - .3, X1, H + .9, Z1, rgb('#d9d4c8')); misc.box(X0, H, Z0, X0 + .3, H + .9, Z1, rgb('#d9d4c8')); misc.box(X1 - .3, H, Z0, X1, H + .9, Z1, rgb('#d9d4c8'));   // parapet
+        if (X1 - X0 > 8 && Z1 - Z0 > 8) { misc.box(X0 + 1.2, H, Z0 + 1.2, X0 + 4.4, H + 2.6, Z0 + 4, rgb('#e4e0d6')); misc.box(X0 + 1.1, H + 2.6, Z0 + 1.1, X0 + 4.5, H + 2.8, Z0 + 4.1, rgb('#7a8088')); }   // stair hut
+        if (rh % 2) { misc.box(X1 - 3.6, H, Z1 - 3.4, X1 - 1.2, H + .5, Z1 - 1, rgb('#6a6f75')); misc.box(X1 - 3.4, H + .5, Z1 - 3.2, X1 - 1.4, H + 2.3, Z1 - 1.2, rgb('#c3c8cd')); }   // a steel water tank on its stand
+        if (rh % 5 < 2) misc.box(X0 + 5, H, Z1 - 2.2, X0 + 6.4, H + 1, Z1 - 1.1, rgb('#e8e8e4'));   // an air-conditioner unit
+      }
     });
     // street furniture, in each prop's own frame: +z points at the road (dir 's'), turned in steps of 90 degrees
     var ANG = { s: 0, e: Math.PI / 2, n: Math.PI, w: -Math.PI / 2 };
@@ -258,7 +271,7 @@
 
   // ---------- people and markers: pixel sprites that always face the camera ----------
   function spriteTex(c) { var t = pedTex.get(c); if (!t) { t = tex(c); pedTex.set(c, t); } return t; }
-  function pedSprite(fr) { var s = new THR.Sprite(new THR.SpriteMaterial({ map: spriteTex(fr[0]), fog: true })); s.center.set(.5, .04); s.scale.set(.98, 2.1, 1); scene.add(s); return s; }
+  function pedSprite(fr) { var s = new THR.Sprite(new THR.SpriteMaterial({ map: spriteTex(fr[0]), fog: true, alphaTest: .5 })); s.center.set(.5, .04); s.scale.set(.98, 2.1, 1); scene.add(s); return s; }
   var badge = null, beacon = null, arrowM = null;
   function markers() {
     if (badge) return; var b = MT.canvas(9, 11); b.x.fillStyle = '#1b1d21'; b.x.fillRect(0, 0, 9, 9); b.x.fillStyle = '#ffd23a'; b.x.fillRect(1, 1, 7, 7); b.x.fillStyle = '#3a2a0a'; b.x.fillRect(4, 2, 1, 3); b.x.fillRect(4, 6, 1, 1); b.x.fillStyle = '#1b1d21'; b.x.fillRect(3, 9, 3, 2);
@@ -295,6 +308,36 @@
     cam.position.copy(camPos); cam.lookAt(camLook); cam.updateProjectionMatrix();
   }
 
+  /* ---------- outlines ----------
+     3D pixel-art games (t3ssel8r's look and its remakes) draw a one-pixel line where a near thing stands in front of a far
+     one, in a darker shade of the near thing, found from the depth buffer of the low-resolution picture with the four
+     neighbours only. The test is on 1/depth, which is flat across any plane, so the road does not grow lines at a distance. */
+  var post = null;
+  function makePost() {
+    var rt = new THR.WebGLRenderTarget(4, 4, { minFilter: THR.NearestFilter, magFilter: THR.NearestFilter, format: THR.RGBAFormat });
+    rt.texture.encoding = THR.sRGBEncoding; rt.depthTexture = new THR.DepthTexture(); rt.depthTexture.type = THR.UnsignedIntType;
+    var mat = new THR.ShaderMaterial({ uniforms: { tC: { value: rt.texture }, tD: { value: rt.depthTexture }, px: { value: new THR.Vector2() }, nf: { value: new THR.Vector2(.2, 600) }, on: { value: 1 } },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+      fragmentShader: [
+        'uniform sampler2D tC, tD; uniform vec2 px, nf; uniform float on; varying vec2 vUv;',
+        'float iw(vec2 u) { float d = texture2D(tD, u).x; if (d >= 1.) return 0.; float z = d * 2. - 1.; return (nf.y + nf.x - z * (nf.y - nf.x)) / (2. * nf.x * nf.y); }',   // 1 / view depth
+        'void main() { vec4 c = texture2D(tC, vUv); float w = iw(vUv); if (on < .5 || w <= 0.) { gl_FragColor = c; return; }',
+        '  float l = iw(vUv + vec2(px.x, 0.)), r = iw(vUv - vec2(px.x, 0.)), u = iw(vUv + vec2(0., px.y)), d = iw(vUv - vec2(0., px.y));',
+        '  float lap = (l + r + u + d - 4. * w) / w, nearer = max(max(w - l, w - r), max(w - u, w - d)) / w;',   // nearer: how much this pixel stands in front of a neighbour
+        '  float edge = step(.12, -lap) * step(.25, nearer) * step(.006, w);',   // within ~170 m
+        '  gl_FragColor = vec4(mix(c.rgb, c.rgb * vec3(.42, .42, .5), edge), 1.); }'].join('\n'), depthTest: false, depthWrite: false });
+    var q = new THR.Mesh(new THR.PlaneGeometry(2, 2), mat), sc = new THR.Scene(); q.frustumCulled = false; sc.add(q);
+    return { rt: rt, mat: mat, scene: sc, cam: new THR.OrthographicCamera(-1, 1, 1, -1, 0, 1) };
+  }
+  V.outline = true; try { V.outline = localStorage.getItem('minitaxi.outline') !== '0'; } catch (e) {}
+  function draw() {
+    if (!post) { try { post = makePost(); } catch (e) { post = false; } }
+    if (!post) { renderer.render(scene, cam); return; }
+    var W = V.W, H = V.H; if (post.rt.width !== W || post.rt.height !== H) post.rt.setSize(W, H);
+    post.mat.uniforms.px.value.set(1 / W, 1 / H); post.mat.uniforms.nf.value.set(cam.near, cam.far); post.mat.uniforms.on.value = V.outline ? 1 : 0;
+    renderer.setRenderTarget(post.rt); renderer.render(scene, cam); renderer.setRenderTarget(null); renderer.render(post.scene, post.cam);
+  }
+
   // ---------- each frame: move the things that move, then draw ----------
   var me = null, meOcc = null;
   V.frame = function (G, dt) {
@@ -323,16 +366,16 @@
     var tgt = o ? o.dk : G.nearFare; arrowM.visible = !!tgt && V.mode === 'chase';
     if (tgt) { var ax = tgt.x * M - X, az = tgt.y * M - Z; arrowM.position.set(X, 3.4, Z); arrowM.rotation.y = Math.atan2(-ax, -az); arrowM.material.color.setHex(o ? 0xff5a4a : 0xffd23a); }
     paintSignals();
-    placeCam(G, dt); light(G); renderer.render(scene, cam);
+    placeCam(G, dt); light(G); draw();
   };
   V.px = function (k, x, y) { var c = chunks[k].material.map.image; return Array.from(c.getContext('2d').getImageData(x, y, 1, 1).data); };
-  V.shot = function (px, py, pz, lx, ly, lz) { var f = scene.fog; scene.fog = null; cam.position.set(px, py, pz); cam.lookAt(lx, ly, lz); cam.updateProjectionMatrix(); renderer.render(scene, cam); scene.fog = f; };   // tests: a picture from anywhere, no fog
+  V.shot = function (px, py, pz, lx, ly, lz) { var f = scene.fog; scene.fog = null; cam.position.set(px, py, pz); cam.lookAt(lx, ly, lz); cam.updateProjectionMatrix(); draw(); scene.fog = f; };   // tests: a picture from anywhere, no fog
   V.debug = function () { return { chunks: Object.keys(chunks).map(function (k) { var m = chunks[k]; return k + ':' + (scene.children.indexOf(m) >= 0) + ':' + m.position.x + ',' + m.position.z + ':' + (m.material.map && m.material.map.image.width); }), n: scene.children.length }; };
   V.screenOf = function (x, y) { tmpV.set(x * M, 1, y * M).project(cam); return { x: (tmpV.x + 1) / 2, y: (1 - tmpV.y) / 2, front: tmpV.z < 1 }; };
   V.toggle = function () { V.mode = V.mode === 'chase' ? 'cab' : 'chase'; first = true; return V.mode; };
   V.title = function (t) {   // the title screen: the camera circles the taxi at the depot
     if (!renderer) return; markers(); var g = C.garage; if (!me) me = carMesh('taxi', '#e8913a'); me.visible = true; me.position.set(g.x * M, 0, g.y * M); me.rotation.y = t * .1;
     streamGround(g.x * M, g.y * M); first = false; var a = t * .25; cam.fov = 45; cam.position.set(g.x * M + Math.cos(a) * 11, 3.2, g.y * M + Math.sin(a) * 11); camLook.set(g.x * M, 1.2, g.y * M); cam.lookAt(camLook); cam.updateProjectionMatrix();
-    light({ clock: 19.4 * 60 }); renderer.render(scene, cam);
+    light({ clock: 19.4 * 60 }); draw();
   };
 })();

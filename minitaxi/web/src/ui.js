@@ -16,6 +16,8 @@
   $('p-go').addEventListener('click', function () { show(null); });
   /* screen pixel size, kept between games */
   var PIXL = { big: '크게', mid: '보통', small: '작게' }, PIXN = { big: 'mid', mid: 'small', small: 'big' }, pixLabel = function () { $('p-pix').textContent = '화면 픽셀 크기 · ' + PIXL[MT.view.pixMode]; };
+  var lineLabel = function () { $('p-line').textContent = '테두리선 · ' + (MT.view.outline ? '켬' : '끔'); };
+  $('p-line').addEventListener('click', function () { MT.view.outline = !MT.view.outline; try { localStorage.setItem('minitaxi.outline', MT.view.outline ? '1' : '0'); } catch (e) {} lineLabel(); }); lineLabel();
   $('p-pix').addEventListener('click', function () { MT.view.setPix(PIXN[MT.view.pixMode]); pixLabel(); }); pixLabel();
   $('p-title').addEventListener('click', function () { save(); saved = load(); $('go-cont').hidden = !saved; if (saved) $('go-cont').textContent = '이어서 운행 · ' + MT.won(saved.money || 0); show('s-title'); });
   SV.back = function () { if (cur === null) { $('b-pause').dispatchEvent(new Event('pointerdown')); return true; } if (cur === 's-pause' || cur === 's-upd') { show(started ? null : 's-title'); return true; } return false; };

@@ -230,8 +230,9 @@
     bump = Math.max(0, bump - dt);
   }
   /* the red-light camera: entering a signalled junction against red, other than to turn right, costs the fine an
-     unattended camera issues for a car: 70,000 won (no licence points, the driver is not identified) */
-  var FINE_RED = 70000;
+     unattended camera issues for a car: 70,000 won (도로교통법 시행령 별표 6, 승용차), charged at a tenth in the game.
+     Every fine goes through FINE_SCALE so later ones (speeding, parking) follow the same rule. */
+  var FINE_SCALE = .1, FINE_RED = 70000 * FINE_SCALE;
   function redLight(p) {
     var id = C.jid[Math.floor(p.y) * N + Math.floor(p.x)];
     if (id >= 0 && G.inJ !== id) { var J = C.junc[id], dir = ((Math.round(p.a / (Math.PI / 2)) % 4) + 4) % 4; G.entry = J.sig ? { st: sigOf(J)[dir % 2 ? 'ew' : 'ns'], a: p.a } : null; }
