@@ -28,14 +28,14 @@ gh api -X PATCH "repos/$repo/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=t
 
 gh release upload "$TAG" "$@" --clobber
 
-# 예전에 같이 올리던 가상롬 앱과 게스트 이미지는 더 이상 배포하지 않는다. 남아 있으면 지운다.
-for old in app-debug.apk android7-guest.zip; do
+# 예전에 같이 올리던 가상롬 앱, 게스트 이미지, Mini-FPS 는 더 이상 배포하지 않는다. 남아 있으면 지운다.
+for old in app-debug.apk android7-guest.zip mini-fps.apk mini-fps.json; do
   gh release delete-asset "$TAG" "$old" -y >/dev/null 2>&1 || true
 done
 
 # 노트: 머리말 + 묶음별 한 줄. 자기 줄만 갈아 끼운다.
 line="- **$desc** — \`${GITHUB_SHA:0:7}\` · [런 $GITHUB_RUN_ID]($GITHUB_SERVER_URL/$repo/actions/runs/$GITHUB_RUN_ID) · $(date -u '+%Y-%m-%d %H:%M UTC') <!-- $key -->"
-others=$(gh release view "$TAG" --json body -q .body | grep -- '<!-- ' | grep -v -- "<!-- $key -->" | grep -v -- '<!-- \(apk\|guest\) -->' || true)
+others=$(gh release view "$TAG" --json body -q .body | grep -- '<!-- ' | grep -v -- "<!-- $key -->" | grep -v -- '<!-- \(apk\|guest\|minifps\) -->' || true)
 {
   echo "작업 브랜치의 최신 빌드입니다. 빌드할 때마다 같은 이름으로 덮어씁니다."
   echo

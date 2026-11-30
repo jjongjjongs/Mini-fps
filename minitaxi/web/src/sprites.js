@@ -1,0 +1,143 @@
+// sprites.js — every picture is drawn here in code, pixel by pixel, once, and kept: ground tiles, buildings (seen from the
+// south and above, as in a 3/4 view: the roof is the footprint lifted by the building's height, the south face hangs below
+// it), cars built as stacked slices so they turn smoothly and stay pixel-sharp, people, trees, lamps, station entrances.
+'use strict';
+(function () {
+  var TS = MT.TS = 16, canvas = MT.canvas, shade = MT.shade, T = MT.T;
+  var P = MT.PAL = { grass: '#6aa84f', grass2: '#5e9a45', forest: '#3f7a3a', road: '#4a4d52', road2: '#45484d', walk: '#b9b4a8', walk2: '#a9a397', curb: '#8a857a', water: '#3d7fb8', water2: '#4b8fc8', bank: '#9d9a90', lot: '#5c5f64', path: '#d2c6a6', field: '#c9a46e', bridge: '#6d7076', yellow: '#f2c230', white: '#e9e9e4' };
+
+  function noiseTile(base, alt, n, seed) { var t = canvas(TS, TS), R = MT.rng(seed); t.x.fillStyle = base; t.x.fillRect(0, 0, TS, TS); t.x.fillStyle = alt; for (var i = 0; i < n; i++) t.x.fillRect(R.int(0, TS - 1), R.int(0, TS - 1), 1, 1); return t.c; }
+  var tiles = {};
+  MT.tiles = tiles;
+  MT.makeTiles = function () {
+    var v, k;
+    tiles.grass = []; for (v = 0; v < 4; v++) { var g = canvas(TS, TS), R = MT.rng(11 + v); g.x.drawImage(noiseTile(P.grass, P.grass2, 26, 3 + v), 0, 0); g.x.fillStyle = '#7dbb5e'; for (k = 0; k < 4; k++) { var x = R.int(0, 14), y = R.int(1, 14); g.x.fillRect(x, y, 1, 1); g.x.fillRect(x + 1, y - 1, 1, 1); } tiles.grass.push(g.c); }
+    tiles.forest = []; for (v = 0; v < 4; v++) tiles.forest.push(noiseTile(P.forest, '#356b31', 40, 21 + v));
+    tiles.road = []; for (v = 0; v < 4; v++) tiles.road.push(noiseTile(P.road, P.road2, 22, 31 + v));
+    tiles.walk = []; for (v = 0; v < 2; v++) { var w = canvas(TS, TS); w.x.fillStyle = P.walk; w.x.fillRect(0, 0, TS, TS); w.x.fillStyle = P.walk2; for (k = 0; k < TS; k += 4) { w.x.fillRect(0, k, TS, 1); w.x.fillRect(((k / 4) % 2) * 4 + v * 2, k, 1, 4); w.x.fillRect(((k / 4) % 2) * 4 + 8 + v * 2, k, 1, 4); } tiles.walk.push(w.c); }
+    tiles.lot = []; for (v = 0; v < 2; v++) tiles.lot.push(noiseTile(P.lot, '#55585d', 18, 41 + v));
+    tiles.path = []; for (v = 0; v < 2; v++) tiles.path.push(noiseTile(P.path, '#c4b796', 20, 51 + v));
+    tiles.field = []; for (v = 0; v < 2; v++) tiles.field.push(noiseTile(P.field, '#bf9862', 24, 61 + v));
+    tiles.bank = noiseTile(P.bank, '#8e8b82', 24, 71);
+    tiles.bridge = noiseTile(P.bridge, '#64676d', 20, 81);
+    tiles.water = []; for (v = 0; v < 4; v++) { var wa = canvas(TS, TS), Rw = MT.rng(91 + v); wa.x.fillStyle = P.water; wa.x.fillRect(0, 0, TS, TS); wa.x.fillStyle = P.water2; for (k = 0; k < 5; k++) wa.x.fillRect(Rw.int(0, 12), Rw.int(0, 15), Rw.int(2, 4), 1); wa.x.fillStyle = '#9cc8ea'; wa.x.fillRect(Rw.int(0, 14), Rw.int(0, 15), 2, 1); tiles.water.push(wa.c); }
+  };
+
+  // ---- buildings ----
+  function windows(x, X0, Y0, w, h, fw, fh, gx, gy, col, lit, R) {   // a grid of windows on a face
+    for (var y = Y0; y + fh <= Y0 + h; y += gy) for (var xx = X0; xx + fw <= X0 + w; xx += gx) { x.fillStyle = lit && R() < .25 ? '#ffe9a6' : col; x.fillRect(xx, y, fw, fh); }
+  }
+  MT.buildingSprite = function (b, night) {
+    var W = b.w * TS, D = b.d * TS, H = b.h, c = canvas(W, D + H), x = c.x, R = MT.rng(b.seed), col = b.col || '#ccc', roof = shade(col, -.18), i;
+    var face = function (cc) { x.fillStyle = cc; x.fillRect(0, D, W, H); x.fillStyle = shade(cc, -.25); x.fillRect(0, D + H - 2, W, 2); };
+    var top = function (cc) { x.fillStyle = cc; x.fillRect(0, 0, W, D); x.fillStyle = shade(cc, .15); x.fillRect(0, 0, W, 1); x.fillStyle = shade(cc, -.2); x.fillRect(0, D - 1, W, 1); };
+    var lit = night;
+    if (b.kind === 'villa') {
+      top('#7d8a6a'); x.fillStyle = '#9aa38a'; x.fillRect(2, 2, W - 4, D - 4); x.fillStyle = '#5f6a52'; x.fillRect(1, 1, W - 2, 1); x.fillRect(1, D - 2, W - 2, 1);
+      x.fillStyle = '#3f7fb8'; x.fillRect(W - 12, 4, 7, 6); x.fillStyle = '#2f6a9e'; x.fillRect(W - 12, 9, 7, 2);   // blue water tank
+      face(col); for (i = 0; i < W; i += 4) { x.fillStyle = shade(col, -.12); x.fillRect(i, D, 1, H - 2); }
+      for (var fl = 0; fl < Math.floor((H - 6) / 7); fl++) for (i = 4; i + 6 < W; i += 12) { x.fillStyle = lit && R() < .4 ? '#ffe39a' : '#2d3d4c'; x.fillRect(i, D + 3 + fl * 7, 6, 4); x.fillStyle = '#e8e2d2'; x.fillRect(i - 1, D + 7 + fl * 7, 8, 1); }
+      x.fillStyle = '#5a3d2c'; x.fillRect(W / 2 - 4, D + H - 9, 8, 7); x.fillStyle = '#c9c1ad'; x.fillRect(W / 2 - 5, D + H - 10, 10, 1);
+    } else if (b.kind === 'shop' || b.kind === 'mart') {
+      top('#9c9a94'); for (i = 0; i < 2; i++) { x.fillStyle = '#d6d6d0'; x.fillRect(4 + i * 10, 4, 6, 4); x.fillStyle = '#8b8b86'; x.fillRect(4 + i * 10, 8, 6, 1); }
+      face(col); var gf = 12; windows(x, 3, D + 3, W - 6, H - gf - 8, 5, 4, 8, 7, '#33475a', lit, R);
+      x.fillStyle = lit ? '#ffe7a8' : '#7fa4bd'; x.fillRect(2, D + H - gf, W - 4, gf - 3); x.fillStyle = '#3a4954'; for (i = 2; i < W - 2; i += 8) x.fillRect(i, D + H - gf, 1, gf - 3);
+      var sc = b.signC || '#d84a3a', sh = 9; x.fillStyle = sc; x.fillRect(1, D + H - gf - sh, W - 2, sh); x.fillStyle = shade(sc, -.3); x.fillRect(1, D + H - gf - 1, W - 2, 1);
+      if (b.sign) { var tx = MT.pixText(b.sign, 8, '#ffffff', true); x.drawImage(tx, Math.max(1, Math.round((W - tx.width) / 2)), D + H - gf - sh - 1); }
+    } else if (b.kind === 'office' || b.kind === 'cityhall') {
+      top('#a7adb3'); x.fillStyle = '#8e959c'; x.fillRect(3, 3, W - 6, D - 6); x.fillStyle = '#b9bfc4'; x.fillRect(3, 3, W - 6, 1); x.fillRect(3, 3, 1, D - 6);   /* a gravel roof inside a parapet */
+      for (i = 0; i < 4; i++) { var ux = 8 + (i % 2) * 18, uy = 8 + Math.floor(i / 2) * 14; if (ux + 12 > W - 6 || uy + 8 > D - 6) continue; x.fillStyle = '#d7dadd'; x.fillRect(ux, uy, 12, 8); x.fillStyle = '#6f767d'; x.fillRect(ux + 2, uy + 2, 3, 3); x.fillRect(ux + 7, uy + 2, 3, 3); x.fillStyle = '#7d848b'; x.fillRect(ux, uy + 8, 12, 2); }
+      x.fillStyle = '#c9ced2'; x.fillRect(W - 22, D - 20, 14, 12); x.fillStyle = '#9aa1a8'; x.fillRect(W - 22, D - 8, 14, 3);   /* stair and lift housing */
+      if (H > 100 && W > 60 && D > 60) { x.fillStyle = '#6d747b'; x.beginPath(); x.arc(W / 2, D / 2, 10, 0, 6.3); x.fill(); x.strokeStyle = '#f2c230'; x.beginPath(); x.arc(W / 2, D / 2, 9, 0, 6.3); x.stroke(); var hh = MT.pixText('H', 9, '#f4f0e6', true); x.drawImage(hh, W / 2 - hh.width / 2, D / 2 - 6); }
+      if (b.kind === 'cityhall') { face(col); for (i = 4; i < W - 4; i += 8) { x.fillStyle = '#efeae0'; x.fillRect(i, D + 10, 4, H - 14); x.fillStyle = '#b8b0a0'; x.fillRect(i + 3, D + 10, 1, H - 14); } x.fillStyle = '#8c8475'; x.fillRect(0, D, W, 9); var ct = MT.pixText('시 청', 7, '#ffffff', true); x.drawImage(ct, W / 2 - ct.width / 2, D); }
+      else { face(col); for (i = 0; i < W; i += 4) { x.fillStyle = shade(col, i % 8 ? .08 : -.08); x.fillRect(i, D, 3, H - 2); } for (var yy = D + 3; yy < D + H - 6; yy += 5) { x.fillStyle = shade(col, -.35); x.fillRect(0, yy, W, 1); if (lit) for (i = 0; i < W; i += 4) if (R() < .3) { x.fillStyle = '#ffe9a6'; x.fillRect(i, yy + 1, 3, 3); } } x.fillStyle = '#2f3a44'; x.fillRect(W / 2 - 8, D + H - 10, 16, 8); }
+    } else if (b.kind === 'apt') {
+      top('#a9aaa6'); x.fillStyle = '#8f908c'; x.fillRect(6, 3, 10, D - 6); x.fillRect(W - 16, 3, 10, D - 6);
+      face(col); var floors = Math.floor((H - 10) / 4);
+      for (var f = 0; f < floors; f++) { var fy = D + 8 + f * 4; x.fillStyle = shade(col, -.12); x.fillRect(0, fy + 3, W, 1); for (i = 2; i < W - 2; i += 6) { x.fillStyle = lit && R() < .45 ? '#ffe39a' : '#5d7a8c'; x.fillRect(i, fy, 4, 3); } }
+      x.fillStyle = b.band || '#5b8cc2'; x.fillRect(0, D, W, 7); x.fillRect(W - 6, D, 6, H - 2);
+      var no = MT.pixText(String(b.no || 101), 6, '#ffffff', true); x.drawImage(no, 4, D);
+    } else if (b.kind === 'school') {
+      top('#b06f4f'); x.fillStyle = '#9a5f43'; for (i = 0; i < W; i += 4) x.fillRect(i, 0, 1, D);
+      face(col); windows(x, 4, D + 4, W - 8, H - 12, 7, 5, 10, 9, '#4b6a82', lit, R); x.fillStyle = '#3b5f4a'; x.fillRect(W / 2 - 6, D + H - 11, 12, 9);
+      x.fillStyle = '#f5f1e6'; x.beginPath(); x.arc(W / 2, D + 4, 3, 0, 6.3); x.fill();
+    } else if (b.kind === 'hospital') {
+      top('#d4d6d6'); x.fillStyle = '#d8423a'; x.fillRect(W / 2 - 2, D / 2 - 7, 4, 14); x.fillRect(W / 2 - 7, D / 2 - 2, 14, 4);
+      face(col); windows(x, 4, D + 12, W - 8, H - 20, 6, 4, 9, 7, '#5f8fae', lit, R); x.fillStyle = '#d8423a'; x.fillRect(0, D, W, 9); var hp = MT.pixText('중앙병원', 7, '#ffffff', true); x.drawImage(hp, W / 2 - hp.width / 2, D);
+      x.fillStyle = '#9fc7dc'; x.fillRect(W / 2 - 12, D + H - 12, 24, 10);
+    } else if (b.kind === 'garage') {
+      top('#7d858e'); face(col); for (i = 0; i < 4; i++) { var sx = 6 + i * 38; if (sx + 30 > W) break; x.fillStyle = '#9aa2ab'; x.fillRect(sx, D + 6, 30, H - 8); x.fillStyle = '#7d858e'; for (var s = D + 8; s < D + H - 2; s += 3) x.fillRect(sx, s, 30, 1); }
+      x.fillStyle = '#e8913a'; x.fillRect(0, D, W, 6); var gt = MT.pixText('미니택시', 6, '#ffffff', true); x.drawImage(gt, 4, D - 1);
+    } else if (b.kind === 'lpg') {
+      top('#e9e9e9'); x.fillStyle = '#2f9a58'; x.fillRect(0, 0, W, 4); face('#cfd3d6'); x.fillStyle = '#2f9a58'; x.fillRect(0, D, W, 5); var lt = MT.pixText('LPG', 6, '#ffffff', true); x.drawImage(lt, 3, D - 1);
+    } else { top(roof); face(col); }
+    return c.c;
+  };
+
+  // ---- cars: slices stacked one pixel apart; each slice is a top view of the car at that height ----
+  // m: [width, length]; layers: list of functions(x, w, l) drawing that slice
+  function carModel(kind, col) {
+    var w = 9, l = 18, L = [], dk = '#1d2025', glass = '#6f9fbf', gl2 = '#4f7f9f';
+    if (kind === 'bus' || kind === 'truck') { w = 11; l = kind === 'bus' ? 34 : 22; }
+    var body = function (x, inset) { x.fillStyle = col; x.fillRect(inset, inset, w - 2 * inset, l - 2 * inset); x.fillRect(inset + 1, inset - 1 < 0 ? 0 : inset - 1, w - 2 * inset - 2, l - 2 * inset + 2); };
+    L.push(function (x) { x.fillStyle = dk; x.fillRect(0, 2, w, 4); x.fillRect(0, l - 6, w, 4); x.fillStyle = shade(col, -.4); x.fillRect(1, 1, w - 2, l - 2); });
+    if (kind === 'bus') {
+      for (var z = 0; z < 7; z++) L.push(function (x) { x.fillStyle = col; x.fillRect(0, 0, w, l); x.fillStyle = '#ffffff'; x.fillRect(0, 0, w, 1); });
+      L.push(function (x) { x.fillStyle = gl2; x.fillRect(0, 1, w, l - 2); x.fillStyle = col; for (var i = 4; i < l - 2; i += 5) x.fillRect(0, i, w, 1); x.fillStyle = '#ffe27a'; x.fillRect(1, 0, 2, 1); x.fillRect(w - 3, 0, 2, 1); });
+      L.push(function (x) { x.fillStyle = gl2; x.fillRect(0, 1, w, l - 2); x.fillStyle = col; x.fillRect(1, 2, w - 2, l - 4); });
+      L.push(function (x) { x.fillStyle = shade(col, .15); x.fillRect(0, 0, w, l); x.fillStyle = '#c9cdd2'; x.fillRect(3, 8, w - 6, 6); x.fillRect(3, 20, w - 6, 5); });
+      return { w: w, l: l, L: L };
+    }
+    if (kind === 'truck') {   // a small blue cargo truck with a high cab and an open bed
+      L.push(function (x) { x.fillStyle = col; x.fillRect(0, 0, w, 8); x.fillStyle = '#b9bcc0'; x.fillRect(0, 8, w, l - 8); x.fillStyle = '#ffe27a'; x.fillRect(1, 0, 2, 1); x.fillRect(w - 3, 0, 2, 1); });
+      L.push(function (x) { x.fillStyle = col; x.fillRect(0, 0, w, 8); x.fillStyle = '#9da1a6'; x.fillRect(0, 8, w, 1); x.fillRect(0, 8, 1, l - 8); x.fillRect(w - 1, 8, 1, l - 8); x.fillRect(0, l - 1, w, 1); });
+      L.push(function (x) { x.fillStyle = gl2; x.fillRect(0, 0, w, 5); x.fillStyle = col; x.fillRect(0, 5, w, 3); });
+      L.push(function (x) { x.fillStyle = shade(col, .2); x.fillRect(0, 1, w, 7); });
+      return { w: w, l: l, L: L };
+    }
+    L.push(function (x) { body(x, 0); x.fillStyle = '#fff3b0'; x.fillRect(1, 0, 2, 1); x.fillRect(w - 3, 0, 2, 1); x.fillStyle = '#d8342c'; x.fillRect(1, l - 1, 2, 1); x.fillRect(w - 3, l - 1, 2, 1); });
+    L.push(function (x) { body(x, 0); x.fillStyle = shade(col, -.15); x.fillRect(0, 7, w, 1); });
+    L.push(function (x) { x.fillStyle = col; x.fillRect(1, 1, w - 2, l - 2); x.fillStyle = glass; x.fillRect(1, 5, w - 2, 9); x.fillStyle = col; x.fillRect(2, 6, w - 4, 7); x.fillStyle = gl2; x.fillRect(1, 5, w - 2, 2); });
+    L.push(function (x) { x.fillStyle = glass; x.fillRect(1, 5, w - 2, 9); x.fillStyle = col; x.fillRect(2, 7, w - 4, 5); x.fillStyle = gl2; x.fillRect(1, 5, w - 2, 1); });
+    L.push(function (x) { x.fillStyle = shade(col, .18); x.fillRect(2, 6, w - 4, 7); });
+    if (kind === 'taxi') L.push(function (x) { x.fillStyle = '#f7f3e6'; x.fillRect(3, 8, w - 6, 3); x.fillStyle = '#e0a03a'; x.fillRect(3, 10, w - 6, 1); });
+    return { w: w, l: l, L: L };
+  }
+  // pre-render a car model at DIRS headings; heading 0 points up the screen (north), angles turn clockwise
+  var DIRS = MT.DIRS = 48;
+  MT.carSprites = function (kind, col) {
+    var m = carModel(kind, col), S = Math.ceil(Math.hypot(m.w, m.l)) + 2, out = [], layers = m.L.map(function (f) { var c = canvas(m.w, m.l); f(c.x); return c.c; });
+    for (var d = 0; d < DIRS; d++) {
+      var c = canvas(S, S + layers.length + 2), a = d / DIRS * Math.PI * 2;
+      for (var z = 0; z < layers.length; z++) { c.x.save(); c.x.translate(S / 2, S / 2 + layers.length - z + 1); c.x.rotate(a); c.x.drawImage(layers[z], -m.w / 2, -m.l / 2); c.x.restore(); }
+      // a dark outline below, so cars read on grey roads
+      out.push(c.c);
+    }
+    return { img: out, S: S, H: layers.length + 2, len: m.l, wid: m.w };
+  };
+
+  // ---- people: 5 x 10 pixels; frame 0/1 walking, 2 waving ----
+  MT.personSprites = function (shirt, hair, pants) {
+    var fr = []; for (var f = 0; f < 3; f++) { var c = canvas(7, 12), x = c.x;
+      x.fillStyle = 'rgba(0,0,0,.25)'; x.fillRect(1, 11, 5, 1);
+      x.fillStyle = pants; if (f === 1) { x.fillRect(2, 8, 1, 3); x.fillRect(4, 8, 1, 2); } else { x.fillRect(2, 8, 1, 2); x.fillRect(4, 8, 1, 3); }
+      x.fillStyle = shirt; x.fillRect(2, 4, 3, 4); x.fillStyle = '#f0c8a0'; x.fillRect(2, 1, 3, 3); x.fillStyle = hair; x.fillRect(2, 0, 3, 2);
+      x.fillStyle = shirt; if (f === 2) { x.fillRect(5, 1, 1, 4); x.fillStyle = '#f0c8a0'; x.fillRect(5, 0, 1, 1); } else { x.fillRect(1, 4, 1, 3); x.fillRect(5, 4, 1, 3); }
+      fr.push(c.c); }
+    return fr;
+  };
+
+  // ---- props ----
+  MT.propSprite = function (p) {
+    var c, x, i;
+    if (p.k === 'tree') { c = canvas(16, 24); x = c.x; x.fillStyle = 'rgba(0,0,0,.22)'; x.fillRect(3, 21, 10, 3); x.fillStyle = '#6b4a2f'; x.fillRect(7, 14, 2, 8);
+      var g = ['#2f6b2f', '#3f8a3a', '#56a548'], R = MT.rng(Math.floor(p.x * 7 + p.y * 13)); for (i = 0; i < 3; i++) { x.fillStyle = g[i]; x.beginPath(); x.arc(8 + (R() - .5) * 2, 9 - i * 1.5, 6 - i * 1.4, 0, 6.3); x.fill(); } return c.c; }
+    if (p.k === 'lamp') { c = canvas(8, 26); x = c.x; x.fillStyle = '#3d4248'; x.fillRect(3, 4, 2, 22); x.fillRect(3, 3, 5, 2); x.fillStyle = '#fff1b8'; x.fillRect(6, 5, 2, 1); return c.c; }
+    if (p.k === 'station') { var t = MT.pixText(p.name, 6, '#ffffff', true); c = canvas(Math.max(26, t.width + 6), 28); x = c.x; var W = c.c.width;
+      x.fillStyle = '#5b6168'; x.fillRect(2, 10, W - 4, 16); x.fillStyle = '#2b3035'; x.fillRect(5, 14, W - 10, 12); x.fillStyle = p.col; x.fillRect(0, 6, W, 6); x.fillStyle = shade(p.col, -.3); x.fillRect(0, 11, W, 1);
+      x.fillStyle = '#1f2a33'; x.fillRect(W / 2 - t.width / 2 - 2, 0, t.width + 4, 8); x.drawImage(t, W / 2 - t.width / 2, -1); return c.c; }
+    if (p.k === 'aptSign') { var at = MT.pixText(p.text, 6, '#f4f0e6', true); c = canvas(at.width + 6, 14); x = c.x; x.fillStyle = '#6b6158'; x.fillRect(0, 2, at.width + 6, 10); x.fillStyle = '#857a6e'; x.fillRect(0, 2, at.width + 6, 2); x.drawImage(at, 3, 2); return c.c; }
+    if (p.k === 'light') { c = canvas(6, 20); x = c.x; x.fillStyle = '#3d4248'; x.fillRect(2, 6, 2, 14); x.fillStyle = '#22262a'; x.fillRect(0, 0, 6, 7); return c.c; }
+    return null;
+  };
+})();

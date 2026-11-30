@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>미니 택시</title>
+<style>
+  :root { --ink: #f4efe2; --dim: #b9b2a1; --panel: rgba(20, 22, 28, .82); --edge: #3a3f4a; --taxi: #e8913a; --go: #3cc070; --stop: #e0503f; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; color: var(--ink); font-family: "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; touch-action: none; }
+  #scr { position: fixed; inset: 0; image-rendering: pixelated; image-rendering: crisp-edges; }
+  .px { font-weight: 800; letter-spacing: .02em; text-shadow: 2px 2px 0 rgba(0, 0, 0, .55); }
+  #hud { position: fixed; inset: 0; pointer-events: none; }
+  #hud[hidden], .scr[hidden], [hidden] { display: none !important; }
+  .chip { position: absolute; background: var(--panel); border: 2px solid var(--edge); border-radius: 4px; padding: 4px 9px; font-size: 15px; }
+  #money { left: calc(10px + env(safe-area-inset-left)); top: 10px; color: #ffd76a; }
+  #clock { left: calc(10px + env(safe-area-inset-left)); top: 44px; font-size: 13px; color: var(--dim); }
+  #fuel { left: calc(10px + env(safe-area-inset-left)); top: 72px; width: 118px; font-size: 12px; color: var(--dim); }
+  #fuel i { display: block; height: 6px; margin-top: 3px; background: #333; } #fuel b { display: block; height: 100%; background: #6ad06a; }
+  #meter { left: 50%; top: 8px; transform: translateX(-50%); text-align: center; min-width: 190px; padding: 3px 12px 5px; }
+  #meter .st { font-size: 12px; color: var(--dim); } #meter .st.on { color: #ff7a5a; }
+  #meter .fare { font-size: 22px; color: #ff9a4a; font-family: "Courier New", monospace; font-weight: 900; letter-spacing: .04em; }
+  #meter .to { font-size: 12px; color: var(--ink); }
+  #mini { position: absolute; right: calc(10px + env(safe-area-inset-right)); top: 10px; width: 118px; height: 118px; border: 2px solid var(--edge); border-radius: 4px; background: #111; image-rendering: pixelated; }
+  #toast { position: absolute; left: 50%; top: 86px; transform: translateX(-50%); max-width: 70vw; text-align: center; font-size: 14px; padding: 6px 12px; transition: opacity .3s; }
+  .btn { position: absolute; pointer-events: auto; border: 3px solid rgba(255, 255, 255, .35); background: rgba(20, 22, 28, .45); color: #fff; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 800; touch-action: none; }
+  .btn.on { background: rgba(255, 255, 255, .28); }
+  #b-left { left: calc(14px + env(safe-area-inset-left)); bottom: 18px; width: 82px; height: 82px; font-size: 30px; }
+  #b-right { left: calc(104px + env(safe-area-inset-left)); bottom: 18px; width: 82px; height: 82px; font-size: 30px; }
+  #b-gas { right: calc(14px + env(safe-area-inset-right)); bottom: 18px; width: 92px; height: 112px; border-color: rgba(60, 192, 112, .7); }
+  #b-brake { right: calc(116px + env(safe-area-inset-right)); bottom: 18px; width: 82px; height: 82px; border-color: rgba(224, 80, 63, .7); }
+  #b-pause { right: calc(136px + env(safe-area-inset-right)); top: 10px; width: 42px; height: 38px; font-size: 16px; }
+  .scr { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(10, 12, 18, .72); }
+  .card { background: #171b22; border: 3px solid var(--edge); border-radius: 8px; padding: 22px 26px; min-width: 300px; max-width: 86vw; text-align: center; box-shadow: 6px 6px 0 rgba(0, 0, 0, .5); }
+  .title { font-size: 38px; color: var(--taxi); margin: 0 0 2px; }
+  .sub { color: var(--dim); font-size: 13px; margin-bottom: 16px; }
+  .mbtn { display: block; width: 100%; margin: 8px 0; padding: 11px; font-size: 17px; font-weight: 800; border-radius: 6px; border: 3px solid #000; background: var(--taxi); color: #1b1206; box-shadow: 3px 3px 0 #000; font-family: inherit; }
+  .mbtn.alt { background: #2c323c; color: var(--ink); }
+  .mbtn:disabled { opacity: .5; }
+  .small { font-size: 12px; color: var(--dim); margin-top: 10px; line-height: 1.5; }
+  ul.notes { text-align: left; font-size: 13px; color: var(--dim); padding-left: 18px; }
+  #u-prog { height: 10px; background: #333; border-radius: 3px; overflow: hidden; margin: 10px 0; } #u-fill { height: 100%; width: 0; background: var(--taxi); }
+</style>
+</head>
+<body>
+<canvas id="scr"></canvas>
+<div id="hud" hidden>
+  <div id="money" class="chip px">0원</div>
+  <div id="clock" class="chip px">07:00</div>
+  <div id="fuel" class="chip px">LPG <i><b></b></i></div>
+  <div id="meter" class="chip px"><div class="st">빈차</div><div class="fare">-</div><div class="to"></div></div>
+  <canvas id="mini" width="128" height="128"></canvas>
+  <div id="toast" class="chip px" style="opacity:0"></div>
+  <div id="b-left" class="btn">◀</div><div id="b-right" class="btn">▶</div>
+  <div id="b-brake" class="btn">브레이크<br>/후진</div><div id="b-gas" class="btn">가속</div>
+  <div id="b-pause" class="btn">❚❚</div>
+</div>
+<section id="s-title" class="scr"><div class="card">
+  <div class="title px">미니 택시</div><div class="sub">픽셀 도시의 택시 기사가 되어 보세요 · <span id="ver"></span></div>
+  <button id="go-new" class="mbtn">새로 시작</button>
+  <button id="go-cont" class="mbtn alt" hidden>이어서 운행</button>
+  <button id="go-upd" class="mbtn alt" hidden>업데이트 확인</button>
+  <div class="small" id="up-state"></div>
+  <div class="small">손 흔드는 손님 곁에 천천히 멈추면 탑니다. 목적지(빨간 표시) 앞에 멈추면 요금을 받습니다.<br>요금은 서울 중형택시 기준(기본 4,800원·1.6km, 131m당 100원, 심야 할증)입니다.</div>
+</div></section>
+<section id="s-pause" class="scr" hidden><div class="card">
+  <div class="title px" style="font-size:26px">일시정지</div><div class="sub" id="p-stat"></div>
+  <button id="p-go" class="mbtn">계속 운행</button>
+  <button id="p-title" class="mbtn alt">처음 화면</button>
+</div></section>
+<section id="s-upd" class="scr" hidden><div class="card">
+  <div class="px" id="u-eye" style="font-size:18px"></div><div class="sub"><span id="u-cur"></span> → <b id="u-title"></b> <span id="u-size"></span></div>
+  <ul class="notes" id="u-notes"></ul><div id="u-prog" hidden><div id="u-fill"></div></div><div class="small" id="u-msg"></div>
+  <button id="u-go" class="mbtn">지금 업데이트</button><button id="u-later" class="mbtn alt">나중에</button>
+</div></section>
+<!--SCRIPTS-->
+</body>
+</html>

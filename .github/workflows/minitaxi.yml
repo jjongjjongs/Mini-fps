@@ -1,0 +1,70 @@
+name: minitaxi
+
+# Mini-Taxi APK. 게임 소스(minitaxi/**)가 바뀔 때만 돈다.
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "minitaxi/**"
+      - "settings.gradle.kts"
+      - ".github/workflows/minitaxi.yml"
+      - ".github/scripts/publish-latest.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# 같은 커밋을 작업 브랜치와 main 에 함께 올리면 빌드가 둘 돈다. 둘이 같은 릴리스 파일을 동시에 갈아 끼우면
+# 한쪽 올리기가 실패하고 파일이 빠진 채 남는다. 한 번에 하나씩만 돌게 줄을 세운다.
+concurrency:
+  group: minitaxi-release
+  cancel-in-progress: false
+
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install SDK platform 34 / build-tools 34
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+
+      - name: Bundle the game into assets
+        run: |
+          python3 minitaxi/web/build.py
+          # 문법 오류가 있는 채로 APK 가 되면 폰에서는 빈 화면만 보인다.
+          for f in minitaxi/web/src/*.js; do node --check "$f"; done
+
+      - name: Assemble debug APK
+        run: ./gradlew :minitaxi:assembleDebug --stacktrace
+
+      - name: Verify the game is inside the APK
+        run: |
+          apk=minitaxi/build/outputs/apk/debug/minitaxi-debug.apk
+          unzip -l "$apk" | grep -qE 'assets/index\.html$' || { echo "::error::게임 파일이 APK 에 없다"; exit 1; }
+          cp "$apk" "$RUNNER_TEMP/mini-taxi.apk"
+          ls -l "$RUNNER_TEMP/mini-taxi.apk"
+          # 앱 안 업데이트가 읽는 설명. 버전은 build.gradle.kts, 바뀐 점은 release-notes.txt 에서 온다.
+          python3 minitaxi/release-meta.py "$RUNNER_TEMP/mini-taxi.apk" > "$RUNNER_TEMP/mini-taxi.json"
+          cat "$RUNNER_TEMP/mini-taxi.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mini-taxi-apk
+          path: ${{ runner.temp }}/mini-taxi.apk
+          if-no-files-found: error
+
+      - name: Publish to latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          .github/scripts/publish-latest.sh minitaxi "Mini-Taxi (mini-taxi.apk)" "$RUNNER_TEMP/mini-taxi.apk" "$RUNNER_TEMP/mini-taxi.json"

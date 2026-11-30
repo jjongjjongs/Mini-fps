@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "mini-fps"
-include(":minifps")
+rootProject.name = "mini-taxi"
+include(":minitaxi")
