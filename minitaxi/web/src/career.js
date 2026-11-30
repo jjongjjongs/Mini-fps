@@ -118,7 +118,7 @@
     }
     var far = function (p) { return used.every(function (u) { return Math.hypot(u.x - p.x, u.y - p.y) > 30; }); };
     HOMES.forEach(function (h) {
-      var cands = C.blds.filter(function (b) { return (h.type === 'villa' ? b.kind === 'villa' : b.kind === 'apt' && b.place) && b.x > 16 && b.y > 16 && b.x < N - 20 && b.y < N - 20; }).map(function (b) { return { b: b, name: b.place ? b.place.name : '골목 빌라' }; });   // not at the city's edge
+      var cands = C.blds.filter(function (b) { return (h.type === 'villa' ? b.kind === 'villa' : b.kind === 'apt' && b.place) && b.x > 16 && b.y > 16 && b.x < N - 20 && b.y < N - 20 && (!C.townOf || C.townOf(b.x, b.y) === 0);   /* homes in Seoul, where the company is */ }).map(function (b) { return { b: b, name: b.place ? b.place.name : '골목 빌라' }; });   // not at the city's edge
       var g = C.garage; cands.sort(function (a, b) { return Math.hypot(a.b.x - g.x, a.b.y - g.y) - Math.hypot(b.b.x - g.x, b.b.y - g.y); });   // the nearest to the depot first: the first flat is a short way from the company
       for (var i = 0; i < cands.length; i++) { var sp = spotFor(cands[i].b); if (sp && far(sp)) { sp.name = cands[i].name; out[h.id] = sp; used.push(sp); break; } }
     });

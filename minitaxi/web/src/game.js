@@ -229,7 +229,9 @@
     var p = G.car; for (var tries = 0; tries < 60; tries++) {
       var a = Math.random() * 6.283, r = 10 + Math.random() * 30, k = curbNear(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, 3); if (!k) continue;
       if (G.fares.some(function (f) { return Math.hypot(f.x - k.x, f.y - k.y) < 8; })) continue;
-      var dests = C.places.filter(function (pl) { var d = Math.hypot(pl.x - k.x, pl.y - k.y); return d > 35 && d < 170; }); if (!dests.length) continue;
+      /* most rides stay in town; about one in eight goes to another town of the capital region - a long fare */
+      var here = C.townOf ? C.townOf(k.x, k.y) : -1, far = here >= 0 && Math.random() < .12;
+      var dests = C.places.filter(function (pl) { var d = Math.hypot(pl.x - k.x, pl.y - k.y); return far ? pl.town !== here && pl.kind !== 'garage' && d < 720 : d > 35 && d < 170; }); if (!dests.length) continue;
       var dst = dests[(Math.random() * dests.length) | 0], dk = curbNear(dst.x, dst.y + .5, 14); if (!dk) continue;
       G.fares.push({ x: k.x, y: k.y, sp: sprites.ped[(Math.random() * sprites.ped.length) | 0], dest: dst, dk: dk, t: 0, life: 150 }); return;
     }
@@ -306,7 +308,11 @@
       var o = p.occ, m = moved * TILE_M * SCALE, kmh = spd * TILE_M * 3.6;
       o.dist += m; o.secs += dt * SCALE; if (kmh < FARE.slowKmh) o.slow += dt * SCALE;
       var over = Math.max(0, o.dist - FARE.baseM), steps = Math.floor(over / FARE.stepM) + Math.floor(o.slow / FARE.stepS);
-      o.fare = (FARE.base + steps * FARE.step) * (1 + o.sur);
+      /* 시계외 할증: a Seoul taxi's meter runs 20% faster once it leaves Seoul (all surcharges together at most 60%) -
+         Seoul's fare table of 2023.2.1, "시계외할증 20% 현행 유지" */
+      var outside = C.inSeoul && !C.inSeoul(p.x, p.y); if (outside && !o.out) { o.out = true; toastOnce('서울 시계를 벗어났어요 · 시계외 할증 20%', 3); }
+      if (o.steps0 == null) { o.steps0 = 0; o.acc = 0; } if (steps > o.steps0) { o.acc += (steps - o.steps0) * FARE.step * (1 + (outside ? Math.min(.6, o.sur + .2) : o.sur)); o.steps0 = steps; }
+      o.fare = FARE.base * (1 + o.sur) + o.acc;
       if (Math.hypot(o.dk.x - p.x, o.dk.y - p.y) < 2.4 && spd < .35) { o.stop = (o.stop || 0) + dt; if (o.stop > .8) dropOff(); }
       G.routeT -= dt; if (G.routeT <= 0) { G.route = route(p.x, p.y, o.dk.rx, o.dk.ry); G.routeT = 1.5; }
     }
@@ -333,7 +339,7 @@
     var p = G.car; G.fares.splice(G.fares.indexOf(f), 1);
     p.occ = { dest: f.dest, dk: f.dk, dist: 0, secs: 0, slow: 0, fare: FARE.base, sur: surcharge(G.clock), sp: f.sp, start: G.clock };
     G.route = route(p.x, p.y, f.dk.rx, f.dk.ry); G.routeT = 1.5;
-    toast('손님 탑승 · "' + f.dest.name + '까지 가 주세요"' + (p.occ.sur ? ' · 심야 할증 ' + Math.round(p.occ.sur * 100) + '%' : ''), 3.5); MT.sound && MT.sound('door');
+    toast('손님 탑승 · "' + (C.townOf && f.dest.town !== C.townOf(p.x, p.y) && MT.towns[f.dest.town] ? MT.towns[f.dest.town].name + ' ' : '') + f.dest.name + '까지 가 주세요"' + (p.occ.sur ? ' · 심야 할증 ' + Math.round(p.occ.sur * 100) + '%' : ''), 3.5); MT.sound && MT.sound('door');
   }
   function dropOff() {
     var p = G.car, o = p.occ, fare = Math.round(o.fare / 100) * 100, note = ''; G.trips++; p.occ = null; G.route = null;

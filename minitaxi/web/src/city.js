@@ -3,14 +3,37 @@
 // parks, schools, a hospital, subway stations). One tile is 5 m; the map is 256 x 256 tiles (1.28 km a side).
 'use strict';
 (function () {
-  var N = 256, T = { GRASS: 0, ROAD: 1, WALK: 2, WATER: 3, LOT: 4, BLD: 5, PATH: 6, BRIDGE: 7, BANK: 8, FOREST: 9, FIELD: 10 };
-  MT.T = T; MT.N = N;
+  /* the capital region, squeezed: a 3 x 3 grid of 256-tile cells (768 tiles, 3.84 km a side). Seoul fills the middle cell;
+     around it, satellite towns where they lie on a real map - Ilsan (Goyang) north-west, Suwon south, Bundang (Seongnam)
+     south-east - and green belt (개발제한구역): wooded hills and paddy fields. Two lines of trunk road each way run along the
+     cell borders, the ring round Seoul included; the Han runs right across. */
+  var TN = 256, GN = 768, T = { GRASS: 0, ROAD: 1, WALK: 2, WATER: 3, LOT: 4, BLD: 5, PATH: 6, BRIDGE: 7, BANK: 8, FOREST: 9, FIELD: 10 };
+  MT.T = T; MT.N = GN; MT.TN = TN;
   // traffic drives on the right. Arterial roads have two lanes each way, local streets one.
-  var AX = [24, 88, 152, 216], AY = [24, 88, 128, 168, 216], RIVER = [140, 156];   // arterial centre lines; the river's rows
+  var AX = [24, 88, 152, 216], AY = [24, 88, 128, 168, 216], RIVER = [140, 156];   // Seoul's arterial centre lines; the river's rows (in its cell)
+  var SEOUL = { name: '서울', cx: 1, cy: 1, river: true, hill: true, AX: AX, AY: AY,
+    bandsX: [[0, 20], [28, 83], [92, 147], [156, 211], [220, 255]], bandsY: [[20, 19], [28, 83], [92, 123], [132, 163], [172, 211], [220, 255]],
+    plan: { 1: ['villa', 'market', 'downtown', 'downtown', 'villa'], 2: ['villa', 'campus', 'shops', 'park', 'villa'], 4: ['apt', 'apt', 'office', 'apt', 'apt'], 5: ['apt', 'school', 'shops', 'apt', 'villa'] } };
+  var SAT_AY = [24, 88, 152, 216], SAT_BY = [[0, 19], [28, 83], [92, 147], [156, 211], [220, 255]];
+  var TOWNS = [SEOUL,
+    { name: '일산', cx: 0, cy: 0, AX: AX, AY: SAT_AY, bandsX: SEOUL.bandsX, bandsY: SAT_BY, apt: ['후곡', '강촌', '문촌', '백마', '호수'],
+      plan: { 1: ['villa', 'apt', 'apt', 'park', 'apt'], 2: ['apt', 'shops', 'office', 'park', 'apt'], 3: ['apt', 'apt', 'shops', 'apt', 'villa'] },
+      hall: '일산동구청', stations: [[88, 88, '정발산역', '#ef7c1c'], [152, 152, '주엽역', '#ef7c1c']] },
+    { name: '수원', cx: 1, cy: 2, AX: AX, AY: SAT_AY, bandsX: SEOUL.bandsX, bandsY: SAT_BY, apt: ['매탄', '영통', '화서', '권선', '팔달'],
+      plan: { 1: ['villa', 'market', 'downtown', 'villa', 'villa'], 2: ['apt', 'shops', 'downtown', 'market', 'apt'], 3: ['apt', 'school', 'apt', 'villa', 'apt'] },
+      hall: '수원시청', stations: [[88, 88, '수원역', '#0052a4'], [152, 152, '수원시청역', '#f5a200']] },
+    { name: '분당', cx: 2, cy: 2, AX: AX, AY: SAT_AY, bandsX: SEOUL.bandsX, bandsY: SAT_BY, apt: ['시범', '느티', '상록', '파크뷰', '정든'],
+      plan: { 1: ['apt', 'apt', 'office', 'apt', 'apt'], 2: ['apt', 'shops', 'office', 'shops', 'apt'], 3: ['villa', 'apt', 'school', 'apt', 'apt'] },
+      hall: '분당구청', stations: [[88, 88, '서현역', '#f5a200'], [152, 88, '정자역', '#d4003b']] }];
+  MT.towns = TOWNS;
+  var ZONES = { villa: 1, market: 2, downtown: 3, campus: 4, shops: 5, park: 6, apt: 7, office: 8, school: 9 };
 
-  MT.makeCity = function (seed) {
+  /* one town, laid out in its own 256-tile cell (the code below is the old one-city map, unchanged but for what each town
+     sets: its roads, its districts, the river and hill for Seoul, its stations) */
+  function makeTown(seed, TW) {
+    var N = TN, OX = TW.cx * TN, AX = TW.AX, AY = TW.AY;
     var R = MT.rng(seed || 7), t = new Uint8Array(N * N), hdir = new Int8Array(N * N), vdir = new Int8Array(N * N), mark = new Uint8Array(N * N), zone = new Uint8Array(N * N);
-    var C = { N: N, t: t, hdir: hdir, vdir: vdir, mark: mark, zone: zone, roads: [], blds: [], props: [], places: [], stations: [], lights: [], R: R };
+    var C = { N: N, t: t, hdir: hdir, vdir: vdir, mark: mark, zone: zone, roads: [], blds: [], props: [], places: [], stations: [], lights: [], R: R, parked: [] };
     var at = function (x, y) { return x < 0 || y < 0 || x >= N || y >= N ? -1 : t[y * N + x]; };
     var set = function (x, y, v) { if (x >= 0 && y >= 0 && x < N && y < N) t[y * N + x] = v; };
     var rect = function (x0, y0, x1, y1, v) { for (var y = y0; y <= y1; y++) for (var x = x0; x <= x1; x++) set(x, y, v); };
@@ -18,10 +41,10 @@
 
     // ground: grass; a wooded hill along the north edge
     rect(0, 0, N - 1, N - 1, T.GRASS);
-    for (var y = 0; y < 20; y++) for (var x = 0; x < N; x++) if (y < 14 + Math.sin(x * .07) * 4 + Math.sin(x * .19) * 2) set(x, y, T.FOREST);
+    var y, x; if (TW.hill) for (y = 0; y < 20; y++) for (x = 0; x < N; x++) if (y < 14 + Math.sin(x * .07) * 4 + Math.sin(x * .19) * 2) set(x, y, T.FOREST);
     // the river, its concrete banks and the riverside park strips
-    for (x = 0; x < N; x++) { var wob = Math.round(Math.sin(x * .02) * 2); for (y = RIVER[0] - 3; y <= RIVER[1] + 3; y++) { var yy = y - wob; set(x, y, yy < RIVER[0] || yy > RIVER[1] ? T.GRASS : T.WATER); } set(x, RIVER[0] + wob - 1, T.BANK); set(x, RIVER[1] + wob + 1, T.BANK); }
-    C.riverY = function (x) { return [RIVER[0] + Math.round(Math.sin(x * .02) * 2), RIVER[1] + Math.round(Math.sin(x * .02) * 2)]; };
+    if (TW.river) for (x = 0; x < N; x++) { var wob = Math.round(Math.sin((x + OX) * .02) * 2); for (y = RIVER[0] - 3; y <= RIVER[1] + 3; y++) { var yy = y - wob; set(x, y, yy < RIVER[0] || yy > RIVER[1] ? T.GRASS : T.WATER); } set(x, RIVER[0] + wob - 1, T.BANK); set(x, RIVER[1] + wob + 1, T.BANK); }
+    C.riverY = function (x) { return [RIVER[0] + Math.round(Math.sin((x + OX) * .02) * 2), RIVER[1] + Math.round(Math.sin((x + OX) * .02) * 2)]; };
 
     // ---- roads ----
     function road(axis, c, a, b, L, sw, kind) {   // axis 'h': along x at row c (rows c-L .. c+L-1); 'v': along y at column c
@@ -39,18 +62,12 @@
     AX.forEach(function (c) { road('v', c, 0, N - 1, 2, 2, 'art'); });
     // the river cuts the roads that are not bridges: only three avenues cross it
     var bridges = [88, 152, 216];
-    AX.forEach(function (c) { if (bridges.indexOf(c) >= 0) return; for (var yy = 128 + 4; yy < 168 - 4; yy++) for (var k = -4; k < 4; k++) { var i = yy * N + c + k; vdir[i] = 0; var rv = C.riverY(c + k); t[i] = yy >= rv[0] && yy <= rv[1] ? T.WATER : yy === rv[0] - 1 || yy === rv[1] + 1 ? T.BANK : T.GRASS; } });
+    if (TW.river) AX.forEach(function (c) { if (bridges.indexOf(c) >= 0) return; for (var yy = 128 + 4; yy < 168 - 4; yy++) for (var k = -4; k < 4; k++) { var i = yy * N + c + k; vdir[i] = 0; var rv = C.riverY(c + k); t[i] = yy >= rv[0] && yy <= rv[1] ? T.WATER : yy === rv[0] - 1 || yy === rv[1] + 1 ? T.BANK : T.GRASS; } });
     // the north edge road stops at the hill
     for (y = 0; y < 20; y++) for (x = 0; x < N; x++) { var i0 = y * N + x; if (y < 20 && (vdir[i0]) && y < 20 - 0) { /* avenues climb into the hill: keep them as roads */ } }
 
     // ---- districts: each superblock between arterials gets a character ----
-    var bandsX = [[0, 20], [28, 83], [92, 147], [156, 211], [220, 255]], bandsY = [[20, 19], [28, 83], [92, 123], [132, 163], [172, 211], [220, 255]];
-    var plan = {   // row of superblocks (by y band) -> district per x band
-      1: ['villa', 'market', 'downtown', 'downtown', 'villa'],
-      2: ['villa', 'campus', 'shops', 'park', 'villa'],
-      4: ['apt', 'apt', 'office', 'apt', 'apt'],
-      5: ['apt', 'school', 'shops', 'apt', 'villa'] };
-    var ZONES = { villa: 1, market: 2, downtown: 3, campus: 4, shops: 5, park: 6, apt: 7, office: 8, school: 9 };
+    var bandsX = TW.bandsX, bandsY = TW.bandsY, plan = TW.plan;   // row of superblocks (by y band) -> district per x band
     C.zoneName = ['', 'villa', 'market', 'downtown', 'campus', 'shops', 'park', 'apt', 'office', 'school'];
     var blocks = [];
     Object.keys(plan).forEach(function (byk) { var by = bandsY[byk]; plan[byk].forEach(function (d, bx) { var bxr = bandsX[bx]; blocks.push({ x0: bxr[0], x1: bxr[1], y0: by[0], y1: by[1], d: d }); }); });
@@ -66,7 +83,7 @@
       var lots = []; for (var i = 0; i < cx.length; i++) for (var j = 0; j < cy.length; j++) if (ex[i] - cx[i] >= 3 && ey[j] - cy[j] >= 3) lots.push({ x0: cx[i], y0: cy[j], x1: ex[i], y1: ey[j] });
       return lots;
     }
-    var names = { apt: ['한빛', '푸른숲', '은하', '새솔', '하늘채', '도담', '미래', '해오름'], villa: ['장미', '은행나무', '대림', '삼성', '청솔'], office: ['중앙', '대한', '한강', '미래', '세종'] }, nameI = {};
+    var names = { apt: TW.apt || ['한빛', '푸른숲', '은하', '새솔', '하늘채', '도담', '미래', '해오름'], villa: ['장미', '은행나무', '대림', '삼성', '청솔'], office: ['중앙', '대한', '한강', '미래', '세종'] }, nameI = {};
     function nextName(k) { nameI[k] = (nameI[k] || 0) + 1; return names[k][(nameI[k] - 1) % names[k].length]; }
 
     function bld(x, y, w, d, h, kind, o) {   // a building on footprint (x, y)-(x+w-1, y+d-1), h pixels tall
@@ -110,7 +127,16 @@
 
     // ---- special places ----
     function clearArea(x0, y0, x1, y1) { for (var y = y0; y <= y1; y++) for (var x = x0; x <= x1; x++) { var c = at(x, y); if (c === T.GRASS || c === T.LOT || c === T.PATH) set(x, y, T.GRASS); } C.blds = C.blds.filter(function (b) { var out = b.x + b.w <= x0 || b.x > x1 || b.y + b.d <= y0 || b.y > y1; if (!out) rect(b.x, b.y, b.x + b.w - 1, b.y + b.d - 1, T.GRASS); return out; }); C.places = C.places.filter(function (p) { return C.blds.indexOf(p.b) >= 0 || p.kind === 'park'; }); }
-    clearArea(96, 30, 118, 50); var ch = bld(99, 31, 16, 8, 58, 'cityhall', { col: '#dcd6c8' }); place('시청', ch, 'hall'); rect(99, 40, 114, 49, T.PATH);
+    if (TW !== SEOUL) {   // a satellite town: its city hall on a plaza downtown, its stations
+      [[96, 96], [160, 96], [96, 160], [160, 160], [96, 32], [32, 96]].some(function (q) { var hx = q[0], hy = q[1];
+        var ok = true; for (var yy = hy; yy <= hy + 20 && ok; yy++) for (var xx = hx; xx <= hx + 22; xx++) if (t[yy * N + xx] === T.ROAD || t[yy * N + xx] === T.WALK) { ok = false; break; } if (!ok) return false;
+        clearArea(hx, hy, hx + 22, hy + 20); var th = bld(hx + 3, hy + 1, 16, 8, 58, 'cityhall', { col: '#dcd6c8' }); if (!th) return false; place(TW.hall, th, 'hall'); rect(hx + 3, hy + 10, hx + 18, hy + 19, T.PATH); return true; });
+      TW.stations.forEach(function (s) { var st = { x: s[0] + 4.5, y: s[1] + 4.5, name: s[2], col: s[3] }; C.stations.push(st); C.props.push({ k: 'station', x: st.x, y: st.y, name: s[2], col: s[3] });
+        place(s[2], { x: Math.floor(st.x), y: Math.floor(st.y) - 1, w: 1, d: 1, h: 0, kind: 'none' }, 'station'); });
+      C.places.forEach(function (p) { if (p.kind === 'park' || p.kind === 'school') p.name = TW.name + ' ' + p.name; });
+      return C;
+    }
+    clearArea(96, 30, 118, 50); var ch = bld(99, 31, 16, 8, 58, 'cityhall', { col: '#dcd6c8' }); place('서울시청', ch, 'hall'); rect(99, 40, 114, 49, T.PATH);
     clearArea(160, 96, 182, 110); var hs = bld(162, 97, 14, 7, 70, 'hospital', { col: '#f1f1ee' }); place('중앙병원', hs, 'hospital');
     clearArea(96, 176, 116, 190); var gar = bld(98, 177, 10, 5, 22, 'garage', { col: '#c9cdd2' }); rect(98, 182, 115, 189, T.LOT); rect(116, 184, 118, 186, T.LOT);   /* the driveway out to the street east of the lot, across the footway */
     place('미니택시 차고지', gar, 'garage'); C.garage = { x: 106, y: 185, a: Math.PI / 2 };   // parked facing the way out
@@ -122,6 +148,58 @@
       var st = { x: s[0] + 4.5, y: s[1] + 4.5, name: s[2], col: s[3] }; C.stations.push(st); C.props.push({ k: 'station', x: st.x, y: st.y, name: s[2], col: s[3] });
       var pb = { x: Math.floor(st.x), y: Math.floor(st.y) - 1, w: 1, d: 1, h: 0, kind: 'none' }; place(s[2], pb, 'station');
     });
+    return C;
+  }
+
+  MT.makeCity = function (seed) {
+    var N = GN, R = MT.rng(seed || 7), t = new Uint8Array(N * N), hdir = new Int8Array(N * N), vdir = new Int8Array(N * N), mark = new Uint8Array(N * N), zone = new Uint8Array(N * N), town = new Int8Array(N * N).fill(-1);
+    var C = { N: N, t: t, hdir: hdir, vdir: vdir, mark: mark, zone: zone, town: town, roads: [], blds: [], props: [], places: [], stations: [], lights: [], R: R, parked: [] };
+    var at = function (x, y) { return x < 0 || y < 0 || x >= N || y >= N ? -1 : t[y * N + x]; };
+    var set = function (x, y, v) { if (x >= 0 && y >= 0 && x < N && y < N) t[y * N + x] = v; };
+    C.at = at; C.set = set; var x, y;
+    // green belt: wooded hills (the higher ground, by a smooth noise) and paddy fields on the flats
+    for (y = 0; y < N; y++) for (x = 0; x < N; x++) { var hgt = Math.sin(x * .031) * Math.cos(y * .027) + Math.sin((x + y) * .013) * .8 + Math.sin(x * .09 + y * .05) * .25; t[y * N + x] = hgt > .45 ? T.FOREST : hgt < -.55 ? T.FIELD : T.GRASS; }
+    // the Han, right across the map (in Seoul's cell the town draws it, with its banks and parks)
+    var RV0 = RIVER[0] + TN, RV1 = RIVER[1] + TN;
+    C.riverY = function (x) { var w = Math.round(Math.sin(x * .02) * 2); return [RV0 + w, RV1 + w]; };
+    for (x = 0; x < N; x++) { var ry = C.riverY(x); for (y = ry[0] - 3; y <= ry[1] + 3; y++) set(x, y, y < ry[0] || y > ry[1] ? T.GRASS : T.WATER); set(x, ry[0] - 1, T.BANK); set(x, ry[1] + 1, T.BANK); }
+    // the towns, each stamped into its cell
+    TOWNS.forEach(function (TW, ti) {
+      var L = makeTown((seed || 7) + ti * 101, TW), ox = TW.cx * TN, oy = TW.cy * TN; TW.x0 = ox; TW.y0 = oy; TW.x1 = ox + TN; TW.y1 = oy + TN;
+      for (var yy = 0; yy < TN; yy++) for (var xx = 0; xx < TN; xx++) { var li = yy * TN + xx, gi = (yy + oy) * N + xx + ox; t[gi] = L.t[li]; hdir[gi] = L.hdir[li]; vdir[gi] = L.vdir[li]; zone[gi] = L.zone[li]; town[gi] = ti; }
+      var mv = function (o) { o.x += ox; o.y += oy; o.town = ti; return o; };
+      L.blds.forEach(function (b) { mv(b); C.blds.push(b); }); L.props.forEach(function (p) { mv(p); C.props.push(p); });
+      L.places.forEach(function (p) { p.x += ox; p.y += oy; p.town = ti; if (p.b && L.blds.indexOf(p.b) < 0) mv(p.b); C.places.push(p); });
+      L.stations.forEach(function (s) { mv(s); C.stations.push(s); });
+      L.roads.forEach(function (rd) { rd.c += rd.axis === 'h' ? oy : ox; rd.a += rd.axis === 'h' ? ox : oy; rd.b += rd.axis === 'h' ? ox : oy; C.roads.push(rd); });
+      if (L.garage) { C.garage = { x: L.garage.x + ox, y: L.garage.y + oy, a: L.garage.a }; }
+    });
+    // trunk roads along the cell borders, three lanes' worth of tarmac (two each way) with wide footways; they cross the
+    // river on bridges of their own
+    function road(axis, c, a, b, L, sw, kind) {
+      var rd = { axis: axis, c: c, a: a, b: b, L: L, sw: sw, kind: kind }; C.roads.push(rd);
+      for (var s = a; s <= b; s++) for (var k = -L - sw; k < L + sw; k++) {
+        var x = axis === 'h' ? s : c + k, y = axis === 'h' ? c + k : s, cur = at(x, y); if (cur < 0) continue;
+        var isRoad = k >= -L && k < L, i = y * N + x;
+        if (cur === T.WATER || cur === T.BANK || cur === T.BRIDGE) { if (isRoad || cur !== T.BRIDGE) t[i] = T.BRIDGE; }
+        else if (isRoad) t[i] = T.ROAD; else if (cur !== T.ROAD) t[i] = T.WALK;
+        if (isRoad) { if (axis === 'h') hdir[i] = k >= 0 ? 1 : -1; else vdir[i] = k >= 0 ? -1 : 1; }
+      }
+      return rd;
+    }
+    [TN, TN * 2].forEach(function (c) { road('v', c, 0, N - 1, 2, 2, 'art'); road('h', c, 0, N - 1, 2, 2, 'art'); });
+    // a town's avenues that end at its cell edge run on to the trunk road
+    C.roads.slice().forEach(function (rd) { if (rd.kind !== 'art' || rd.c % TN === 0) return; var lo = Math.floor(rd.a / TN) * TN, hi = lo + TN;
+      if (rd.a <= lo + 1 && lo > 0) road(rd.axis, rd.c, lo - 3, lo + 1, rd.L, rd.sw, 'link'); if (rd.b >= hi - 2 && hi < N) road(rd.axis, rd.c, hi - 2, hi + 3, rd.L, rd.sw, 'link'); });
+    // buildings and things the new roads ran over go
+    var onRoad = function (x, y) { var c = at(x, y); return c === T.ROAD || c === T.WALK || c === T.BRIDGE; };
+    C.blds = C.blds.filter(function (b) { for (var yy = b.y; yy < b.y + b.d; yy++) for (var xx = b.x; xx < b.x + b.w; xx++) if (t[yy * N + xx] !== T.BLD) { for (yy = b.y; yy < b.y + b.d; yy++) for (xx = b.x; xx < b.x + b.w; xx++) if (t[yy * N + xx] === T.BLD) t[yy * N + xx] = T.GRASS; return false; } return true; });
+    C.places = C.places.filter(function (p) { return p.b.kind === 'none' || C.blds.indexOf(p.b) >= 0; });
+    C.props = C.props.filter(function (p) { var c = at(Math.floor(p.x), Math.floor(p.y)); return c !== T.ROAD && c !== T.BRIDGE; });
+    C.zoneName = ['', 'villa', 'market', 'downtown', 'campus', 'shops', 'park', 'apt', 'office', 'school'];
+    C.townOf = function (x, y) { if (x < 0 || y < 0 || x >= N || y >= N) return -1; return town[Math.floor(y) * N + Math.floor(x)]; };
+    C.inSeoul = function (x, y) { return C.townOf(x, y) === 0; };
+    C.townName = function (x, y) { var k = C.townOf(x, y); return k >= 0 ? TOWNS[k].name : '경기'; };
 
     // ---- intersections: traffic lights on avenues, crosswalks and stop lines on the approaches ----
     for (y = 0; y < N; y++) for (x = 0; x < N; x++) { var ii = y * N + x; if (hdir[ii] && vdir[ii]) mark[ii] = 1; }   // 1: inside a junction
@@ -171,7 +249,7 @@
       });
     });
     // bus stops on the avenues, every 40 m or so of footway, away from junctions: a shelter with its back to the buildings
-    var nearJ = function (x, y) { for (var i = 0; i < AX.length; i++) if (Math.abs(x - AX[i]) < 9) for (var j = 0; j < AY.length; j++) if (Math.abs(y - AY[j]) < 9) return true; return false; };
+    var nearJ = function (x, y) { for (var dy = -8; dy <= 8; dy += 2) for (var dx = -8; dx <= 8; dx += 2) { var X = x + dx, Y = y + dy; if (X >= 0 && Y >= 0 && X < N && Y < N && C.jid[Y * N + X] >= 0) return true; } return false; };
     C.roads.forEach(function (rd, ri) {
       if (rd.kind !== 'art') return;
       for (var s = rd.a + 14 + (ri * 5) % 11; s <= rd.b - 4; s += 38) [-1, 1].forEach(function (side, si) {
