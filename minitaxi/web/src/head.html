@@ -36,6 +36,7 @@
   #b-right { left: calc(104px + env(safe-area-inset-left)); bottom: 18px; width: 82px; height: 82px; font-size: 30px; }
   #b-gas { right: calc(14px + env(safe-area-inset-right)); bottom: 18px; width: 92px; height: 112px; border-color: rgba(60, 192, 112, .7); }
   #b-brake { right: calc(116px + env(safe-area-inset-right)); bottom: 18px; width: 82px; height: 82px; border-color: rgba(224, 80, 63, .7); }
+  #b-horn { left: calc(206px + env(safe-area-inset-left)); bottom: 30px; width: 58px; height: 58px; font-size: 18px; border-radius: 50%; border-color: rgba(242, 194, 48, .7); }
   #b-pause { right: calc(136px + env(safe-area-inset-right)); top: 10px; width: 42px; height: 38px; font-size: 16px; }
   #b-cam { right: calc(136px + env(safe-area-inset-right)); top: 54px; width: 42px; height: 38px; font-size: 11px; line-height: 1.05; flex-direction: column; }
   #cab { position: fixed; inset: 0; image-rendering: pixelated; image-rendering: crisp-edges; pointer-events: none; }
@@ -58,7 +59,7 @@
   .card { background: #171b22; border: 3px solid var(--edge); border-radius: 8px; padding: 22px 26px; min-width: 300px; max-width: 86vw; text-align: center; box-shadow: 6px 6px 0 rgba(0, 0, 0, .5); }
   .title { font-size: 38px; color: var(--taxi); margin: 0 0 2px; }
   .sub { color: var(--dim); font-size: 13px; margin-bottom: 16px; }
-  .mbtn { display: block; width: 100%; margin: 8px 0; padding: 11px; font-size: 17px; font-weight: 800; border-radius: 6px; border: 3px solid #000; background: var(--taxi); color: #1b1206; box-shadow: 3px 3px 0 #000; font-family: inherit; }
+  .mbtn { display: block; width: 100%; margin: 6px 0; padding: 8px; font-size: 17px; font-weight: 800; border-radius: 6px; border: 3px solid #000; background: var(--taxi); color: #1b1206; box-shadow: 3px 3px 0 #000; font-family: inherit; }
   .mbtn.alt { background: #2c323c; color: var(--ink); }
   .mbtn:disabled { opacity: .5; }
   .small { font-size: 12px; color: var(--dim); margin-top: 10px; line-height: 1.5; }
@@ -79,6 +80,7 @@
   <div id="toast" class="chip px" style="opacity:0"></div>
   <div id="b-left" class="btn">◀</div><div id="b-right" class="btn">▶</div>
   <div id="b-brake" class="btn">브레이크<br>/후진</div><div id="b-gas" class="btn">가속</div>
+  <div id="b-horn" class="btn">빵</div>
   <div id="b-pause" class="btn">❚❚</div>
   <div id="b-cam" class="btn">시점<br><span id="cam-l">운전석</span></div>
 </div>
@@ -92,12 +94,14 @@
   <div class="check"></div>
   <div class="tsmall" id="up-state"></div>
   <div class="tsmall">손 흔드는 손님 곁에 멈추면 탑니다 · 빨간 빛기둥 앞에 멈추면 요금을 받습니다 · <span id="ver"></span></div>
+  <div class="tsmall" style="opacity:.6;font-size:11px">거리 소음: DrTrumpet, Wikimedia Commons (CC BY-SA 4.0) · 글꼴: 갈무리 (SIL OFL 1.1)</div>
 </div></section>
 <section id="s-pause" class="scr" hidden><div class="card">
   <div class="title px" style="font-size:26px">일시정지</div><div class="sub" id="p-stat"></div>
   <button id="p-go" class="mbtn">계속 운행</button>
   <button id="p-pix" class="mbtn alt">화면 픽셀 크기 · 보통</button>
   <button id="p-line" class="mbtn alt">테두리선 · 켬</button>
+  <button id="p-snd" class="mbtn alt">소리 · 켬</button>
   <button id="p-title" class="mbtn alt">처음 화면</button>
 </div></section>
 <section id="s-upd" class="scr" hidden><div class="card">

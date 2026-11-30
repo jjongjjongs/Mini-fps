@@ -303,7 +303,7 @@
   // ---- the loop ----
   function frame(now) {
     if (!running) return; var dt = Math.min(.05, (now - lastT) / 1000); lastT = now; if (!MT.paused) { acc += dt; while (acc > 1 / 60) { step(1 / 60); acc -= 1 / 60; } }
-    MT.view.frame(G, dt); MT.ui && MT.ui.hud(G, C); MT.ui && MT.ui.cab && MT.ui.cab(G); requestAnimationFrame(frame);
+    MT.view.frame(G, dt); MT.audio && MT.audio.update(G, dt); MT.ui && MT.ui.hud(G, C); MT.ui && MT.ui.cab && MT.ui.cab(G); requestAnimationFrame(frame);
   }
   MT.sim = function (sec) { for (var i = 0; i < sec * 60; i++) step(1 / 60); };   // tests: run the world without drawing
   MT.drawOnce = function () { MT.view.frame(G, 0); };

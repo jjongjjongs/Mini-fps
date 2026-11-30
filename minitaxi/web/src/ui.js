@@ -16,6 +16,8 @@
   $('p-go').addEventListener('click', function () { show(null); });
   /* screen pixel size, kept between games */
   var PIXL = { hd: '선명(기본)', big: '픽셀 크게', mid: '픽셀 보통', small: '픽셀 작게' }, PIXN = { hd: 'mid', mid: 'small', small: 'big', big: 'hd' }, pixLabel = function () { $('p-pix').textContent = '화면 · ' + PIXL[MT.view.pixMode]; };
+  var sndLabel = function () { $('p-snd').textContent = '소리 · ' + (!MT.audio || MT.audio.isOn() ? '켬' : '끔'); };
+  $('p-snd').addEventListener('click', function () { MT.audio.setOn(!MT.audio.isOn()); sndLabel(); }); setTimeout(sndLabel, 0);
   var lineLabel = function () { $('p-line').textContent = '테두리선 · ' + (MT.view.outline ? '켬' : '끔') + (MT.view.pixMode === 'hd' ? ' (픽셀 화면에서)' : ''); };
   $('p-line').addEventListener('click', function () { MT.view.outline = !MT.view.outline; try { localStorage.setItem('minitaxi.outline', MT.view.outline ? '1' : '0'); } catch (e) {} lineLabel(); }); lineLabel();
   $('p-pix').addEventListener('click', function () { MT.view.setPix(PIXN[MT.view.pixMode]); pixLabel(); lineLabel(); }); pixLabel();
@@ -33,6 +35,9 @@
   function bind(id, on) { var el = $(id); var set = function (v) { return function (e) { e.preventDefault(); if (v) { held[id] = e.pointerId; try { el.setPointerCapture(e.pointerId); } catch (er) {} } else if (held[id] === e.pointerId) delete held[id]; el.classList.toggle('on', !!held[id]); apply(); }; };
     el.addEventListener('pointerdown', set(true)); el.addEventListener('pointerup', set(false)); el.addEventListener('pointercancel', set(false)); el.addEventListener('lostpointercapture', set(false)); }
   ['b-left', 'b-right', 'b-gas', 'b-brake'].forEach(function (id) { bind(id); });
+  var hornEl = $('b-horn'), hornSet = function (v) { return function (e) { e.preventDefault(); hornEl.classList.toggle('on', v); MT.audio && MT.audio.horn(v); }; };   // the horn sounds while held
+  hornEl.addEventListener('pointerdown', hornSet(true)); ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) { hornEl.addEventListener(ev, hornSet(false)); });
+  addEventListener('keydown', function (e) { if (e.key === 'h' && !e.repeat) MT.audio && MT.audio.horn(true); }); addEventListener('keyup', function (e) { if (e.key === 'h') MT.audio && MT.audio.horn(false); });
   var keys = {};
   function apply() { var i = MT.input; i.steer = ((held['b-right'] != null || keys.right) ? 1 : 0) - ((held['b-left'] != null || keys.left) ? 1 : 0); i.gas = (held['b-gas'] != null || keys.up) ? 1 : 0; i.brake = (held['b-brake'] != null || keys.down) ? 1 : 0; }
   var KM = { ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', ArrowUp: 'up', w: 'up', ArrowDown: 'down', s: 'down' };

@@ -9,7 +9,7 @@ three.min.js 는 assets 에 같이 넣고, 미리보기는 같은 판을 CDN 에
 """
 import pathlib, shutil, sys
 here = pathlib.Path(__file__).resolve().parent
-ORDER = ['pix.js', 'city.js', 'sprites.js', 'cars.js', 'world3d.js', 'game.js', 'ui.js']
+ORDER = ['pix.js', 'city.js', 'sprites.js', 'cars.js', 'world3d.js', 'game.js', 'ui.js', 'sound.js']
 head = (here / 'src' / 'head.html').read_text(encoding='utf-8')
 js = '\n'.join('<script>\n// ---- %s ----\n%s\n</script>' % (n, (here / 'src' / n).read_text(encoding='utf-8')) for n in ORDER)
 art = '--artifact' in sys.argv
@@ -24,6 +24,7 @@ else:
 out.parent.mkdir(parents=True, exist_ok=True)
 if not art:
     shutil.copyfile(here / 'vendor' / 'three.min.js', out.parent / 'three.min.js')
+    shutil.copyfile(here / 'vendor' / 'city-ambience.mp3', out.parent / 'city-ambience.mp3')   # the street recording (CC BY-SA 4.0, vendor/SOUNDS.md)
     shutil.copyfile(here / 'vendor' / 'Galmuri11-Bold.woff2', out.parent / 'Galmuri11-Bold.woff2')   # the pixel font (SIL OFL 1.1, vendor/Galmuri-OFL.md)
 out.write_text(html, encoding='utf-8')
 print('wrote', out, len(html.encode('utf-8')), 'bytes')

@@ -94,6 +94,10 @@ public final class MainActivity extends Activity {
             return "image/jpeg";
         } else if (p.endsWith(".png")) {
             return "image/png";
+        } else if (p.endsWith(".mp3")) {
+            return "audio/mpeg";
+        } else if (p.endsWith(".woff2")) {
+            return "font/woff2";
         }
         return "application/octet-stream";
     }
