@@ -60,7 +60,8 @@
       var xs = [], ys = [];
       if (sx) for (var x = b.x0 + sx; x <= b.x1 - sx + 2; x += sx) xs.push(x);
       if (sy) for (var y = b.y0 + sy; y <= b.y1 - sy + 2; y += sy) ys.push(y);
-      xs.forEach(function (c) { road('v', c, b.y0 - 2, b.y1 + 2, 1, 1, 'loc'); }); ys.forEach(function (c) { road('h', c, b.x0 - 2, b.x1 + 2, 1, 1, 'loc'); });
+      var hit = function (axis, c, s0) { return axis === 'v' ? (hdir[s0 * N + c] && !vdir[s0 * N + c]) : (vdir[c * N + s0] && !hdir[c * N + s0]); };   /* reaches an avenue's lanes */
+      xs.forEach(function (c) { var a0 = b.y0 - 2, a1 = b.y1 + 2; if (hit('v', c, b.y0 - 6)) a0 = b.y0 - 6; if (hit('v', c, b.y1 + 6)) a1 = b.y1 + 6; road('v', c, a0, a1, 1, 1, 'loc'); }); ys.forEach(function (c) { var a0 = b.x0 - 2, a1 = b.x1 + 2; if (hit('h', c, b.x0 - 6)) a0 = b.x0 - 6; if (hit('h', c, b.x1 + 6)) a1 = b.x1 + 6; road('h', c, a0, a1, 1, 1, 'loc'); });   /* streets run on across the avenue's lanes, so where they meet is a real junction */
       var cx = [b.x0].concat(xs.map(function (c) { return c + 2; })), ex = xs.map(function (c) { return c - 3; }).concat([b.x1]), cy = [b.y0].concat(ys.map(function (c) { return c + 2; })), ey = ys.map(function (c) { return c - 3; }).concat([b.y1]);
       var lots = []; for (var i = 0; i < cx.length; i++) for (var j = 0; j < cy.length; j++) if (ex[i] - cx[i] >= 3 && ey[j] - cy[j] >= 3) lots.push({ x0: cx[i], y0: cy[j], x1: ex[i], y1: ey[j] });
       return lots;
@@ -123,7 +124,37 @@
 
     // ---- intersections: traffic lights on avenues, crosswalks and stop lines on the approaches ----
     for (y = 0; y < N; y++) for (x = 0; x < N; x++) { var ii = y * N + x; if (hdir[ii] && vdir[ii]) mark[ii] = 1; }   // 1: inside a junction
-    AX.forEach(function (cx) { AY.forEach(function (cy) { if (at(cx, cy) === T.ROAD || at(cx, cy) === T.BRIDGE) C.lights.push({ x: cx, y: cy, r: 4 }); }); });
+    // junctions: each block of junction tiles, its arms, its crosswalks, and how it is controlled. Where an avenue meets an
+    // avenue: a four-colour signal (red, amber, green left arrow, green) run straight-then-left, as police signal plans have
+    // been since 2010; where an avenue meets a street: two phases, left turns on the green; street meets street: no signal.
+    var jid = C.jid = new Int16Array(N * N).fill(-1); C.junc = [];
+    for (y = 0; y < N; y++) for (x = 0; x < N; x++) { if (!mark[y * N + x] || jid[y * N + x] >= 0) continue;
+      var x1 = x, y1 = y; while (x1 + 1 < N && mark[y * N + x1 + 1]) x1++; while (y1 + 1 < N && mark[(y1 + 1) * N + x]) y1++;
+      var J = { id: C.junc.length, x0: x, y0: y, x1: x1, y1: y1, cx: (x + x1 + 1) / 2, cy: (y + y1 + 1) / 2 };
+      for (var yy2 = y; yy2 <= y1; yy2++) for (var xx2 = x; xx2 <= x1; xx2++) jid[yy2 * N + xx2] = J.id;
+      var isRd = function (q) { return q === T.ROAD || q === T.BRIDGE; };
+      J.arm = { n: isRd(at(x, y - 1)), s: isRd(at(x, y1 + 1)), w: isRd(at(x - 1, y)), e: isRd(at(x1 + 1, y)) };
+      var hArt = y1 - y + 1 >= 4, vArt = x1 - x + 1 >= 4; J.kind = hArt && vArt ? 'AA' : hArt || vArt ? 'AL' : 'LL'; J.hArt = hArt; J.vArt = vArt;
+      if ((J.arm.n || J.arm.s) && (J.arm.e || J.arm.w)) C.junc.push(J); else { for (yy2 = y; yy2 <= y1; yy2++) for (xx2 = x; xx2 <= x1; xx2++) jid[yy2 * N + xx2] = -1; continue; }
+      // crosswalks: the strip of road just outside the box on each arm, from footway to footway
+      J.cw = [];
+      var cw = function (arm, ax, ay, bx, by, cross) { if (at(ax, ay) === T.WALK && at(bx, by) === T.WALK) J.cw.push({ arm: arm, a: [ax + .5, ay + .5], b: [bx + .5, by + .5], len: Math.hypot(bx - ax, by - ay) - 1, cross: cross }); };
+      if (J.arm.n) cw('n', x - 1, y - 1, x1 + 1, y - 1, 'ew'); if (J.arm.s) cw('s', x - 1, y1 + 1, x1 + 1, y1 + 1, 'ew');   /* walking east-west across the north-south road: with the east-west traffic */
+      if (J.arm.w) cw('w', x - 1, y - 1, x - 1, y1 + 1, 'ns'); if (J.arm.e) cw('e', x1 + 1, y - 1, x1 + 1, y1 + 1, 'ns');
+    }
+    C.junc = C.junc.filter(function (J) { return J; }); C.junc.forEach(function (J, i) { if (J.id !== i) { for (var yy3 = J.y0; yy3 <= J.y1; yy3++) for (var xx3 = J.x0; xx3 <= J.x1; xx3++) jid[yy3 * N + xx3] = i; J.id = i; } });
+    // the signal plan of each junction, in seconds: walk time = 7 s to step off + 1 s a metre of crosswalk (Seoul's rule)
+    C.junc.forEach(function (J) {
+      if (J.kind === 'LL') { J.sig = false; return; } J.sig = true;
+      var walk = function (axis) { var m = 0; J.cw.forEach(function (c) { if (c.cross === axis) m = Math.max(m, c.len * 5); }); return m ? 7 + m : 0; };
+      if (J.kind === 'AA') { var gNS = Math.max(15, walk('ns')), gEW = Math.max(15, walk('ew'));
+        J.ph = [[gNS, 'G', 'R'], [3, 'Y', 'R'], [6, 'L', 'R'], [2, 'LY', 'R'], [2, 'R', 'R'], [gEW, 'R', 'G'], [3, 'R', 'Y'], [6, 'R', 'L'], [2, 'R', 'LY'], [2, 'R', 'R']]; }
+      else { var main = J.hArt ? 'ew' : 'ns', gMain = Math.max(18, walk(main)), gMin = Math.max(10, walk(main === 'ns' ? 'ew' : 'ns'));
+        var a1 = main === 'ns' ? [gMain, 'G', 'R'] : [gMain, 'R', 'G'], a2 = main === 'ns' ? [3, 'Y', 'R'] : [3, 'R', 'Y'], b1 = main === 'ns' ? [gMin, 'R', 'G'] : [gMin, 'G', 'R'], b2 = main === 'ns' ? [3, 'R', 'Y'] : [3, 'Y', 'R'];
+        J.ph = [a1, a2, [2, 'R', 'R'], b1, b2, [2, 'R', 'R']]; }
+      J.cycle = J.ph.reduce(function (s2, q) { return s2 + q[0]; }, 0); J.off = R() * J.cycle;
+    });
+    C.lights = C.junc.filter(function (J) { return J.sig; }).map(function (J) { return { x: Math.floor(J.cx), y: Math.floor(J.cy), r: Math.ceil((J.x1 - J.x0 + 1) / 2), J: J }; });
     // street furniture: trees and lamps along avenue footways, bus stops
     C.roads.forEach(function (rd) {
       if (rd.kind !== 'art') return;

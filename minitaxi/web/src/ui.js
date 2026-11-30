@@ -32,16 +32,29 @@
 
   // ---- sounds: a door, coins ----
   var ac = null; function beep(f, t, d, v) { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); var o = ac.createOscillator(), g = ac.createGain(); o.type = 'square'; o.frequency.value = f; g.gain.setValueAtTime(v || .05, ac.currentTime + t); g.gain.exponentialRampToValueAtTime(.0001, ac.currentTime + t + d); o.connect(g); g.connect(ac.destination); o.start(ac.currentTime + t); o.stop(ac.currentTime + t + d + .02); } catch (e) {} }
-  MT.sound = function (k) { if (k === 'coin') { beep(988, 0, .08); beep(1319, .08, .2); } else if (k === 'door') { beep(220, 0, .06, .08); beep(180, .07, .08, .06); } };
+  MT.sound = function (k) { if (k === 'coin') { beep(988, 0, .08); beep(1319, .08, .2); } else if (k === 'door') { beep(220, 0, .06, .08); beep(180, .07, .08, .06); } else if (k === 'camera') { beep(1760, 0, .05, .04); beep(1760, .12, .05, .04); } };
 
   // ---- HUD ----
   var mini = $('mini').getContext('2d'), miniBase = null, lastHud = 0, toastEl = $('toast'), toastUntil = 0;
+  var flashEl = document.createElement('div'); flashEl.style.cssText = 'position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .35s'; document.body.appendChild(flashEl);
+  /* the light for the junction ahead, as a small head beside the gauges: the real one is far up the road on a phone screen */
+  function sigChip(G, C) {
+    var p = G.car, d = ((Math.round(p.a / (Math.PI / 2)) % 4) + 4) % 4, DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0], N = MT.N, J = null, k, el = $('sig');
+    if (C.jid[Math.floor(p.y) * N + Math.floor(p.x)] < 0) for (k = 1; k <= 9 && !J; k++) { var x = Math.floor(p.x) + DX[d] * k, y = Math.floor(p.y) + DY[d] * k; if (x >= 0 && y >= 0 && x < N && y < N && C.jid[y * N + x] >= 0) J = C.junc[C.jid[y * N + x]]; }
+    if (!J || !J.sig) { el.hidden = true; return; }
+    var st = MT.sigOf(J)[d % 2 ? 'ew' : 'ns'], set = function (c, on) { el.querySelector('.' + c).className = c + (on ? ' on' : ''); };
+    el.hidden = false; el.querySelector('.a').style.display = J.kind === 'AA' ? '' : 'none';
+    set('r', st === 'R' || st === 'L' || st === 'LY'); set('y', st === 'Y' || st === 'LY'); set('a', st === 'L'); set('g', st === 'G');
+    el.querySelector('em').textContent = Math.ceil(MT.sigOf(J).left) + '초';
+  }
   MT.ui = {
+    flash: function () { flashEl.style.transition = 'none'; flashEl.style.opacity = .85; requestAnimationFrame(function () { flashEl.style.transition = 'opacity .5s'; flashEl.style.opacity = 0; }); },
     toast: function (t, s) { toastEl.textContent = t; toastEl.style.opacity = 1; toastUntil = performance.now() + s * 1000; },
     hud: function (G, C) {
       var now = performance.now(); if (now > toastUntil) toastEl.style.opacity = 0; if (now - lastHud < 100) return; lastHud = now;
       $('money').textContent = MT.won(G.money); var m = Math.floor(G.clock) % 1440; $('clock').textContent = ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + (m % 60)).slice(-2) + (MT.surcharge(G.clock) ? ' · 심야 할증 ' + Math.round(MT.surcharge(G.clock) * 100) + '%' : '');
       var fb = $('fuel').querySelector('b'); fb.style.width = Math.round(G.fuel * 100) + '%'; fb.style.background = G.fuel < .2 ? '#e0503f' : '#6ad06a';
+      sigChip(G, C);
       var o = G.car.occ, mt = $('meter'); mt.querySelector('.st').textContent = o ? '주행' : '빈차'; mt.querySelector('.st').className = 'st' + (o ? ' on' : ''); mt.querySelector('.fare').textContent = o ? MT.won(Math.round(o.fare / 100) * 100) : '-'; mt.querySelector('.to').textContent = o ? '→ ' + o.dest.name + ' · ' + (o.dist / 1000).toFixed(2) + ' km' : '손님 ' + G.fares.length + '명 대기';
       // minimap: the whole city once, then the taxi, fares, the destination and the route
       if (!miniBase) { miniBase = MT.canvas(MT.N, MT.N); var img = miniBase.x.createImageData(MT.N, MT.N), T = MT.T, col = {}; col[T.GRASS] = [96, 150, 74]; col[T.FOREST] = [52, 104, 50]; col[T.ROAD] = [70, 72, 78]; col[T.WALK] = [160, 156, 146]; col[T.WATER] = [61, 127, 184]; col[T.LOT] = [92, 95, 100]; col[T.BLD] = [200, 192, 176]; col[T.PATH] = [205, 192, 160]; col[T.BRIDGE] = [110, 112, 118]; col[T.BANK] = [150, 148, 140]; col[T.FIELD] = [200, 164, 110];

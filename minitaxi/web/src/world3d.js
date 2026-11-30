@@ -158,12 +158,64 @@
     var lh = new THR.InstancedMesh(hg.geo(), new THR.MeshBasicMaterial({ color: 0x8a8a80 }), lamps.length); mats.lampHead = lh.material;
     lamps.forEach(function (l, k) { var rot = ((Math.round(l[0] / M) + Math.round(l[1] / M)) % 4) * Math.PI / 2; qq.setFromAxisAngle(new THR.Vector3(0, 1, 0), rot); mt.compose(new THR.Vector3(l[0], 0, l[1]), qq, sv.set(1, 1, 1)); lpm.setMatrixAt(k, mt); lh.setMatrixAt(k, mt); });
     scene.add(lpm); scene.add(lh);
-    // traffic lights on the four corners of each avenue junction
-    var tp = new GB(), hG = new GB(), vG = new GB();
-    C.lights.forEach(function (L) { [[-5, -5], [4, -5], [-5, 4], [4, 4]].forEach(function (o, k) { var X = (L.x + o[0] + .5) * M, Z = (L.y + o[1] + .5) * M; tp.box(X - .1, 0, Z - .1, X + .1, 4.4, Z + .1, rgb('#2b2f33')); tp.box(X - .35, 4.4, Z - .35, X + .35, 5.4, Z + .35, rgb('#16191c')); (k % 2 ? vG : hG).box(X - .38, 4.6, Z - .38, X + .38, 5.2, Z + .38, [1, 1, 1], 1, 1, 'nsew'); }); });
-    scene.add(new THR.Mesh(tp.geo(), lm)); mats.hLight = new THR.MeshBasicMaterial({ color: 0xe8423a }); mats.vLight = new THR.MeshBasicMaterial({ color: 0x3cd070 }); scene.add(new THR.Mesh(hG.geo(), mats.hLight)); scene.add(new THR.Mesh(vG.geo(), mats.vLight));
+    buildSignals(lm);
     // the far ground beyond the map, and a water plane a little below the street so the river reads as a river
     var far = new THR.Mesh(new THR.PlaneGeometry(4000, 4000), new THR.MeshLambertMaterial({ color: 0x4f7a3f })); far.rotation.x = -Math.PI / 2; far.position.set(C.N * M / 2, -1.2, C.N * M / 2);   /* well below the street: closer, its depth fights the ground's on phones with coarse depth buffers */ scene.add(far); V.far = far;
+  }
+
+  // ---------- signals ----------
+  // Car signals: the Korean horizontal head, red, amber, green left arrow, green from the driver's left (three lamps where
+  // there is no arrow), hung from an arm over the lanes on the far side of the junction, facing the oncoming lanes.
+  // People's signals: a red standing figure over a green walking one, on a post at each end of a crosswalk, facing across;
+  // the green one blinks in its last seconds. Lamps are instanced and recoloured each frame from the junction's plan.
+  var lampsC = [], lampsP = [], imC = null, imA = null, imP = null, DXY = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+  function lampTexOf(kind) {
+    var c = MT.canvas(16, 16), x = c.x; x.fillStyle = '#000'; x.fillRect(0, 0, 16, 16); x.fillStyle = '#fff';
+    if (kind === 'disc') { x.beginPath(); x.arc(8, 8, 6.5, 0, 6.3); x.fill(); }
+    else if (kind === 'arrow') { x.beginPath(); x.moveTo(2, 8); x.lineTo(8, 2); x.lineTo(8, 6); x.lineTo(14, 6); x.lineTo(14, 10); x.lineTo(8, 10); x.lineTo(8, 14); x.closePath(); x.fill(); }
+    else if (kind === 'stand') { x.fillRect(7, 2, 3, 3); x.fillRect(5, 5, 7, 5); x.fillRect(6, 10, 2, 5); x.fillRect(9, 10, 2, 5); }
+    else if (kind === 'walk') { x.fillRect(7, 1, 3, 3); x.fillRect(6, 4, 4, 5); x.fillRect(4, 5, 2, 3); x.fillRect(10, 6, 2, 3); x.fillRect(5, 9, 2, 3); x.fillRect(4, 12, 2, 3); x.fillRect(9, 9, 2, 3); x.fillRect(10, 12, 2, 3); }
+    return tex(c.c);
+  }
+  function buildSignals(lm) {
+    var poles = new GB(), cg = new THR.BoxGeometry(.56, .56, .06), dark = new THR.Color(0x2a2a2a), pg = new THR.BoxGeometry(.42, .42, .06);
+    C.junc.forEach(function (J) {
+      if (!J.sig) return; var cx = J.cx * M, cz = J.cy * M, hw = (J.x1 - J.x0 + 1) * M / 2, hd = (J.y1 - J.y0 + 1) * M / 2;
+      [0, 1, 2, 3].forEach(function (d) {   // cars arriving heading d (0 north ... 3 west) come in on the opposite arm
+        var from = 'snwe'[[0, 3, 1, 2][d]] || 's'; from = d === 0 ? 's' : d === 1 ? 'w' : d === 2 ? 'n' : 'e'; if (!J.arm[from]) return;
+        var f = DXY[d], r = [-f[1], f[0]], half = d % 2 ? hw : hd, side = d % 2 ? hd : hw;   // forward, right; depth of the box along f, half width across
+        var fx = cx + f[0] * (half + 1.2), fz = cz + f[1] * (half + 1.2);                    // the far side, beyond the far crosswalk
+        var hx = fx + r[0] * side * .5, hz = fz + r[1] * side * .5, px = fx + r[0] * (side + 2.2), pz = fz + r[1] * (side + 2.2);
+        poles.box(px - .14, 0, pz - .14, px + .14, 6.2, pz + .14, rgb('#4a5058'));
+        var ax0 = Math.min(px, hx - r[0] * 1), ax1 = Math.max(px, hx - r[0] * 1), az0 = Math.min(pz, hz - r[1] * 1), az1 = Math.max(pz, hz - r[1] * 1);
+        poles.box(ax0 - .08, 5.9, az0 - .08, ax1 + .08, 6.1, az1 + .08, rgb('#4a5058'));
+        var n = J.kind === 'AA' ? 4 : 3, w = n * .64 + .14;   /* drawn about 1.8x life size, so a light reads from a block away at this resolution */
+        poles.box(hx - Math.abs(r[0]) * w / 2 - Math.abs(f[0]) * .22, 5.08, hz - Math.abs(r[1]) * w / 2 - Math.abs(f[1]) * .18, hx + Math.abs(r[0]) * w / 2 + Math.abs(f[0]) * .22, 5.82, hz + Math.abs(r[1]) * w / 2 + Math.abs(f[1]) * .18, rgb('#16191c'));
+        var kinds = n === 4 ? ['R', 'Y', 'A', 'G'] : ['R', 'Y', 'G'];
+        kinds.forEach(function (k, i) { var o = (i - (n - 1) / 2) * .64, lx = hx + r[0] * o - f[0] * .24, lz = hz + r[1] * o - f[1] * .24;   // red on the driver's left; facing back down the lanes
+          lampsC.push({ J: J, axis: d % 2 ? 'ew' : 'ns', k: k, x: lx, z: lz, rot: Math.atan2(-f[0], -f[1]) }); });
+      });
+      J.cw.forEach(function (c) { [[c.a, c.b], [c.b, c.a]].forEach(function (e) {
+        var X = e[0][0] * M, Z = e[0][1] * M, dx = e[1][0] - e[0][0], dz = e[1][1] - e[0][1], l = Math.hypot(dx, dz); dx /= l; dz /= l;
+        var X2 = X - dz * 1.6 - dx * .8, Z2 = Z + dx * 1.6 - dz * .8;   // on the corner, beside the crosswalk, facing the far end
+        poles.box(X2 - .07, 0, Z2 - .07, X2 + .07, 2.6, Z2 + .07, rgb('#4a5058')); poles.box(X2 - .28, 2.1, Z2 - .28, X2 + .28, 3.2, Z2 + .28, rgb('#16191c'));
+        var rot = Math.atan2(-dx, -dz); [['stand', 2.9], ['walk', 2.4]].forEach(function (q) { lampsP.push({ J: J, c: c, k: q[0], x: X2 - dx * .3, y: q[1], z: Z2 - dz * .3, rot: rot + Math.PI }); });
+      }); });
+    });
+    scene.add(new THR.Mesh(poles.geo(), lm));
+    var mk = function (list, geo, texK, flt) { var sub = list.filter(flt); if (!sub.length) return null; var m = new THR.InstancedMesh(geo, new THR.MeshBasicMaterial({ map: lampTexOf(texK) }), sub.length), mt = new THR.Matrix4(), q = new THR.Quaternion(), up = new THR.Vector3(0, 1, 0), one = new THR.Vector3(1, 1, 1);
+      sub.forEach(function (L, i) { q.setFromAxisAngle(up, L.rot); mt.compose(new THR.Vector3(L.x, L.y || 5.45, L.z), q, one); m.setMatrixAt(i, mt); m.setColorAt(i, dark); L.i = i; L.m = m; }); scene.add(m); return m; };
+    imC = mk(lampsC, cg, 'disc', function (L) { return L.k !== 'A'; }); imA = mk(lampsC, cg, 'arrow', function (L) { return L.k === 'A'; });
+    mk(lampsP, pg, 'stand', function (L) { return L.k === 'stand'; }); mk(lampsP, pg, 'walk', function (L) { return L.k === 'walk'; });
+  }
+  var LC = { R: new THR.Color(0xff3a2a), Y: new THR.Color(0xffc21a), A: new THR.Color(0x3cff78), G: new THR.Color(0x3cff78), off: new THR.Color(0x2a2a2a), pr: new THR.Color(0xff3a2a), pg: new THR.Color(0x3cff78) };
+  function paintSignals() {
+    var touched = new Set(), blink = Math.floor(performance.now() / 400) % 2;
+    lampsC.forEach(function (L) { var st = MT.sigOf(L.J)[L.axis], on = L.k === 'R' ? st === 'R' : L.k === 'Y' ? (st === 'Y' || st === 'LY') : L.k === 'A' ? st === 'L' : st === 'G';
+      if (L.on !== on) { L.on = on; L.m.setColorAt(L.i, on ? LC[L.k] : LC.off); touched.add(L.m); } });
+    lampsP.forEach(function (L) { var s = MT.sigOf(L.J), walk = s[L.c.cross] === 'G', on = L.k === 'walk' ? walk && (s.left > 5 || blink) : !walk;
+      if (L.on !== on) { L.on = on; L.m.setColorAt(L.i, on ? (L.k === 'walk' ? LC.pg : LC.pr) : LC.off); touched.add(L.m); } });
+    touched.forEach(function (m) { m.instanceColor.needsUpdate = true; });
   }
 
   // ---------- ground pieces, painted from the pixel tiles, kept loaded around the taxi ----------
@@ -259,7 +311,7 @@
     // a chevron over the taxi pointing at the fare or the destination (chase view)
     var tgt = o ? o.dk : G.nearFare; arrowM.visible = !!tgt && V.mode === 'chase';
     if (tgt) { var ax = tgt.x * M - X, az = tgt.y * M - Z; arrowM.position.set(X, 3.4, Z); arrowM.rotation.y = Math.atan2(-ax, -az); arrowM.material.color.setHex(o ? 0xff5a4a : 0xffd23a); }
-    mats.hLight.color.setHex(G.lightH ? 0x3cd070 : 0xe8423a); mats.vLight.color.setHex(G.lightV ? 0x3cd070 : 0xe8423a);
+    paintSignals();
     placeCam(G, dt); light(G); renderer.render(scene, cam);
   };
   V.px = function (k, x, y) { var c = chunks[k].material.map.image; return Array.from(c.getContext('2d').getImageData(x, y, 1, 1).data); };
