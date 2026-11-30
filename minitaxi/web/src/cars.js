@@ -69,6 +69,18 @@
     cache.body = g; return g;
   }
 
+  function detailGeo(bodyCol) {
+    var parts = [], col = function (g, hex) { g = g.index ? g.toNonIndexed() : g; var c = new THR.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3); for (var i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } g.setAttribute('color', new THR.BufferAttribute(a, 3)); g.deleteAttribute('uv'); parts.push(g); };
+    var bx = function (w, h, d, x, y, z, hex) { var g = new THR.BoxGeometry(w, h, d); g.translate(x, y, z); col(g, hex); };
+    [[-1, -1.45], [1, -1.45], [-1, 1.45], [1, 1.45]].forEach(function (s) { var x = s[0] * (W / 2 - .1); var t = new THR.CylinderGeometry(.34, .34, .24, 10); t.rotateZ(Math.PI / 2); t.translate(x, .34, s[1]); col(t, '#15171b'); var r = new THR.CylinderGeometry(.2, .2, .26, 8); r.rotateZ(Math.PI / 2); r.translate(x, .34, s[1]); col(r, '#a9adb2'); });
+    bx(W - .2, .05, .04, 0, .74, -2.41, '#f4f6ff'); bx(.34, .07, .05, -.72, .69, -2.42, '#f4f6ff'); bx(.34, .07, .05, .72, .69, -2.42, '#f4f6ff');
+    bx(W - .3, .2, .05, 0, .44, -2.47, '#15171b'); bx(W - .14, .06, .04, 0, .86, 2.44, '#d0201c');
+    bx(.62, .15, .02, 0, .42, -2.49, '#e8c21e'); bx(.62, .15, .02, 0, .62, 2.47, '#e8c21e');
+    [-1, 1].forEach(function (s) { bx(.08, .1, .2, s * (W / 2 + .03), 1.0, -.88, bodyCol); });
+    var n = 0; parts.forEach(function (g) { n += g.attributes.position.count; }); var P = new Float32Array(n * 3), N = new Float32Array(n * 3), Cc = new Float32Array(n * 3), o = 0;
+    parts.forEach(function (g) { P.set(g.attributes.position.array, o * 3); N.set(g.attributes.normal.array, o * 3); Cc.set(g.attributes.color.array, o * 3); o += g.attributes.position.count; });
+    var out = new THR.BufferGeometry(); out.setAttribute('position', new THR.BufferAttribute(P, 3)); out.setAttribute('normal', new THR.BufferAttribute(N, 3)); out.setAttribute('color', new THR.BufferAttribute(Cc, 3)); out.computeBoundingSphere(); return out;
+  }
   var LOOK = { taxi: { body: '#e8762c' }, otaxi: { body: '#eceae4', stripe: '#f0c419' }, car: {} };   /* no lettering on the doors: one picture serves both sides, so words would read backwards on one */
   MT.carModel = function (kind, col) {
     var look = kind === 'taxi' && col !== '#d9dde0' ? LOOK.taxi : kind === 'taxi' ? LOOK.otaxi : { body: col }, key = kind + (look.body || col), grp = new THR.Group();
@@ -77,16 +89,13 @@
       mats[key] = [new THR.MeshLambertMaterial({ map: tex(sidePaint(look.body, look.stripe, look.label)) }), new THR.MeshLambertMaterial({ map: tex(topPaint(look.body)) })];
     }
     var body = new THR.Mesh(cache.body, mats[key]); body.castShadow = true; grp.add(body);
-    var dk = mats.dark || (mats.dark = new THR.MeshLambertMaterial({ color: 0x15171b })), rim = mats.rim || (mats.rim = new THR.MeshLambertMaterial({ color: 0xa9adb2 }));
-    var wg = cache.wheel || (cache.wheel = new THR.CylinderGeometry(.34, .34, .24, 10).rotateZ(Math.PI / 2)), rg = cache.rim || (cache.rim = new THR.CylinderGeometry(.2, .2, .26, 8).rotateZ(Math.PI / 2));
-    [[-1, -1.45], [1, -1.45], [-1, 1.45], [1, 1.45]].forEach(function (s) { var w = new THR.Mesh(wg, dk); w.position.set(s[0] * (W / 2 - .1), .34, s[1]); grp.add(w); var r = new THR.Mesh(rg, rim); r.position.copy(w.position); grp.add(r); });
-    // light bars, grille, mirrors, plates
+    // everything but the body in one mesh (wheels, light bars, grille, mirrors, plates), coloured per vertex: two draw calls
+    // a car, so a street full of them stays cheap on a phone
+    var dkey = 'd' + (look.body || col); if (!cache[dkey]) cache[dkey] = detailGeo(look.body || col);
+    var det = new THR.Mesh(cache[dkey], mats.det || (mats.det = new THR.MeshLambertMaterial({ vertexColors: true }))); grp.add(det);
     var box = function (w, h, d, m, x, y, z) { var b = new THR.Mesh(new THR.BoxGeometry(w, h, d), m); b.position.set(x, y, z); grp.add(b); return b; };
-    var head = mats.head || (mats.head = new THR.MeshBasicMaterial({ color: 0xf4f6ff })), tail = mats.tail || (mats.tail = new THR.MeshBasicMaterial({ color: 0xd0201c })), plate = mats.plate || (mats.plate = new THR.MeshLambertMaterial({ map: plateTex() }));
-    box(W - .2, .05, .04, head, 0, .74, -2.41); box(.34, .07, .05, head, -.72, .69, -2.42); box(.34, .07, .05, head, .72, .69, -2.42);
-    box(W - .3, .2, .05, dk, 0, .44, -2.47); box(W - .14, .06, .04, tail, 0, .86, 2.44);
-    box(.62, .15, .02, plate, 0, .42, -2.49); var rp = box(.62, .15, .02, plate, 0, .62, 2.47); rp.rotation.y = Math.PI;
-    [-1, 1].forEach(function (s) { box(.08, .1, .2, mats[key][0], s * (W / 2 + .03), 1.0, -.88); });
+    if (kind === 'taxi') {   // the readable plates on the player's taxi
+      var plate = mats.plate || (mats.plate = new THR.MeshLambertMaterial({ map: plateTex() })); box(.62, .15, .02, plate, 0, .42, -2.5); var rp = box(.62, .15, .02, plate, 0, .62, 2.48); rp.rotation.y = Math.PI; }
     if (kind === 'taxi') {   // the roof lamp and the "빈차" lamp behind the windshield (lit while the taxi is free)
       var lamp = mats.lamp || (mats.lamp = (function () { var t = new THR.MeshBasicMaterial({ map: lampTex() }), w = new THR.MeshBasicMaterial({ color: 0xf2eee0 }); return [w, w, w, w, t, t]; })()); var lb = box(.62, .2, .26, lamp, 0, 1.56, .2);   /* the word on the front and back only */
       var fh = mats.forHire || (mats.forHire = new THR.MeshBasicMaterial({ map: forHireTex() })); grp.userData.forHire = box(.32, .12, .02, fh, .45, 1.0, -.86); grp.userData.forHire.rotation.x = -.55;

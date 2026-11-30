@@ -196,3 +196,66 @@
     facCache[key] = t; return t;
   };
 })();
+
+// ---- people of a Korean street, 12 x 26 pixels, front view: [stand, step A, step B, wave] ----
+// Looks seen on any Seoul pavement: office workers in dark suits with a lanyard, school uniforms with a backpack, the
+// knee-length padded coat (롱패딩), a hoodie and jeans, an older woman in a purple quilted vest with permed grey hair,
+// a traveller pulling a suitcase, someone carrying shopping, a delivery rider in a helmet.
+(function () {
+  var SK = ['#f1c9a5', '#e8b98f', '#d9a57a'], PEOPLE = [
+    { n: 'suit', hair: 'short', hc: '#1c1714', top: 'suit', tc: '#2b3240', shirt: '#f2f2ee', tie: '#9e2f3a', bot: '#2b3240', shoe: '#141414', acc: 'brief' },
+    { n: 'suitW', hair: 'bob', hc: '#2a1d14', top: 'suit', tc: '#3a3f4a', shirt: '#f2f2ee', bot: '#3a3f4a', skirt: true, shoe: '#141414', acc: 'bag', ac: '#8a5a3a' },
+    { n: 'student', hair: 'short', hc: '#141414', top: 'blazer', tc: '#1f2f55', shirt: '#f2f2ee', tie: '#7a1f2a', bot: '#2a3a5a', shoe: '#f2f2ee', acc: 'pack', ac: '#d84a3a' },
+    { n: 'studentG', hair: 'long', hc: '#1c1410', top: 'blazer', tc: '#1f2f55', shirt: '#f2f2ee', tie: '#7a1f2a', bot: '#5a4a6a', skirt: true, shoe: '#2a2a2a', acc: 'pack', ac: '#e8b0c0' },
+    { n: 'padding', hair: 'long', hc: '#2a1d14', top: 'longpad', tc: '#141519', bot: '#141519', shoe: '#e9e9e4', acc: 'phone' },
+    { n: 'paddingW', hair: 'short', hc: '#1c1714', top: 'longpad', tc: '#e9e5da', bot: '#2a2d33', shoe: '#2a2a2a' },
+    { n: 'hoodie', hair: 'short', hc: '#3b2a1c', top: 'hoodie', tc: '#8a8f96', bot: '#3a5a8a', shoe: '#f2f2ee', acc: 'phone' },
+    { n: 'grandma', hair: 'perm', hc: '#b9b6b0', top: 'vest', tc: '#7a4a9a', shirt: '#d84a6a', bot: '#4a4440', shoe: '#2a2a2a', acc: 'cart', ac: '#3a6a9a', old: true },
+    { n: 'grandpa', hair: 'cap', hc: '#2f3a2a', top: 'jacket', tc: '#6a6a5a', bot: '#4a4a44', shoe: '#2a2520', old: true },
+    { n: 'traveller', hair: 'cap', hc: '#d84a3a', top: 'jacket', tc: '#e8a630', bot: '#2f3a52', shoe: '#f2f2ee', acc: 'suitcase', ac: '#3a8a9a' },
+    { n: 'shopper', hair: 'bob', hc: '#5a3a22', top: 'jacket', tc: '#c95a4a', bot: '#2a2d33', shoe: '#2a2a2a', acc: 'shop', ac: '#f2f2ee' },
+    { n: 'rider', hair: 'helmet', hc: '#e8e8e8', top: 'jacket', tc: '#2fa0c8', bot: '#2a2d33', shoe: '#141414', acc: 'box', ac: '#2fa0c8' }];
+  function draw(P, f, skin) {
+    var c = MT.canvas(12, 26), x = c.x, px = function (col, X, Y, w, h) { x.fillStyle = col; x.fillRect(X, Y, w || 1, h || 1); }, dk = function (h) { return MT.shade(h, -.3); };
+    var step = f === 1 ? 1 : f === 2 ? -1 : 0, oy = P.old ? 1 : 0, coatLong = P.top === 'longpad';
+    px('rgba(0,0,0,.28)', 2, 25, 8, 1);
+    // legs and shoes (the long coat hides the legs to the shin)
+    var legTop = coatLong ? 19 : 16 + oy;
+    if (P.skirt) { px(P.bot, 3, 16, 6, 4); px(dk(P.bot), 3, 19, 6, 1); px(skin, 4, 20, 1, 4 - Math.max(0, step)); px(skin, 7, 20, 1, 4 - Math.max(0, -step)); }
+    else { px(P.bot, 4, legTop, 2, 24 - legTop - Math.max(0, step)); px(P.bot, 6, legTop, 2, 24 - legTop - Math.max(0, -step)); px(dk(P.bot), 6, legTop, 1, 24 - legTop); }
+    px(P.shoe, 3, 24 - Math.max(0, step), 3, 1); px(P.shoe, 6, 24 - Math.max(0, -step), 3, 1);
+    // body
+    var tc = P.tc, top = 8 + oy;
+    if (P.top === 'suit' || P.top === 'blazer') { px(tc, 3, top, 6, 8); px(P.shirt, 5, top, 2, 4); if (P.tie) px(P.tie, 5, top + 1, 1, 4); px(dk(tc), 3, top + 7, 6, 1); if (P.n.indexOf('suit') === 0) px('#4a90d0', 4, top, 1, 3); }
+    else if (P.top === 'longpad') { px(tc, 3, top, 6, 12); for (var q = top + 2; q < top + 12; q += 3) px(dk(tc), 3, q, 6, 1); px(dk(tc), 6, top, 1, 12); px(MT.shade(tc, .15), 3, top, 1, 12); px(dk(tc), 4, top - 1, 4, 1); }
+    else if (P.top === 'hoodie') { px(tc, 3, top, 6, 8); px(dk(tc), 4, top + 4, 4, 2); px(MT.shade(tc, .2), 5, top, 1, 3); px(MT.shade(tc, .2), 6, top, 1, 3); px(dk(tc), 3, top - 1, 6, 1); }
+    else if (P.top === 'vest') { px(P.shirt, 3, top, 6, 8); px(tc, 3, top, 2, 8); px(tc, 7, top, 2, 8); for (q = top + 1; q < top + 8; q += 2) { px(dk(tc), 3, q, 2, 1); px(dk(tc), 7, q, 2, 1); } }
+    else { px(tc, 3, top, 6, 8); px(dk(tc), 6, top, 1, 8); px(MT.shade(tc, .15), 3, top, 1, 8); }
+    // arms: swinging while walking, one raised to hail
+    var armC = P.top === 'vest' ? P.shirt : tc;
+    if (f === 3) { px(armC, 9, top - 6, 1, 7); px(skin, 9, top - 7, 2, 2); } else { px(armC, 9, top + 1 - step, 1, 6); px(skin, 9, top + 7 - step, 1, 1); }
+    px(armC, 2, top + 1 + step, 1, 6); px(skin, 2, top + 7 + step, 1, 1);
+    // head
+    var hy = 2 + oy; px(skin, 4, hy, 4, 5); px('#1a1a1a', 4, hy + 2, 1, 1); px('#1a1a1a', 7, hy + 2, 1, 1); px(MT.shade(skin, -.18), 5, hy + 4, 2, 1);
+    var hc = P.hc;
+    if (P.hair === 'short') { px(hc, 4, hy - 1, 4, 2); px(hc, 3, hy, 1, 2); px(hc, 8, hy, 1, 2); }
+    else if (P.hair === 'bob') { px(hc, 4, hy - 1, 4, 2); px(hc, 3, hy, 1, 5); px(hc, 8, hy, 1, 5); }
+    else if (P.hair === 'long') { px(hc, 4, hy - 1, 4, 2); px(hc, 3, hy, 1, 8); px(hc, 8, hy, 1, 8); }
+    else if (P.hair === 'perm') { px(hc, 3, hy - 2, 6, 3); px(hc, 2, hy - 1, 1, 3); px(hc, 9, hy - 1, 1, 3); px(MT.shade(hc, .2), 4, hy - 2, 1, 1); px(MT.shade(hc, .2), 7, hy - 1, 1, 1); }
+    else if (P.hair === 'cap') { px(hc, 3, hy - 2, 6, 3); px(dk(hc), 3, hy, 7, 1); }
+    else if (P.hair === 'helmet') { px(hc, 3, hy - 2, 6, 4); px('#2a3440', 4, hy + 1, 4, 2); px(P.ac || '#2fa0c8', 3, hy - 1, 6, 1); }
+    // what they carry
+    var hy2 = top + 7 + step, a = P.ac || '#555';
+    if (P.acc === 'brief') px('#2a1d14', 0, hy2, 3, 3), px('#141414', 1, hy2 - 1, 1, 1);
+    else if (P.acc === 'bag') px(a, 9, top + 2, 2, 4);
+    else if (P.acc === 'pack') { px(a, 2, top + 1, 1, 6); px(a, 9, top + 1, 1, 6); px(dk(a), 3, top, 6, 1); }
+    else if (P.acc === 'phone' && f !== 3) { px('#1a1a1a', 8, top + 2, 1, 2); px(skin, 8, top + 4, 1, 1); }
+    else if (P.acc === 'suitcase') { px(a, 9, 18, 3, 6); px(dk(a), 9, 20, 3, 1); px('#2a2a2a', 10, 14, 1, 4); px('#141414', 9, 24, 1, 1); px('#141414', 11, 24, 1, 1); }
+    else if (P.acc === 'shop') { px(a, 0, hy2, 3, 4); px('#6ab04a', 0, hy2 - 1, 1, 1); px('#e8a630', 2, hy2 - 1, 1, 1); }
+    else if (P.acc === 'cart') { px(a, 0, 17, 3, 6); px(dk(a), 0, 19, 3, 1); px('#141414', 0, 23, 1, 1); px('#141414', 2, 23, 1, 1); px('#5a5a5a', 1, 14, 1, 3); }
+    else if (P.acc === 'box') { px(a, 3, top - 2, 6, 0); }
+    return c.c;
+  }
+  MT.people = function () { return PEOPLE.map(function (P, i) { var skin = SK[i % SK.length]; return [0, 1, 2, 3].map(function (f) { return draw(P, f, skin); }); }); };
+  MT.peopleNames = PEOPLE.map(function (P) { return P.n; });
+})();

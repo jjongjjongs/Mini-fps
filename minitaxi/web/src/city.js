@@ -133,6 +133,32 @@
         if (hdir[y * N + x + 1] && vdir[y * N + x + 1]) return; C.props.push({ k: (s / 6) % 4 === 0 ? 'lamp' : 'tree', x: x + .5, y: y + .5 });
       });
     });
+    // bus stops on the avenues, every 40 m or so of footway, away from junctions: a shelter with its back to the buildings
+    var nearJ = function (x, y) { for (var i = 0; i < AX.length; i++) if (Math.abs(x - AX[i]) < 9) for (var j = 0; j < AY.length; j++) if (Math.abs(y - AY[j]) < 9) return true; return false; };
+    C.roads.forEach(function (rd, ri) {
+      if (rd.kind !== 'art') return;
+      for (var s = rd.a + 14 + (ri * 5) % 11; s <= rd.b - 4; s += 38) [-1, 1].forEach(function (side, si) {
+        var k = side < 0 ? -rd.L - 2 : rd.L + 1, x = rd.axis === 'h' ? s + si * 7 : rd.c + k, y = rd.axis === 'h' ? rd.c + k : s + si * 7; if (at(x, y) !== T.WALK || nearJ(x, y)) return;
+        var dir = rd.axis === 'h' ? (side < 0 ? 's' : 'n') : (side < 0 ? 'e' : 'w');
+        C.props = C.props.filter(function (p) { return !(Math.abs(p.x - x - .5) < 2.5 && Math.abs(p.y - y - .5) < 2.5); });
+        C.props.push({ k: 'busstop', x: x + .5, y: y + .5, dir: dir, axis: rd.axis, name: '' });
+      });
+    });
+    // in front of shops: bins, vending machines, parked scooters, sandwich boards, potted plants; in the market, stalls
+    var faceOf = function (b) { var o = []; for (var k2 = 0; k2 < b.w; k2++) { if (at(b.x + k2, b.y + b.d) === T.WALK) o.push([b.x + k2, b.y + b.d, 's']); if (at(b.x + k2, b.y - 1) === T.WALK) o.push([b.x + k2, b.y - 1, 'n']); } for (k2 = 0; k2 < b.d; k2++) { if (at(b.x + b.w, b.y + k2) === T.WALK) o.push([b.x + b.w, b.y + k2, 'e']); if (at(b.x - 1, b.y + k2) === T.WALK) o.push([b.x - 1, b.y + k2, 'w']); } return o; };
+    var SHOPITEMS = ['bin', 'vending', 'scooter', 'board', 'plant', 'bin', 'scooter', 'chairs'];
+    C.blds.forEach(function (b) { if (b.kind !== 'shop' && b.kind !== 'mart' && b.kind !== 'villa') return; var f = faceOf(b); if (!f.length) return;
+      var n = b.kind === 'villa' ? (R.chance(.25) ? 1 : 0) : R.int(1, 2);
+      for (var q = 0; q < n; q++) { var t = R.pick(f), kind = b.kind === 'villa' ? R.pick(['bin', 'scooter', 'plant']) : R.pick(SHOPITEMS);
+        if (b.sign === '편의점' && q === 0) kind = 'chairs'; if (b.sign === '치킨' || b.sign === '피자') kind = 'scooter';
+        C.props.push({ k: kind, x: t[0] + .2 + R() * .6, y: t[1] + .2 + R() * .6, dir: t[2], seed: R.int(1, 1e6) }); } });
+    for (y = 0; y < N; y++) for (x = 0; x < N; x++) if (t[y * N + x] === T.PATH && zone[y * N + x] === ZONES.market && (x + y * 3) % 4 === 0 && R.chance(.7)) C.props.push({ k: 'stall', x: x + .5, y: y + .5, seed: R.int(1, 1e6) });
+    // parked cars: in the apartment lots, nose in, between the painted bays; and a few in the shop and villa lanes' lots
+    C.parked = [];
+    var PCOL = ['#eceae4', '#eceae4', '#1f2226', '#1f2226', '#a9adb2', '#7b8087', '#c9ccd0', '#2f5f9e', '#6a2a2a', '#eceae4'];
+    for (y = 1; y < N - 1; y++) for (x = 1; x < N - 1; x++) { var ti = y * N + x; if (t[ti] !== T.LOT) continue; var z = zone[ti];
+      if (z === ZONES.apt && (x + y) % 3 === 1 && t[ti - N] === T.LOT && t[ti + N] === T.LOT && R.chance(.65)) C.parked.push({ x: x + .5, y: y + .5, a: R.chance(.5) ? 0 : Math.PI, col: R.pick(PCOL) });
+      else if ((z === ZONES.villa || z === ZONES.shops || z === ZONES.market) && x % 2 === 0 && R.chance(.5)) C.parked.push({ x: x + .5, y: y + .5, a: Math.PI / 2 * (R.chance(.5) ? 1 : -1), col: R.pick(PCOL) }); }
     // tile markings for drawing
     C.edge = function (x, y) { return at(x, y); };
     return C;

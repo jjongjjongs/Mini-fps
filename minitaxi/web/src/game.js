@@ -23,7 +23,7 @@
     var p = G.car = { x: C.garage.x, y: C.garage.y, a: 0, v: 0, ra: 0, occ: null, hp: 1 };
     if (save) { G.money = save.money || 0; G.trips = save.trips || 0; G.fuel = save.fuel == null ? 1 : save.fuel; G.clock = save.clock || 7 * 60; G.km = save.km || 0; }
     G.npcs = []; G.peds = []; G.fares = []; G.drop = null; G.route = null; G.routeT = 0;
-    for (var i = 0; i < 70; i++) spawnNpc(true); for (i = 0; i < 50; i++) spawnPed(true);
+    for (var i = 0; i < 70; i++) spawnNpc(true); for (i = 0; i < PEDS; i++) spawnPed(true);
     running = true; lastT = performance.now(); requestAnimationFrame(frame);
     toast('차고지에서 출발합니다. 손 흔드는 손님(노란 표시)에게 다가가 멈추세요.', 5);
   };
@@ -35,7 +35,7 @@
   var NPC_COL = ['#e9e9e6', '#1f2226', '#a9adb2', '#7b8087', '#2f5f9e', '#9e2f2f', '#e9e9e6', '#c9ccd0'];
   function makeSprites() {
     if (sprites.ped) return;
-    sprites.ped = [['#d84a3a', '#2a1d14', '#2f3a52'], ['#2f7fd0', '#141414', '#3a3a3a'], ['#f2f2ee', '#3b2a1c', '#4a5a6a'], ['#e8a630', '#141414', '#2f3a52'], ['#6aa36f', '#5a3a22', '#26292e'], ['#8a4cc2', '#141414', '#d9d4c7'], ['#222428', '#7a5a3a', '#26292e']].map(function (q) { return MT.personSprites(q[0], q[1], q[2]); });
+    sprites.ped = MT.people();   /* sprites.js: twelve kinds of people, four frames each */
     sprites.props = {};
   }
 
@@ -46,7 +46,7 @@
   function spawnNpc(any) {
     var p = G.car, tries = 0;
     while (tries++ < 200) {
-      var a = Math.random() * 6.283, r = any ? 6 + Math.random() * 34 : 26 + Math.random() * 10, x = Math.floor(p.x + Math.cos(a) * r), y = Math.floor(p.y + Math.sin(a) * r);
+      var a = Math.random() * 6.283, r = any ? 5 + Math.random() * 25 : 20 + Math.random() * 8, x = Math.floor(p.x + Math.cos(a) * r), y = Math.floor(p.y + Math.sin(a) * r);
       if (x < 1 || y < 1 || x >= N - 1 || y >= N - 1) continue; var o = laneDir(x, y); if (o.length !== 1) continue;
       if (G.npcs.some(function (n) { return Math.abs(n.x - x - .5) < 2 && Math.abs(n.y - y - .5) < 2; })) continue;
       var roll = Math.random(), kind = roll < .06 ? 'bus' : roll < .14 ? 'truck' : roll < .3 ? 'taxi' : 'car';   /* city buses (green and blue), small blue trucks, other taxis */
@@ -84,17 +84,19 @@
       if (!inJ) n.turn = null;
     }
     var ta = n.d * Math.PI / 2, da = ((ta - n.ra + Math.PI * 3) % (Math.PI * 2)) - Math.PI; n.ra += da * Math.min(1, dt * 9);
-    if (Math.hypot(n.x - p.x, n.y - p.y) > 44) n.dead = true;
+    if (Math.hypot(n.x - p.x, n.y - p.y) > 32) n.dead = true;
   }
+  var PEDS = 90;
   function spawnPed(any) {
-    var p = G.car; for (var tries = 0; tries < 100; tries++) { var a = Math.random() * 6.283, r = any ? 4 + Math.random() * 30 : 24 + Math.random() * 8, x = Math.floor(p.x + Math.cos(a) * r), y = Math.floor(p.y + Math.sin(a) * r), c = C.at(x, y); if (c !== T.WALK && c !== T.PATH) continue;
-      G.peds.push({ x: x + Math.random(), y: y + Math.random(), d: (Math.random() * 4) | 0, sp: sprites.ped[(Math.random() * sprites.ped.length) | 0], t: Math.random() * 9, v: .5 + Math.random() * .4 }); return; }
+    var p = G.car; for (var tries = 0; tries < 100; tries++) { var a = Math.random() * 6.283, r = any ? 3 + Math.random() * 15 : 13 + Math.random() * 5, x = Math.floor(p.x + Math.cos(a) * r), y = Math.floor(p.y + Math.sin(a) * r), c = C.at(x, y); if (c !== T.WALK && c !== T.PATH) continue;
+      var z = C.zone[y * N + x]; if ((z === 6 || z === 7 || z === 1) && Math.random() < .5) continue;   /* busier by shops, offices and stations than in housing */
+      G.peds.push({ x: x + Math.random(), y: y + Math.random(), d: (Math.random() * 4) | 0, sp: sprites.ped[(Math.random() * sprites.ped.length) | 0], t: Math.random() * 9, v: Math.random() < .3 ? 0 : .5 + Math.random() * .4 }); return; }   /* some stand about: waiting, talking, on the phone */
   }
   function updPed(q, dt) {
     q.t += dt; var nx = q.x + DX[q.d] * q.v * dt, ny = q.y + DY[q.d] * q.v * dt, c = at(nx + DX[q.d] * .3, ny + DY[q.d] * .3);
     if (c === T.WALK || c === T.PATH) { q.x = nx; q.y = ny; } else q.d = (q.d + (Math.random() < .5 ? 1 : 3)) % 4;
     if (Math.random() < dt * .08) q.d = (q.d + (Math.random() < .5 ? 1 : 3)) % 4;
-    if (Math.hypot(q.x - G.car.x, q.y - G.car.y) > 40) q.dead = true;
+    if (Math.hypot(q.x - G.car.x, q.y - G.car.y) > 20) q.dead = true;   /* people live within ~100 m of the taxi: the pavements around it stay busy */
   }
 
   // ---- fares ----
@@ -150,8 +152,8 @@
     G.clock += dt * 20 / 60;   /* 1 real second = 20 game seconds: a day is 72 real minutes */
     G.lightH = lightGreen(true); G.lightV = lightGreen(false); G.nearFare = nearestFare();
     var p = G.car, moved = updCar(dt), i;
-    G.npcs.forEach(function (n) { updNpc(n, dt); }); G.npcs = G.npcs.filter(function (n) { return !n.dead; }); while (G.npcs.length < 70) spawnNpc(false);
-    G.peds.forEach(function (q) { updPed(q, dt); }); G.peds = G.peds.filter(function (q) { return !q.dead; }); while (G.peds.length < 50) spawnPed(false);
+    G.npcs.forEach(function (n) { updNpc(n, dt); }); G.npcs = G.npcs.filter(function (n) { return !n.dead; }); for (var sn = 0; G.npcs.length < 70 && sn < 3; sn++) spawnNpc(G.npcs.length < 42);   /* a few tries a step: where there is no room the count may stay short, never a hang */
+    G.peds.forEach(function (q) { updPed(q, dt); }); G.peds = G.peds.filter(function (q) { return !q.dead; }); for (sn = 0; G.peds.length < PEDS && sn < 3; sn++) spawnPed(G.peds.length < PEDS * .6);   /* thinned out (a jump across the map): fill in close by too */
     // fares wait a couple of minutes, then give up
     G.fares.forEach(function (f) { f.t += dt; f.life -= dt; }); G.fares = G.fares.filter(function (f) { return f.life > 0 && Math.hypot(f.x - p.x, f.y - p.y) < 60; });
     if (!p.occ && G.fares.length < 5 && Math.random() < dt * .5) spawnFare();

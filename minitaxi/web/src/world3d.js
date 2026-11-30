@@ -107,12 +107,35 @@
       }
       roof.quad([X0, H + .02, Z1], [X1, H + .02, Z1], [X1, H + .02, Z0], [X0, H + .02, Z0], [0, 1, 0], [X0 / 6, Z1 / 6, X1 / 6, Z0 / 6], rgb(b.kind === 'villa' ? '#8f9a7a' : b.kind === 'school' ? '#b06f4f' : '#a7adb3'));
     });
+    // street furniture, in each prop's own frame: +z points at the road (dir 's'), turned in steps of 90 degrees
+    var ANG = { s: 0, e: Math.PI / 2, n: Math.PI, w: -Math.PI / 2 };
+    function obox(p, X, Z, x0, y0, z0, x1, y1, z1, col, faces) { var a = ANG[p.dir || 's'] || 0, c = Math.round(Math.cos(a)), sn = Math.round(Math.sin(a)), pts = [[x0, z0], [x1, z1]].map(function (q) { return [X + q[0] * c + q[1] * sn, Z - q[0] * sn + q[1] * c]; });
+      misc.box(Math.min(pts[0][0], pts[1][0]), y0, Math.min(pts[0][1], pts[1][1]), Math.max(pts[0][0], pts[1][0]), y1, Math.max(pts[0][1], pts[1][1]), col, 1, 1, faces); }
+    var STREET = {
+      busstop: function (p, X, Z) {   // a Seoul shelter: glass back, blue roof, bench, the stop's pole with its sign and the arrival board
+        obox(p, X, Z, -3.2, 0, -.9, 3.2, .12, .9, rgb('#8f8a80')); obox(p, X, Z, -3, .12, -.8, -2.9, 2.6, .5, rgb('#5f6670')); obox(p, X, Z, 2.9, .12, -.8, 3, 2.6, .5, rgb('#5f6670'));
+        obox(p, X, Z, -2.9, .5, -.8, 2.9, 2.5, -.72, rgb('#9cc4d8')); obox(p, X, Z, -3.3, 2.5, -.9, 3.3, 2.85, .9, rgb('#2f6fc0')); obox(p, X, Z, -2, .45, -.6, 2, .55, -.1, rgb('#c9a46e'));
+        obox(p, X, Z, 1.2, 1.7, -.7, 2.6, 2.2, -.62, rgb('#1d2228')); obox(p, X, Z, 3.6, 0, .4, 3.75, 3.2, .55, rgb('#4a5058')); obox(p, X, Z, 3.3, 2.5, .3, 4.1, 3.3, .65, rgb('#2f6fc0'));
+        var bs = labels.add('버스정류장', '#ffffff', '#2f6fc0', 8), d = p.dir || 's', ew = d === 'e' || d === 'w';
+        faceLabel(bs, d, ew ? X - .9 : X - 3.3, ew ? Z - 3.3 : Z - .9, ew ? X + .9 : X + 3.3, ew ? Z + 3.3 : Z + .9, 2.52, Math.min(3, .31 * bs.aspect), .31); },
+      bin: function (p, X, Z) { obox(p, X, Z, -.3, 0, -.25, .3, .9, .25, rgb('#3a7a4a')); obox(p, X, Z, -.32, .9, -.27, .32, .98, .27, rgb('#2a5a36')); },
+      vending: function (p, X, Z) { var col = ['#c8302a', '#2f6fc0', '#e8e8e4'][p.seed % 3]; obox(p, X, Z, -.5, 0, -.35, .5, 1.85, .35, rgb(col)); obox(p, X, Z, -.4, .9, .35, .4, 1.7, .37, rgb('#cfe4f0')); obox(p, X, Z, -.4, .2, .35, .4, .45, .37, rgb('#1d2025')); },
+      scooter: function (p, X, Z) { var col = ['#e8e8e4', '#d84a3a', '#2f5f9e', '#1f2226'][p.seed % 4]; obox(p, X, Z, -.12, .1, -.75, .12, .55, .75, rgb(col)); obox(p, X, Z, -.12, .55, .2, .12, .8, .7, rgb('#1d2025')); obox(p, X, Z, -.05, .55, -.75, .05, 1.1, -.65, rgb('#4a5058')); obox(p, X, Z, -.35, 1.05, -.72, .35, 1.1, -.68, rgb('#1d2025'));
+        obox(p, X, Z, -.08, 0, -.8, .08, .35, -.5, rgb('#141414')); obox(p, X, Z, -.08, 0, .5, .08, .35, .8, rgb('#141414')); if (p.seed % 2) obox(p, X, Z, -.25, .8, .45, .25, 1.25, .85, rgb('#e8913a')); },
+      board: function (p, X, Z) { obox(p, X, Z, -.3, 0, -.12, .3, 1, .12, rgb('#2a2d33')); obox(p, X, Z, -.25, .15, .12, .25, .9, .14, rgb(['#f2c230', '#e8e8e4', '#d84a3a'][p.seed % 3])); },
+      plant: function (p, X, Z) { obox(p, X, Z, -.3, 0, -.3, .3, .5, .3, rgb('#8a5a3a')); obox(p, X, Z, -.4, .5, -.4, .4, 1.2, .4, rgb('#3f8a3a')); },
+      chairs: function (p, X, Z) { obox(p, X, Z, -.5, .7, -.5, .5, .76, .5, rgb('#e8e8e4')); obox(p, X, Z, -.05, 0, -.05, .05, .7, .05, rgb('#c9ccd0')); [[-.9, 0], [.9, 0]].forEach(function (o) { obox(p, X, Z, o[0] - .22, .42, o[1] - .22, o[0] + .22, .47, o[1] + .22, rgb('#2f6fc0')); obox(p, X, Z, o[0] - .22, 0, o[1] - .03, o[0] + .22, .42, o[1] + .03, rgb('#2f6fc0')); });
+        obox(p, X, Z, -.08, .76, -.08, .08, 2.2, .08, rgb('#c9ccd0')); obox(p, X, Z, -1.2, 2.2, -1.2, 1.2, 2.35, 1.2, rgb(['#2e9a58', '#d84a3a', '#2f6fc0'][p.seed % 3])); },
+      stall: function (p, X, Z) {   // a market stall: a table of produce under a striped awning
+        var c1 = ['#d84a3a', '#2f6fc0', '#2e9a58', '#e8a630'][p.seed % 4]; obox(p, X, Z, -1.6, 0, -.8, 1.6, .85, .8, rgb('#8a6a4a')); for (var i = 0; i < 6; i++) obox(p, X, Z, -1.5 + i * .5, .85, -.7, -1.1 + i * .5, 1.05, .7, rgb(['#e04a3a', '#f2a030', '#6ab04a', '#f2d030', '#c03060', '#e8e8e0'][(p.seed + i) % 6]));
+        obox(p, X, Z, -1.7, 0, -1, -1.6, 2.4, -.9, rgb('#5a5a5a')); obox(p, X, Z, 1.6, 0, -1, 1.7, 2.4, -.9, rgb('#5a5a5a')); for (var j = 0; j < 4; j++) obox(p, X, Z, -1.9 + j * .95, 2.4, -1.2, -.95 + j * .95, 2.55, 1.1, rgb(j % 2 ? '#f2f0e8' : c1)); } };
     // props
     var trees = [], lamps = [];
     C.props.forEach(function (p) {
       var X = p.x * M, Z = p.y * M;
       if (p.k === 'tree') trees.push([X, Z, .8 + ((p.x * 13 + p.y * 7) % 1) * .5]); else if (p.k === 'lamp') lamps.push([X, Z]);
       else if (p.k === 'station') { var sr2 = labels.add(p.name, '#ffffff', '#1f2a33', 9); misc.box(X - 2.2, 0, Z - 1.2, X + 2.2, 2.6, Z + 1.2, rgb('#5b6168')); misc.box(X - 2.4, 2.6, Z - 1.4, X + 2.4, 3.1, Z + 1.4, rgb(p.col)); 'nsew'.split('').forEach(function (f) { faceLabel(sr2, f, X - 2.4, Z - 1.4, X + 2.4, Z + 1.4, 3.15, Math.min(4.4, 1.2 * sr2.aspect), 1.2); }); misc.box(X - 1.4, 0, Z + 1.2, X + 1.4, 2, Z + 1.25, rgb('#1d2228')); }
+      else if (STREET[p.k]) STREET[p.k](p, X, Z);
       else if (p.k === 'aptSign') { var ar = labels.add(p.text, '#f4f0e6', '#6b6158', 9); misc.box(X - 4, 0, Z - .5, X + 4, 1.6, Z + .5, rgb('#6b6158')); faceLabel(ar, 's', X - 4, Z - .5, X + 4, Z + .5, .2, Math.min(7.6, 1.2 * ar.aspect), 1.2); faceLabel(ar, 'n', X - 4, Z - .5, X + 4, Z + .5, .2, Math.min(7.6, 1.2 * ar.aspect), 1.2); }
     });
     // bridge railings and the river walls
@@ -172,7 +195,7 @@
 
   // ---------- people and markers: pixel sprites that always face the camera ----------
   function spriteTex(c) { var t = pedTex.get(c); if (!t) { t = tex(c); pedTex.set(c, t); } return t; }
-  function pedSprite(fr) { var s = new THR.Sprite(new THR.SpriteMaterial({ map: spriteTex(fr[0]), fog: true })); s.center.set(.5, 0); s.scale.set(1.05, 1.8, 1); scene.add(s); return s; }
+  function pedSprite(fr) { var s = new THR.Sprite(new THR.SpriteMaterial({ map: spriteTex(fr[0]), fog: true })); s.center.set(.5, .04); s.scale.set(.98, 2.1, 1); scene.add(s); return s; }
   var badge = null, beacon = null, arrowM = null;
   function markers() {
     if (badge) return; var b = MT.canvas(9, 11); b.x.fillStyle = '#1b1d21'; b.x.fillRect(0, 0, 9, 9); b.x.fillStyle = '#ffd23a'; b.x.fillRect(1, 1, 7, 7); b.x.fillStyle = '#3a2a0a'; b.x.fillRect(4, 2, 1, 3); b.x.fillRect(4, 6, 1, 1); b.x.fillStyle = '#1b1d21'; b.x.fillRect(3, 9, 3, 2);
@@ -220,11 +243,16 @@
     var live = new Set(); G.npcs.forEach(function (n) { var m = objs.npc.get(n); if (!m) { m = carMesh(n.kind, n.col); objs.npc.set(n, m); } m.position.set(n.x * M, 0, n.y * M); m.rotation.y = -n.ra; live.add(n); });
     objs.npc.forEach(function (m, n) { if (!live.has(n)) { scene.remove(m); objs.npc.delete(n); } });
     // people
-    live = new Set(); G.peds.forEach(function (q) { var s = objs.ped.get(q); if (!s) { s = pedSprite(q.sp); objs.ped.set(q, s); } s.position.set(q.x * M, 0, q.y * M); var fr = q.sp[Math.floor(q.t * 4) & 1]; if (s.material.map !== spriteTex(fr)) s.material.map = spriteTex(fr); live.add(q); });
+    live = new Set(); G.peds.forEach(function (q) { var s = objs.ped.get(q); if (!s) { s = pedSprite(q.sp); objs.ped.set(q, s); } s.position.set(q.x * M, 0, q.y * M); var fr = q.sp[q.v > .05 ? 1 + (Math.floor(q.t * 4) & 1) : 0]; if (s.material.map !== spriteTex(fr)) s.material.map = spriteTex(fr); live.add(q); });
     objs.ped.forEach(function (s, q) { if (!live.has(q)) { scene.remove(s); s.material.dispose(); objs.ped.delete(q); } });
+    // parked cars near the taxi (the city has a few thousand; only those within ~120 m are built)
+    if (!V.parkT || performance.now() - V.parkT > 400) { V.parkT = performance.now(); objs.park = objs.park || new Map();
+      C.parked.forEach(function (q) { var near = Math.abs(q.x - p.x) < 24 && Math.abs(q.y - p.y) < 24, m = objs.park.get(q);
+        if (near && !m) { m = MT.carModel('car', q.col); m.position.set(q.x * M, 0, q.y * M); m.rotation.y = q.a; scene.add(m); objs.park.set(q, m); }
+        else if (!near && m) { scene.remove(m); objs.park.delete(q); } }); }
     // waiting fares: a waving person and a yellow badge above
     live = new Set(); G.fares.forEach(function (f) { var o = objs.fare.get(f); if (!o) { o = { s: pedSprite(f.sp), b: new THR.Sprite(new THR.SpriteMaterial({ map: badge, depthTest: false, fog: false })) }; o.b.scale.set(1.6, 1.95, 1); o.b.renderOrder = 8; scene.add(o.b); objs.fare.set(f, o); }
-      o.s.position.set(f.x * M, 0, f.y * M); var fr = f.sp[Math.floor(f.t * 3) % 2 ? 2 : 0]; o.s.material.map = spriteTex(fr); o.b.position.set(f.x * M, 3.4 + Math.sin(f.t * 4) * .25, f.y * M); live.add(f); });
+      o.s.position.set(f.x * M, 0, f.y * M); var fr = f.sp[Math.floor(f.t * 2.5) % 2 ? 3 : 0]; o.s.material.map = spriteTex(fr); o.b.position.set(f.x * M, 3.4 + Math.sin(f.t * 4) * .25, f.y * M); live.add(f); });
     objs.fare.forEach(function (o, f) { if (!live.has(f)) { scene.remove(o.s); scene.remove(o.b); objs.fare.delete(f); } });
     // the destination: a red column of light at the kerb
     var o = p.occ; beacon.visible = !!o; if (o) { beacon.position.set(o.dk.x * M, 7, o.dk.y * M); beacon.material.opacity = .25 + Math.sin(performance.now() / 300) * .08; }
