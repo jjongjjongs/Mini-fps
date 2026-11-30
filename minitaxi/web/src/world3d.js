@@ -389,8 +389,8 @@
   function placeCam(G, dt) {
     var p = G.car, X = p.x * M, Z = p.y * M, fx = Math.sin(p.ra), fz = -Math.cos(p.ra), k = first ? 1 : Math.min(1, dt * 5);
     if (V.mode === 'cab') {   // the driver's seat: Korean cars are left-hand drive
-      cam.fov = 72; cam.position.set(X + fx * .1 - fz * -.38, 1.25, Z + fz * .1 + fx * -.38); cam.position.x = X + fx * .1 + fz * .38; cam.position.z = Z + fz * .1 - fx * .38;
-      camLook.set(X + fx * 20, 1.0, Z + fz * 20); cam.lookAt(camLook); cam.updateProjectionMatrix(); return;
+      cam.fov = 72; cam.position.set(X + fx * .1 - fz * -.38, 1.85, Z + fz * .1 + fx * -.38); cam.position.x = X + fx * .1 + fz * .38; cam.position.z = Z + fz * .1 - fx * .38;
+      camLook.set(X + fx * 20, .7, Z + fz * 20);   /* eye raised (was 1.25 m) and tipped down a little, so the road ahead shows over the dash */ cam.lookAt(camLook); cam.updateProjectionMatrix(); return;
     }
     cam.fov = 60; var dist = 8.5, hgt = 3.6, sp = Math.abs(p.v);
     dist += sp * .35;

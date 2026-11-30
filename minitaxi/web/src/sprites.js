@@ -167,8 +167,9 @@
     var kinds = !Ls ? (J.kind === 'AA' ? 'L' : 'SL') : 'SR';
     sx.save(); sx.beginPath(); sx.rect(X, Y, 16, 16); sx.clip(); sx.translate(X + 8, Y + 8); sx.rotate(d * Math.PI / 2); if (kinds === 'SR') sx.scale(-1, 1); sx.translate(-8, -8 - (k - 3) * 16); sx.fillStyle = PAL.white;
     var R = function (a, b, w, h) { sx.fillRect(a, b, w, h); };   // drawn in a 16 x 32 strip, forward up
-    if (kinds === 'L') { R(9, 10, 3, 20); R(5, 10, 7, 3); R(3, 6, 2, 11); R(1, 8, 2, 7); R(0, 10, 1, 3); }
-    else { R(9, 6, 3, 24); R(6, 5, 9, 2); R(7, 3, 7, 2); R(8, 1, 5, 2); R(9, 0, 3, 1); R(5, 16, 4, 3); R(3, 12, 2, 11); R(1, 14, 2, 7); R(0, 16, 1, 3); }   // straight, with a branch to the left (mirrored for right)
+    /* kept inside x 4..11 of the lane's 16 px, clear of the lane lines at its edges */
+    if (kinds === 'L') { R(9, 9, 2, 21); R(6, 9, 3, 2); R(5, 7, 1, 6); R(4, 8, 1, 4); }
+    else { R(9, 5, 2, 25); R(8, 4, 4, 1); R(9, 3, 2, 1); R(7, 5, 6, 1); R(6, 16, 3, 2); R(5, 14, 1, 6); R(4, 15, 1, 4); }   // straight, with a branch to the left (mirrored for right)
     sx.restore();
   }
   MT.drawGround = function (sx, C, x, y, X, Y) {

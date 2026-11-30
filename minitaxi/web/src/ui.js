@@ -57,8 +57,9 @@
   /* the steering wheel: put a finger on the rim and turn it round the centre, as in Sega's fixed-wheel touch control and
      Unity's virtual-wheel assets; let go and it springs back to centre like a real car's self-centring. A real sedan turns
      about 1.5 turns each way (2.33 turns lock to lock in the Tesla Model S service manual, 2.9-3.1 for a 17:1 sedan) - far
-     too much for a thumb, so full lock here is 3/4 of a turn (270 degrees) each way */
-  var WMAX = 270, wRot = 0, wId = null, wLast = 0, wEl = $('b-wheel'), wG = $('wh-g'), steerMode = 'wheel';
+     too much for a thumb, so full lock here is one turn (360 degrees) each way, and the response is gentle near the centre
+     (steer grows as the angle to the power 1.6), so small corrections stay small and the car does not dart about */
+  var WMAX = 360, wRot = 0, wId = null, wLast = 0, wEl = $('b-wheel'), wG = $('wh-g'), steerMode = 'wheel';
   try { steerMode = localStorage.getItem('minitaxi.steer') || 'wheel'; } catch (e) {}
   function wAng(e) { var r = wEl.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2; return { a: Math.atan2(y, x) * 180 / Math.PI, d: Math.hypot(x, y) / (r.width / 2) }; }
   wEl.addEventListener('pointerdown', function (e) { e.preventDefault(); if (wId != null) return; wId = e.pointerId; try { wEl.setPointerCapture(wId); } catch (er) {} wLast = wAng(e).a; wEl.classList.add('on'); });
@@ -71,7 +72,7 @@
     wG.setAttribute('transform', 'rotate(' + wRot.toFixed(1) + ')'); requestAnimationFrame(wLoop); })(0);
   function steerUI() { var w = steerMode === 'wheel'; wEl.hidden = !w; $('b-left').hidden = $('b-right').hidden = w; $('b-horn').style.left = w ? 'calc(186px + env(safe-area-inset-left))' : ''; $('p-steer').textContent = '조향 · ' + (w ? '핸들' : '좌우 버튼'); if (!w) { wRot = 0; wId = null; } apply(); }
   $('p-steer').addEventListener('click', function () { steerMode = steerMode === 'wheel' ? 'buttons' : 'wheel'; try { localStorage.setItem('minitaxi.steer', steerMode); } catch (e) {} steerUI(); });
-  function apply() { var i = MT.input, kb = (keys.right ? 1 : 0) - (keys.left ? 1 : 0); if (steerMode === 'wheel') { i.steer = wRot ? wRot / WMAX : kb; i.wheel = wRot ? wRot * Math.PI / 180 : null; } else { i.wheel = null; i.steer = ((held['b-right'] != null || keys.right) ? 1 : 0) - ((held['b-left'] != null || keys.left) ? 1 : 0); } i.gas = keys.up ? 1 : held['b-gas'] != null ? pedal['b-gas'] || 1 : 0; i.brake = keys.down ? 1 : held['b-brake'] != null ? pedal['b-brake'] || 1 : 0; }
+  function apply() { var i = MT.input, kb = (keys.right ? 1 : 0) - (keys.left ? 1 : 0); if (steerMode === 'wheel') { i.steer = wRot ? Math.sign(wRot) * Math.pow(Math.abs(wRot) / WMAX, 1.6) : kb; i.wheel = wRot ? wRot * Math.PI / 180 : null; } else { i.wheel = null; i.steer = ((held['b-right'] != null || keys.right) ? 1 : 0) - ((held['b-left'] != null || keys.left) ? 1 : 0); } i.gas = keys.up ? 1 : held['b-gas'] != null ? pedal['b-gas'] || 1 : 0; i.brake = keys.down ? 1 : held['b-brake'] != null ? pedal['b-brake'] || 1 : 0; }
   setTimeout(steerUI, 0);
   var KM = { ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', ArrowUp: 'up', w: 'up', ArrowDown: 'down', s: 'down' };
   addEventListener('keydown', function (e) { if (KM[e.key]) { keys[KM[e.key]] = true; apply(); e.preventDefault(); } });
