@@ -110,6 +110,12 @@
      from the kerb): at an avenue crossing the first lane is for turning left only (좌회전 전용, the painted arrow says so),
      elsewhere it is shared, left or straight; the outer lane goes straight or right; a one-lane street, any way */
   function pickTurn(n, J) {
+    var t = pickTurn0(n, J), A = J && J.arm; if (!A) return t;   /* only a way that exists at this junction */
+    var ok = function (q) { return !!A['nesw'[(n.d + (q === -1 ? 3 : q === 1 ? 1 : 0)) % 4]]; }; if (ok(t)) return t;
+    var role = laneRole(n.x, n.y, n.d), opts = role === 'inner' ? [0, -1] : role === 'outer' ? [0, 1] : [0, 1, -1]; for (var i = 0; i < opts.length; i++) if (ok(opts[i])) return opts[i];
+    return ok(1) ? 1 : ok(-1) ? -1 : 0;
+  }
+  function pickTurn0(n, J) {
     var role = laneRole(n.x, n.y, n.d), r = Math.random();
     if (role === 'only') return r < .6 ? 0 : r < .8 ? 1 : -1;
     if (role === 'inner') return J && J.kind === 'AA' ? -1 : r < .35 ? -1 : 0;
@@ -136,10 +142,15 @@
     /* any car whose body lies across the path just ahead (turning cars in a junction, a car nosing out): wait for it. When
        two would each wait for the other, the older one goes. The taxi is always waited for. */
     for (i = 0; i < G.npcs.length; i++) { o = G.npcs[i]; if (o === n || Math.abs(o.x - n.x) > 3.5 || Math.abs(o.y - n.y) > 3.5) continue;
-      if (n.turn === -1 && o.turn === -1 && n.cmt != null && n.cmt === o.cmt && (n.jd0 + 2) % 4 === o.jd0) continue;   /* opposite left turns on the same arrow: each into the lane by the centre line, they pass clear of each other */
       for (var st = .2; st <= 1.01; st += .4) if (boxHit(n, st, o, .06)) { if (!(boxHit(o, .6, n, .06) && n.id < o.id)) ahead = Math.min(ahead, st - .2); break; } } if (ahead < _w) { _w = ahead; n.why = 'box'; }
     var tb = { x: p.x, y: p.y, d: Math.abs(Math.sin(p.a)) > .7 ? 1 : 0, len: TAXI_L, hw: TAXI_W / 2 };
     if (!G.ghost) for (var st2 = .2; st2 <= 1.01; st2 += .4) if (boxHit(n, st2, tb, .1)) { ahead = Math.min(ahead, st2 - .2); break; } if (ahead < _w) { _w = ahead; n.why = 'taxiBox'; }
+    /* turning in a junction, it looks where it is turning, not only straight on: the taxi crossing that way, or nearby in the
+       box (say, turning left from the other side at the same time), and it waits */
+    if (!G.ghost && n.turn && !n.turned && n.cmt != null && C.jid[cy * N + cx] === n.cmt) { var tdir = (n.d + (n.turn === -1 ? 3 : 1)) % 4, gx = cx + .5 + fx, gy = cy + .5 + fy;
+      var ph = { x: gx, y: gy, d: tdir, len: n.len, kind: n.kind, body: n.body, hw: halfW(n) };
+      var tcl = (p.x - n.x) * fx + (p.y - n.y) * fy;
+      if ((boxHit(ph, .2, tb, .12) || boxHit(ph, .7, tb, .12) || (Math.hypot(p.x - n.x, p.y - n.y) < 1.4 && tcl > -.3))) { ahead = Math.min(ahead, Math.max(0, tcl - TAXI_L / 2 - n.len / 2 - .1)); if (ahead < _w) { _w = ahead; n.why = 'taxiTurn'; } } }
     // people on a crosswalk in front: wait for them
     for (i = 0; i < G.peds.length; i++) { o = G.peds[i]; if (o.st !== 'cross') continue; var qx = o.x - n.x, qy = o.y - n.y, qa = qx * fx + qy * fy; if (qa > 0 && qa < 3 && Math.abs(qx * fy - qy * fx) < .9) ahead = Math.min(ahead, qa - n.len / 2 - .5); } if (ahead < _w) { _w = ahead; n.why = 'ped'; }
     // the junction ahead: stop behind its crosswalk unless the signal (or, at an unsignalled one, the traffic) lets it go

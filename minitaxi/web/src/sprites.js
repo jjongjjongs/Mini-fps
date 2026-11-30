@@ -164,11 +164,15 @@
     if (!J || !J.sig) return;
     for (var q = 1; q < k; q++) if (C.mark[(y + LDY[d] * q) * N + x + LDX[d] * q]) return;
     var l = (d + 3) % 4, r = (d + 1) % 4, Ls = laneSame(C, x + LDX[l], y + LDY[l], d), Rs = laneSame(C, x + LDX[r], y + LDY[r], d); if (Ls === Rs) return;   // one-lane roads (and middle lanes): none
-    var kinds = !Ls ? (J.kind === 'AA' ? 'L' : 'SL') : 'SR';
-    sx.save(); sx.beginPath(); sx.rect(X, Y, 16, 16); sx.clip(); sx.translate(X + 8, Y + 8); sx.rotate(d * Math.PI / 2); if (kinds === 'SR') sx.scale(-1, 1); sx.translate(-8, -8 - (k - 3) * 16); sx.fillStyle = PAL.white;
+    /* only the ways that exist: a T-junction with no road to the left gets no left arrow, and so on */
+    var A = J.arm || {}, gl = !!A['nesw'[l]], gs = !!A['nesw'[d]], gr = !!A['nesw'[r]];
+    var kinds = !Ls ? (gl && (J.kind === 'AA' || !gs) ? 'L' : gl ? 'SL' : gs ? 'S' : '') : (gr && gs ? 'SR' : gr ? 'R' : gs ? 'S' : '');
+    if (!kinds) return;
+    sx.save(); sx.beginPath(); sx.rect(X, Y, 16, 16); sx.clip(); sx.translate(X + 8, Y + 8); sx.rotate(d * Math.PI / 2); if (kinds === 'SR' || kinds === 'R') sx.scale(-1, 1); sx.translate(-8, -8 - (k - 3) * 16); sx.fillStyle = PAL.white;
     var R = function (a, b, w, h) { sx.fillRect(a, b, w, h); };   // drawn in a 16 x 32 strip, forward up
     /* kept inside x 4..11 of the lane's 16 px, clear of the lane lines at its edges */
-    if (kinds === 'L') { R(9, 9, 2, 21); R(6, 9, 3, 2); R(5, 7, 1, 6); R(4, 8, 1, 4); }
+    if (kinds === 'L' || kinds === 'R') { R(9, 9, 2, 21); R(6, 9, 3, 2); R(5, 7, 1, 6); R(4, 8, 1, 4); }
+    else if (kinds === 'S') { R(9, 5, 2, 25); R(8, 4, 4, 1); R(9, 3, 2, 1); R(7, 5, 6, 1); }
     else { R(9, 5, 2, 25); R(8, 4, 4, 1); R(9, 3, 2, 1); R(7, 5, 6, 1); R(6, 16, 3, 2); R(5, 14, 1, 6); R(4, 15, 1, 4); }   // straight, with a branch to the left (mirrored for right)
     sx.restore();
   }

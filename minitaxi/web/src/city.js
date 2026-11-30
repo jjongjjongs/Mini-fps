@@ -134,7 +134,9 @@
       var J = { id: C.junc.length, x0: x, y0: y, x1: x1, y1: y1, cx: (x + x1 + 1) / 2, cy: (y + y1 + 1) / 2 };
       for (var yy2 = y; yy2 <= y1; yy2++) for (var xx2 = x; xx2 <= x1; xx2++) jid[yy2 * N + xx2] = J.id;
       var isRd = function (q) { return q === T.ROAD || q === T.BRIDGE; };
-      J.arm = { n: isRd(at(x, y - 1)), s: isRd(at(x, y1 + 1)), w: isRd(at(x - 1, y)), e: isRd(at(x1 + 1, y)) };
+      /* a road leaves on that side if any tile along that edge of the box is road (not just the corner one) */
+      var rowRd = function (yy, xa, xb) { for (var q = xa; q <= xb; q++) if (isRd(at(q, yy))) return true; return false; }, colRd = function (xx, ya, yb) { for (var q = ya; q <= yb; q++) if (isRd(at(xx, q))) return true; return false; };
+      J.arm = { n: rowRd(y - 1, x, x1), s: rowRd(y1 + 1, x, x1), w: colRd(x - 1, y, y1), e: colRd(x1 + 1, y, y1) };
       var hArt = y1 - y + 1 >= 4, vArt = x1 - x + 1 >= 4; J.kind = hArt && vArt ? 'AA' : hArt || vArt ? 'AL' : 'LL'; J.hArt = hArt; J.vArt = vArt;
       if ((J.arm.n || J.arm.s) && (J.arm.e || J.arm.w)) C.junc.push(J); else { for (yy2 = y; yy2 <= y1; yy2++) for (xx2 = x; xx2 <= x1; xx2++) jid[yy2 * N + xx2] = -1; continue; }
       // crosswalks: the strip of road just outside the box on each arm, from footway to footway
