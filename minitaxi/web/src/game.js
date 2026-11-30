@@ -60,7 +60,7 @@
       var nearJ = false; for (var kk = -1; kk <= 5; kk++) { var jx = x + DX[o[0]] * kk, jy = y + DY[o[0]] * kk; if (jx >= 0 && jy >= 0 && jx < N && jy < N && C.jid[jy * N + jx] >= 0) nearJ = true; } if (nearJ) continue;   /* never appear between a stop line and its junction */
       if (G.npcs.some(function (n) { return Math.abs(n.x - x - .5) < 2 && Math.abs(n.y - y - .5) < 2; })) continue;
       var roll = Math.random(), kind = roll < .06 ? 'bus' : roll < .14 ? 'truck' : roll < .3 ? 'taxi' : 'car';   /* city buses (green and blue), small blue trucks, other taxis */
-      var col = kind === 'bus' ? (Math.random() < .5 ? '#3b9b48' : '#2f6fc0') : kind === 'truck' ? '#2f5fae' : kind === 'taxi' ? '#d9dde0' : NPC_COL[(Math.random() * NPC_COL.length) | 0];
+      var col = kind === 'bus' ? (Math.random() < .5 ? '#3b9b48' : '#2f6fc0') : kind === 'truck' ? '#2f5fae' : kind === 'taxi' ? (MT.career && MT.career.fleetShare && Math.random() < MT.career.fleetShare() ? '#e8762c' : '#d9dde0') : NPC_COL[(Math.random() * NPC_COL.length) | 0];
       var body = kind === 'car' ? ['sedan', 'sedan', 'suv', 'suv', 'small'][(Math.random() * 5) | 0] : null;   /* private cars: sedans, SUVs and light cars */
       G.npcs.push({ id: ++npcId, x: x + .5, y: y + .5, d: o[0], v: 0, max: 2.2 + Math.random() * .8, kind: kind, col: col, body: body, ra: o[0] * Math.PI / 2, turn: null, len: MT.view.carLen(kind, body) / TILE_M, wait: 0 }); return;
     }
