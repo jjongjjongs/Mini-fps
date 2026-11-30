@@ -22,7 +22,11 @@
   $('p-title').addEventListener('click', function () { save(); saved = load(); $('go-cont').hidden = !saved; if (saved) $('go-cont').textContent = '이어서 운행 · ' + MT.won(saved.money || 0); show('s-title'); });
   SV.back = function () { if (cur === null) { $('b-pause').dispatchEvent(new Event('pointerdown')); return true; } if (cur === 's-pause' || cur === 's-upd') { show(started ? null : 's-title'); return true; } return false; };
   document.addEventListener('visibilitychange', function () { if (document.hidden) { save(); if (cur === null && started) SV.back(); } });
-  addEventListener('resize', function () { MT.view.resize(); });
+  /* the HUD and menus are laid out for a phone held sideways (about 760 x 380); in a smaller window (split screen, a pop-up
+     window) everything shrinks together, so the meter, buttons and map keep their places and stop overlapping */
+  function fitUI() { var k = Math.min(1, innerWidth / 700, innerHeight / 360); k = Math.max(.45, k);
+    ['hud', 's-title', 's-pause', 's-upd'].forEach(function (id) { var e = $(id); if (e) e.style.zoom = k; }); MT.uiScale = k; }
+  addEventListener('resize', function () { MT.view.resize(); fitUI(); }); fitUI();
 
   // ---- driving: hold-buttons (several fingers at once) and the keyboard ----
   var held = {};

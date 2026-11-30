@@ -41,6 +41,13 @@
 
   // ---- traffic: cars move from tile centre to tile centre along their lane; dir 0 N, 1 E, 2 S, 3 W ----
   var DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
+  var TAXI_L = 4.9 / 5, TAXI_W = 1.86 / 5;   // the taxi's body in tiles (5 m)
+  function halfW(n) { if (n.hw == null) n.hw = MT.carSize(n.kind, n.body).W / 5 / 2; return n.hw; }
+  var npcId = 0;
+  /* the box a car would fill moved s tiles ahead along its lane, against another car's box where it stands (cars keep to
+     the grid, so both boxes are square to the axes) */
+  function boxHit(a, s, b, m) { var ax = a.x + DX[a.d] * s, ay = a.y + DY[a.d] * s, aex = a.d % 2 ? a.len / 2 : halfW(a), aey = a.d % 2 ? halfW(a) : a.len / 2;
+    var bex = b.d % 2 ? b.len / 2 : halfW(b), bey = b.d % 2 ? halfW(b) : b.len / 2; return Math.abs(ax - b.x) < aex + bex + m && Math.abs(ay - b.y) < aey + bey + m; }
   function laneDir(x, y) { var i = y * N + x, h = C.hdir[i], v = C.vdir[i], o = []; if (h > 0) o.push(1); if (h < 0) o.push(3); if (v < 0) o.push(0); if (v > 0) o.push(2); return o; }
   function okIn(x, y, d) { if (x < 0 || y < 0 || x >= N || y >= N) return false; var o = laneDir(x, y); return o.indexOf(d) >= 0 || (o.length && C.mark[y * N + x]); }
   function spawnNpc(any) {
@@ -53,7 +60,7 @@
       var roll = Math.random(), kind = roll < .06 ? 'bus' : roll < .14 ? 'truck' : roll < .3 ? 'taxi' : 'car';   /* city buses (green and blue), small blue trucks, other taxis */
       var col = kind === 'bus' ? (Math.random() < .5 ? '#3b9b48' : '#2f6fc0') : kind === 'truck' ? '#2f5fae' : kind === 'taxi' ? '#d9dde0' : NPC_COL[(Math.random() * NPC_COL.length) | 0];
       var body = kind === 'car' ? ['sedan', 'sedan', 'suv', 'suv', 'small'][(Math.random() * 5) | 0] : null;   /* private cars: sedans, SUVs and light cars */
-      G.npcs.push({ x: x + .5, y: y + .5, d: o[0], v: 0, max: 2.2 + Math.random() * .8, kind: kind, col: col, body: body, ra: o[0] * Math.PI / 2, turn: null, len: MT.view.carLen(kind, body) / TILE_M, wait: 0 }); return;
+      G.npcs.push({ id: ++npcId, x: x + .5, y: y + .5, d: o[0], v: 0, max: 2.2 + Math.random() * .8, kind: kind, col: col, body: body, ra: o[0] * Math.PI / 2, turn: null, len: MT.view.carLen(kind, body) / TILE_M, wait: 0 }); return;
     }
   }
   // ---- signals: each junction runs its own plan (city.js) in real seconds, from its own offset ----
@@ -68,7 +75,12 @@
      avenue crossings, on the green elsewhere; right at any time, but on red only after stopping (as Korean law has it);
      no signal: when nobody is in the junction */
   function boxClear(n, J) {   /* no entering a junction you cannot get out of (꼬리물기 금지): nobody standing in it, room beyond it */
-    var b = J.busy; if (!J.sig && b && b !== n && !b.dead && b.cmt === J.id && (G.sigT || 0) - J.busyT < 12) return false;   /* a corner with no signal: one car through at a time */
+    /* a corner with no signal: cars take turns, except that cars coming from opposite sides may cross together when neither
+       turns left, and a car may follow one going its own way */
+    if (!J.sig) for (var wi = 0; wi < G.npcs.length; wi++) { var wo = G.npcs[wi]; if (wo !== n && wo.atJ === J.id && wo.d !== n.d && wo.wait > 4 && wo.wait > n.wait + 3) return false; }   // whoever has waited longest goes next
+    if (!J.sig && J.hold) { var now = G.sigT || 0;
+      J.hold = J.hold.filter(function (h) { return !h.c.dead && h.c.cmt === J.id && now - h.t < 12; });
+      for (var hi = 0; hi < J.hold.length; hi++) { var hc = J.hold[hi].c; if (hc === n) continue; var ok = hc.d === n.d || (hc.d === (n.d + 2) % 4 && hc.turn !== -1 && n.turn !== -1); if (!ok) return false; } }
     var fx = DX[n.d], fy = DY[n.d], ex = n.d === 1 ? J.x1 + 2 : n.d === 3 ? J.x0 - 1 : n.x, ey = n.d === 2 ? J.y1 + 2 : n.d === 0 ? J.y0 - 1 : n.y;
     for (var i = 0; i < G.npcs.length; i++) { var o = G.npcs[i]; if (o === n) continue; var id = C.jid[Math.floor(o.y) * N + Math.floor(o.x)];
       if (id === J.id && (o.v < .4 || !J.sig)) return false;
@@ -84,13 +96,19 @@
     return st === 'G' || (st === 'Y' && close);
   }
   function updNpc(n, dt) {
-    var cx = Math.floor(n.x), cy = Math.floor(n.y), ahead = 99, i, o;
+    var cx = Math.floor(n.x), cy = Math.floor(n.y), ahead = 99, i, o, _w = 99; n.why = '';   // n.why: what holds it up (for tests)
     // anything in front of it, in its lane, within 1.6 tiles: other cars, the taxi, a person crossing
     var fx = DX[n.d], fy = DY[n.d];
-    for (i = 0; i < G.npcs.length; i++) { o = G.npcs[i]; if (o === n) continue; var ax = o.x - n.x, ay = o.y - n.y, along = ax * fx + ay * fy, side = Math.abs(ax * fy - ay * fx); if (along > 0 && along < ahead && side < .6) ahead = along - (o.len + n.len) / 2; }
-    var p = G.car, px = p.x - n.x, py = p.y - n.y, pal = px * fx + py * fy; if (pal > 0 && Math.abs(px * fy - py * fx) < .7) ahead = Math.min(ahead, pal - n.len / 2 - .6);
+    for (i = 0; i < G.npcs.length; i++) { o = G.npcs[i]; if (o === n || o.d !== n.d) continue; var ax = o.x - n.x, ay = o.y - n.y, along = ax * fx + ay * fy, side = Math.abs(ax * fy - ay * fx); if (along > 0 && along < ahead && side < .6) ahead = along - (o.len + n.len) / 2; } if (ahead < _w) { _w = ahead; n.why = 'lane'; }
+    var p = G.car, px = p.x - n.x, py = p.y - n.y, pal = px * fx + py * fy; if (pal > 0 && Math.abs(px * fy - py * fx) < .7) ahead = Math.min(ahead, pal - n.len / 2 - .6); if (ahead < _w) { _w = ahead; n.why = 'taxiLane'; }
+    /* any car whose body lies across the path just ahead (turning cars in a junction, a car nosing out): wait for it. When
+       two would each wait for the other, the older one goes. The taxi is always waited for. */
+    for (i = 0; i < G.npcs.length; i++) { o = G.npcs[i]; if (o === n || Math.abs(o.x - n.x) > 3.5 || Math.abs(o.y - n.y) > 3.5) continue;
+      for (var st = .2; st <= 1.01; st += .4) if (boxHit(n, st, o, .06)) { if (!(boxHit(o, .6, n, .06) && n.id < o.id)) ahead = Math.min(ahead, st - .2); break; } } if (ahead < _w) { _w = ahead; n.why = 'box'; }
+    var tb = { x: p.x, y: p.y, d: Math.abs(Math.sin(p.a)) > .7 ? 1 : 0, len: TAXI_L, hw: TAXI_W / 2 };
+    for (var st2 = .2; st2 <= 1.01; st2 += .4) if (boxHit(n, st2, tb, .1)) { ahead = Math.min(ahead, st2 - .2); break; } if (ahead < _w) { _w = ahead; n.why = 'taxiBox'; }
     // people on a crosswalk in front: wait for them
-    for (i = 0; i < G.peds.length; i++) { o = G.peds[i]; if (o.st !== 'cross') continue; var qx = o.x - n.x, qy = o.y - n.y, qa = qx * fx + qy * fy; if (qa > 0 && qa < 3 && Math.abs(qx * fy - qy * fx) < .9) ahead = Math.min(ahead, qa - n.len / 2 - .5); }
+    for (i = 0; i < G.peds.length; i++) { o = G.peds[i]; if (o.st !== 'cross') continue; var qx = o.x - n.x, qy = o.y - n.y, qa = qx * fx + qy * fy; if (qa > 0 && qa < 3 && Math.abs(qx * fy - qy * fx) < .9) ahead = Math.min(ahead, qa - n.len / 2 - .5); } if (ahead < _w) { _w = ahead; n.why = 'ped'; }
     // the junction ahead: stop behind its crosswalk unless the signal (or, at an unsignalled one, the traffic) lets it go
     var inJ0 = C.jid[cy * N + cx] >= 0, J = null, k2;
     if (!inJ0) for (k2 = 1; k2 <= 3 && !J; k2++) { var jx = cx + fx * k2, jy = cy + fy * k2; if (jx >= 0 && jy >= 0 && jx < N && jy < N && C.jid[jy * N + jx] >= 0) J = C.junc[C.jid[jy * N + jx]]; }
@@ -98,14 +116,14 @@
       var edge = n.d === 0 ? n.y - (J.y1 + 1) : n.d === 2 ? J.y0 - n.y : n.d === 1 ? J.x0 - n.x : n.x - (J.x1 + 1), stopAt = edge - 1 - n.len / 2 - .15;
       if (n.turn == null) { var rr = Math.random(); n.turn = rr < .6 ? 0 : rr < .8 ? 1 : -1; }   // straight, right, left
       if (n.cmt !== J.id) {   /* not yet let through at this junction's stop line: ask the signal; once let through, it goes */
-        if (!mayGo(n, J, stopAt, dt)) ahead = Math.min(ahead, Math.max(stopAt, 0));
-        else if (stopAt < .3) { n.cmt = J.id; n.cmtSt = J.sig ? sigOf(J)[n.d % 2 ? 'ew' : 'ns'] : '-'; if (!J.sig) { J.busy = n; J.busyT = G.sigT || 0; } }
+        if (!mayGo(n, J, stopAt, dt)) { ahead = Math.min(ahead, Math.max(stopAt, 0)); n.atJ = J.id; if (ahead < _w) { _w = ahead; n.why = 'signal'; } }
+        else if ((n.atJ = null) || stopAt < .3) { n.cmt = J.id; n.cmtSt = J.sig ? sigOf(J)[n.d % 2 ? 'ew' : 'ns'] : '-'; if (!J.sig) { (J.hold = J.hold || []).push({ c: n, t: G.sigT || 0 }); } }
       }
-      if (!J.sig) ahead = Math.min(ahead, Math.max(.6, stopAt + 1.2));   /* a street corner with no signal: slow right down */
+      if (!J.sig) ahead = Math.min(ahead, Math.max(.6, stopAt + 1.2));   /* a street corner with no signal: slow right down */ if (ahead < _w) { _w = ahead; n.why = 'corner'; }
     }
     var want = ahead < .3 ? 0 : Math.min(n.max, ahead * 1.6);
     n.v += MT.clamp(want - n.v, -6 * dt, 2.2 * dt); if (n.v < 0) n.v = 0;
-    if (n.v < .05 && ahead < .5) { n.wait += dt; if (n.wait > 90) { n.dead = true; G.jams = (G.jams || 0) + 1; } } else n.wait = 0;   /* a red lasts up to a minute: only a real knot (nose to nose in a junction) is cleared */   /* jammed for good (two cars nose to nose in a junction): it leaves */
+    if (n.v < .05 && ahead < .5) { n.wait += dt; if (n.wait > 130) { n.dead = true; G.jams = (G.jams || 0) + 1; } } else n.wait = 0;   /* a red lasts up to a minute: only a real knot (nose to nose in a junction) is cleared */   /* jammed for good (two cars nose to nose in a junction): it leaves */
     // move; at each tile centre decide where to go next
     var step = n.v * dt, before = n.d % 2 ? n.x : n.y, ctr = (n.d % 2 ? cx : cy) + .5, sgn = n.d === 1 || n.d === 2 ? 1 : -1;
     n.x += fx * step; n.y += fy * step; var after = n.d % 2 ? n.x : n.y;
@@ -192,16 +210,20 @@
     if (!input.gas && !input.brake) p.v -= p.v * DRAG * dt + Math.sign(p.v) * Math.min(Math.abs(p.v), .6 * dt);
     if (p.v > max) p.v -= Math.min(p.v - max, 5 * dt);
     var turn = input.steer * 2.3 * MT.clamp(p.v / 1.2, -1, 1); p.a += turn * dt;
-    var dx = Math.sin(p.a) * p.v * dt, dy = -Math.cos(p.a) * p.v * dt, hit = false;
+    var dx = Math.sin(p.a) * p.v * dt, dy = -Math.cos(p.a) * p.v * dt, hit = false; G.hitBy = null;
     var corners = function (x, y) { var s = Math.sin(p.a), co = Math.cos(p.a), out = []; [[-.26, -.52], [.26, -.52], [-.26, .52], [.26, .52]].forEach(function (q) { out.push([x + q[0] * co - q[1] * s, y + q[0] * s + q[1] * co]); }); return out; };
     var nx = p.x + dx, ny = p.y + dy; if (corners(nx, ny).some(function (q) { return blocked(q[0], q[1]); })) { hit = true; if (!corners(nx, p.y).some(function (q) { return blocked(q[0], q[1]); })) ny = p.y; else if (!corners(p.x, ny).some(function (q) { return blocked(q[0], q[1]); })) nx = p.x; else { nx = p.x; ny = p.y; } }
-    /* other cars are boxes their own size, in their own heading (a circle as long as a bus reached into the next lane, so the
-       taxi stuck beside buses): the taxi, taken as a circle, is pushed out along the shallower side */
-    for (var i = 0; i < G.npcs.length; i++) { var n = G.npcs[i], fx = DX[n.d], fy = DY[n.d], ex = nx - n.x, ey = ny - n.y, al = ex * fx + ey * fy, sd = ex * fy - ey * fx;
-      var hl = n.len / 2 + .32, hw = (n.kind === 'bus' ? .25 : .186) + .28, pl = hl - Math.abs(al), pw = hw - Math.abs(sd);
-      if (pl > 0 && pw > 0) { hit = true; if (pl < pw) { var sg = al < 0 ? -1 : 1; nx += fx * sg * pl; ny += fy * sg * pl; } else { var sw = sd < 0 ? -1 : 1; nx += fy * sw * pw; ny += -fx * sw * pw; } } }
-    if (hit && Math.abs(p.v) > 1.6) { p.hp = Math.max(0, p.hp - Math.abs(p.v) * .01); bump = .25; toastOnce('쿵! 조심히 운전하세요.', 1.5); }
-    if (hit) p.v *= .5;
+    /* other cars are boxes their own size, turned their own way, and so is the taxi (separating-axis test): the taxi is
+       pushed out along the axis of least overlap. A head-on or rear contact stops it; a scrape along a side barely slows it,
+       so brushing past a car in the next lane or a bus beside it never leaves it stuck. */
+    var tu = [Math.sin(p.a), -Math.cos(p.a)], tv = [Math.cos(p.a), Math.sin(p.a)], THL = TAXI_L / 2, THW = TAXI_W / 2, hard = false;
+    for (var i = 0; i < G.npcs.length; i++) { var n = G.npcs[i], ex = nx - n.x, ey = ny - n.y; if (ex * ex + ey * ey > 9) continue;
+      var nu = [Math.sin(n.ra), -Math.cos(n.ra)], nv = [Math.cos(n.ra), Math.sin(n.ra)], nhl = n.len / 2, nhw = halfW(n), best = 1e9, ax = null, axes = [tu, tv, nu, nv], k;
+      for (k = 0; k < 4; k++) { var A = axes[k], rA = THL * Math.abs(tu[0] * A[0] + tu[1] * A[1]) + THW * Math.abs(tv[0] * A[0] + tv[1] * A[1]), rB = nhl * Math.abs(nu[0] * A[0] + nu[1] * A[1]) + nhw * Math.abs(nv[0] * A[0] + nv[1] * A[1]), dd = ex * A[0] + ey * A[1], ov = rA + rB - Math.abs(dd);
+        if (ov <= 0) { ax = null; best = -1; break; } if (ov < best) { best = ov; ax = [A[0] * (dd < 0 ? -1 : 1), A[1] * (dd < 0 ? -1 : 1)]; } }
+      if (ax) { hit = true; G.hitBy = { n: n, ov: best }; nx += ax[0] * best; ny += ax[1] * best; if (Math.abs(ax[0] * tu[0] + ax[1] * tu[1]) > .7 && (ax[0] * tu[0] + ax[1] * tu[1]) * p.v < 0) hard = true; } }
+    if (hit && Math.abs(p.v) > 1.6 && (hard || !G.hitBy)) { p.hp = Math.max(0, p.hp - Math.abs(p.v) * .01); bump = .25; toastOnce('쿵! 조심히 운전하세요.', 1.5); }
+    if (hit) p.v *= hard || !G.hitBy ? .5 : .985;   /* walls and head-on knocks stop it; side scrapes do not */
     var moved = Math.hypot(nx - p.x, ny - p.y); p.x = nx; p.y = ny; G.fuel = Math.max(0, G.fuel - moved * .00012); G.km += moved * TILE_M / 1000;
     var da = ((p.a - p.ra + Math.PI * 3) % (Math.PI * 2)) - Math.PI; p.ra += da;
     return moved;
