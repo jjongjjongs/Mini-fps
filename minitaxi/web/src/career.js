@@ -20,6 +20,7 @@
 'use strict';
 (function () {
   var BASE = 2156880, TARGET = 600000, SHARE = .6, SHIFTS = 20, START_SAVINGS = 300000;
+  var PAY_SCALE = 2;   /* the game pays twice the real wage (base and bonus), so saving up does not take months of play */
   var G = MT.G, $ = function (id) { return document.getElementById(id); };
   var ITEMS = [
     // interior: a company driver may fit these
@@ -46,9 +47,9 @@
     { id: 'p_brake', tab: 'perf', name: '고성능 브레이크 패드', price: 120000, brake: 1.2, desc: '20% 더 빨리 서요' },
     { id: 'p_tyre', tab: 'perf', name: '사계절 타이어 4개', price: 600000, grip: .5, desc: '비 오는 날 미끄러짐이 절반으로' },
     { id: 'p_susp', tab: 'perf', name: '승차감 서스펜션', price: 800000, rate: .15, desc: '손님이 편해요 · 평점 +0.15' }];
-  /* every price in the garage is the real one times PRICE_SCALE (lowered for the game, as fines are at a tenth); kept to
+  /* every price in the garage is the real one times PRICE_SCALE (half, for the game, as fines are at a tenth); kept to
      round figures: to 100 won under 100,000 won, to 10,000 won above */
-  var PRICE_SCALE = .7;
+  var PRICE_SCALE = .5;
   ITEMS.forEach(function (it) { it.real = it.price; var v = it.price * PRICE_SCALE; it.price = v < 100000 ? Math.round(v / 100) * 100 : Math.round(v / 10000) * 10000; });
   var TABS = [['in', '실내 소품'], ['car', '차종·색'], ['out', '외관'], ['perf', '성능']];
   var DEFAULT_LOOK = { body: 'sedan', color: '#e8762c', stripe: null, lamp: 'std', wheel: 'steel', tint: false };   // the company's car: a Sonata in Seoul orange
@@ -133,12 +134,12 @@
     sc.hidden = false; $('hud').hidden = true;
   }
   function payslip() {
-    var bonus = Math.max(0, S.monthRev - TARGET) * SHARE, pay = BASE + bonus, sc = $('s-slip'); sc.innerHTML = ''; var c = el('div', 'card'); sc.appendChild(c);
+    var base = BASE * PAY_SCALE, bonus = Math.max(0, S.monthRev - TARGET) * SHARE * PAY_SCALE, pay = base + bonus, sc = $('s-slip'); sc.innerHTML = ''; var c = el('div', 'card'); sc.appendChild(c);
     c.appendChild(el('div', 'title px', (dateOf().split('월')[0]) + '월 급여명세서'));
-    c.appendChild(el('div', 'row', '<span>기본급 (2026 최저임금 10,320원 × 209시간)</span><span>' + won(BASE) + '</span>'));
-    c.appendChild(el('div', 'row', '<span>성과급 (기준금 넘은 ' + won(Math.max(0, S.monthRev - TARGET)) + '의 ' + Math.round(SHARE * 100) + '%)</span><span>' + won(bonus) + '</span>'));
+    c.appendChild(el('div', 'row', '<span>기본급 (2026 최저임금 월 ' + won(BASE) + ' × ' + PAY_SCALE + ')</span><span>' + won(base) + '</span>'));
+    c.appendChild(el('div', 'row', '<span>성과급 (기준금 넘은 ' + won(Math.max(0, S.monthRev - TARGET)) + '의 ' + Math.round(SHARE * 100) + '% × ' + PAY_SCALE + ')</span><span>' + won(bonus) + '</span>'));
     c.appendChild(el('div', 'row', '<span>지급액</span><span class="big" style="color:#7fe08a">' + won(pay) + '</span>'));
-    c.appendChild(el('div', 'note', '세금과 4대보험 공제는 생략했어요. 기준금에 못 미쳐도 월급에서 깎지 않아요(법으로 금지).'));
+    c.appendChild(el('div', 'note', '게임에서는 실제 월급의 ' + PAY_SCALE + '배를 줘요. 세금과 4대보험 공제는 생략했어요. 기준금에 못 미쳐도 월급에서 깎지 않아요(법으로 금지).'));
     var ok = el('button', 'mbtn', '받기'); c.appendChild(ok);
     ok.addEventListener('click', function () { G.money += pay; S.slips.push({ m: S.month, rev: S.monthRev, pay: pay }); S.month++; S.shift = 0; S.monthRev = 0; sc.hidden = true; MT.sound && MT.sound('coin'); nextShift(); });
     sc.hidden = false; $('hud').hidden = true;
