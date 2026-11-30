@@ -234,7 +234,7 @@
       for (k = 0; k < 4; k++) { var A = axes[k], rA = THL * Math.abs(tu[0] * A[0] + tu[1] * A[1]) + THW * Math.abs(tv[0] * A[0] + tv[1] * A[1]), rB = nhl * Math.abs(nu[0] * A[0] + nu[1] * A[1]) + nhw * Math.abs(nv[0] * A[0] + nv[1] * A[1]), dd = ex * A[0] + ey * A[1], ov = rA + rB - Math.abs(dd);
         if (ov <= 0) { ax = null; best = -1; break; } if (ov < best) { best = ov; ax = [A[0] * (dd < 0 ? -1 : 1), A[1] * (dd < 0 ? -1 : 1)]; } }
       if (ax) { hit = true; G.hitBy = { n: n, ov: best }; nx += ax[0] * best; ny += ax[1] * best; if (Math.abs(ax[0] * tu[0] + ax[1] * tu[1]) > .7 && (ax[0] * tu[0] + ax[1] * tu[1]) * p.v < 0) hard = true; } }
-    if (hit && Math.abs(p.v) > 1.6 && (hard || !G.hitBy)) { p.hp = Math.max(0, p.hp - Math.abs(p.v) * .01); if (p.occ && bump <= 0) p.occ.knocks = (p.occ.knocks || 0) + 1; bump = .25; toastOnce('쿵! 조심히 운전하세요.', 1.5); }
+    if (hit && Math.abs(p.v) > 1.6 && (hard || !G.hitBy)) { p.hp = Math.max(0, p.hp - Math.abs(p.v) * .01); if (p.occ && bump <= 0) p.occ.knocks = (p.occ.knocks || 0) + 1; if (bump <= 0) MT.career && MT.career.knock(); bump = .25; toastOnce('쿵! 조심히 운전하세요.', 1.5); }
     if (hit) p.v *= hard || !G.hitBy ? .5 : .985;   /* walls and head-on knocks stop it; side scrapes do not */
     var moved = Math.hypot(nx - p.x, ny - p.y); p.x = nx; p.y = ny; G.fuel = Math.max(0, G.fuel - moved * .00012 * perf('fuel')); G.km += moved * TILE_M / 1000;
     var da = ((p.a - p.ra + Math.PI * 3) % (Math.PI * 2)) - Math.PI; p.ra += da;
@@ -303,7 +303,7 @@
     G.peds.push({ x: o.dk.x, y: o.dk.y, d: (Math.random() * 4) | 0, sp: o.sp, t: 0, v: .6 });
     toast('도착 · ' + MT.won(fare) + ' (' + (o.dist / 1000).toFixed(1) + ' km)' + (note ? ' · ' + note : ''), 3.5); MT.sound && MT.sound('coin');
   }
-  function refuel() { var need = 1 - G.fuel, cost = Math.round(need * 60 * 1100 / 10) * 10; if (MT.career && MT.career.companyPaysFuel()) { G.fuel = 1; toast('LPG 충전 · 회사 카드 결제 (' + MT.won(cost) + ')', 2.5); return; } if (G.money < cost) { toastOnce('충전할 돈이 모자랍니다', 2); return; } G.money -= cost; G.fuel = 1; toast('LPG 충전 · ' + MT.won(cost), 2.5); }
+  function refuel() { var need = 1 - G.fuel, cost = Math.round(need * 60 * 1100 / 10) * 10; if (MT.career && MT.career.companyPaysFuel()) { G.fuel = 1; toast('LPG 충전 · 회사 카드 결제 (' + MT.won(cost) + ')', 2.5); return; } if (MT.career) cost = MT.career.fuelCost(cost); if (G.money < cost) { toastOnce('충전할 돈이 모자랍니다', 2); return; } G.money -= cost; G.fuel = 1; toast('LPG 충전 · ' + MT.won(cost), 2.5); }
 
   // ---- messages ----
   var toastT = 0, toastLast = '';

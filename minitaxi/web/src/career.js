@@ -21,6 +21,19 @@
 (function () {
   var BASE = 2156880, TARGET = 600000, SHARE = .6, SHIFTS = 20, START_SAVINGS = 300000;
   var PAY_SCALE = 2;   /* the game pays twice the real wage (base and bonus), so saving up does not take months of play */
+  /* The private (개인) taxi. Seoul issues no new licences, so one is bought from a holder: about 115 million won (April
+     2026, brokers' reports; Seoul publishes yearly transfer prices). Buyers need a taxi driving qualification and five
+     years without an accident, take a transfer course (about 520,000 won) and pay into the private-taxi mutual fund
+     (2-3 million won); banks lend against the licence (Hana Bank's private-taxi loan: up to 50 million, 12-72 months).
+     All of these are sources of uneven reliability (blogs and an old bank page). In the game, as in the garage, prices
+     are halved; the game asks for a month on the company's payroll and ten shifts running without a knock or a red
+     light; the licence is 80 % on loan at 6 % a year over 60 months and the car on 60-month instalments (game values),
+     the mutual-fund cover 80,000 won a month (a game value).
+     A shift is ten hours squeezed into ten minutes, so far fewer passengers ride than in a real day: a private driver's
+     takings are counted DAY_K times over. DAY_K = 15: Seoul's 2025 company-taxi wage model sets the monthly takings
+     target at 4.6 million won (2025 labour-management model, as reported), about 7.7 times the game's 600,000, times the
+     game's doubling of wages. Fuel bought as a private driver is counted the same way, at half price. */
+  var LICENSE = 115000000, EDU = 520000, FUND = 2500000, LOAN_SHARE = .8, RATE = .06, MONTHS = 60, INSURE = 80000, DAY_K = 15;
   var G = MT.G, $ = function (id) { return document.getElementById(id); };
   var ITEMS = [
     // interior: a company driver may fit these
@@ -51,11 +64,12 @@
      round figures: to 100 won under 100,000 won, to 10,000 won above */
   var PRICE_SCALE = .5;
   ITEMS.forEach(function (it) { it.real = it.price; var v = it.price * PRICE_SCALE; it.price = v < 100000 ? Math.round(v / 100) * 100 : Math.round(v / 10000) * 10000; });
-  var TABS = [['in', '실내 소품'], ['car', '차종·색'], ['out', '외관'], ['perf', '성능']];
+  var TABS = [['lic', '개인택시'], ['in', '실내 소품'], ['car', '차종·색'], ['out', '외관'], ['perf', '성능']];
+  LICENSE *= PRICE_SCALE; EDU *= PRICE_SCALE; FUND *= PRICE_SCALE;
   var DEFAULT_LOOK = { body: 'sedan', color: '#e8762c', stripe: null, lamp: 'std', wheel: 'steel', tint: false };   // the company's car: a Sonata in Seoul orange
   var S = null, preview = null;
 
-  function fresh() { return { stage: 'corp', month: 1, shift: 1, monthRev: 0, shiftRev: 0, shiftTrips: 0, shiftKm: 0, km0: 0, shiftFines: 0, rateSum: 0, rateN: 0, dayRate: [0, 0], owned: {}, equip: {}, slips: [] }; }
+  function fresh() { return { stage: 'corp', month: 1, shift: 1, monthRev: 0, shiftRev: 0, shiftTrips: 0, shiftKm: 0, km0: 0, shiftFines: 0, rateSum: 0, rateN: 0, dayRate: [0, 0], owned: {}, equip: {}, slips: [], clean: 0, shiftKnocks: 0, shiftRed: 0, shiftRaw: 0, shiftFuel: 0, monthIncome: 0, loans: [] }; }
   function own(id) { return !!S.owned[id]; }
   function item(id) { for (var i = 0; i < ITEMS.length; i++) if (ITEMS[i].id === id) return ITEMS[i]; return null; }
   function canBuy(it) { return it.tab === 'in' || S.stage !== 'corp'; }
@@ -66,27 +80,29 @@
 
   MT.career = {
     begin: function (saved) {
-      S = saved && saved.stage ? saved : fresh(); preview = null;
+      S = saved && saved.stage ? saved : fresh(); preview = null; var f0 = fresh(); for (var k0 in f0) if (S[k0] == null) S[k0] = f0[k0];   // saves from before a field existed
       if (!saved || !saved.stage) { G.money = START_SAVINGS; G.clock = shiftStart(); }
       S.km0 = G.km; S.ended = false; mountUI();
-      MT.toast && setTimeout(function () { MT.toast(dateOf() + ' ' + (isNight() ? '야간' : '주간') + ' 근무 시작 · 미니택시 운수(주) 법인택시', 4); }, 5200);
+      MT.toast && setTimeout(function () { MT.toast(dateOf() + ' ' + (isNight() ? '야간' : '주간') + ' 근무 시작 · ' + (S.stage === 'private' ? '내 개인택시' : '미니택시 운수(주) 법인택시'), 4); }, 5200);
       if (MT.view.rebuildMe) MT.view.rebuildMe();
     },
     save: function () { return S; },
     rate: function () { return 1; },   // game minutes per real second: ten hours in ten minutes
     companyPaysFuel: function () { return S && S.stage === 'corp'; },
+    fuelCost: function (c) { var v = Math.round(c * DAY_K * PRICE_SCALE / 10) * 10; if (S) S.shiftFuel += v; return v; },   // a private driver pays, counted like the takings
+    knock: function () { if (S) S.shiftKnocks++; },
     dispatch: function () { return Math.max(.6, Math.min(1.35, .6 + (rating() - 3) * .3)); },
     perf: function (k) { var v = 1; if (!S) return v; ITEMS.forEach(function (it) { if (it[k] && S.owned[it.id] && (it.tab !== 'car' || S.equip.body === it.look.body)) v *= it[k]; }); return v; },
-    fine: function (v) { if (S) S.shiftFines += v; },
+    fine: function (v) { if (S) { S.shiftFines += v; S.shiftRed++; } },
     // a ride ends: the rating, and where the money goes
     fare: function (fare, o) {
       var bonus = 0; ITEMS.forEach(function (it) { if (it.rate && own(it.id)) bonus += it.rate; });
       var r = 4.6 + bonus - Math.min(1.2, (o.harsh || 0) * .5) - (o.knocks || 0) * (own('blackbox') ? .4 : .8) - (o.red || 0) * 1.0; r = Math.max(1, Math.min(5, r)); r = Math.round(r * 2) / 2;
       S.rateSum += r; S.rateN++; S.shiftTrips++;
       if (S.stage === 'corp') { S.shiftRev += fare; S.monthRev += fare; return '회사 입금 · 손님 평점 ★' + r.toFixed(1); }
-      G.money += fare; return '손님 평점 ★' + r.toFixed(1);
+      S.shiftRaw += fare; return '내 수입 · 손님 평점 ★' + r.toFixed(1);
     },
-    label: function () { if (!S) return ''; return dateOf() + ' ' + (isNight() ? '야간' : '주간') + ' ' + S.shift + '/' + SHIFTS + ' · ★' + rating().toFixed(1); },
+    label: function () { if (!S) return ''; return (S.stage === 'private' ? '개인 · ' : '') + dateOf() + ' ' + (isNight() ? '야간' : '주간') + ' ' + S.shift + '/' + SHIFTS + ' · ★' + rating().toFixed(1); },
     tick: function (dt) {
       if (!S || S.ended) return; var p = G.car;
       if (G.clock >= shiftStart() + 600) { if (p.occ) { if (!S.waitMsg) { S.waitMsg = true; MT.toast('근무 시간이 끝났어요 · 마지막 손님을 내려 드리면 퇴근해요', 4); } } else endShift(); }
@@ -103,7 +119,7 @@
   function mountUI() {
     if (ui) return; ui = {};
     var st = el('style'); st.textContent = [
-      '#s-shift .row, #s-slip .row { display: flex; justify-content: space-between; gap: 18px; margin: 5px 0; font-size: 15px; } #s-shift .big { font-size: 22px; color: #ffb04a; }',
+      '#s-shift .row, #s-slip .row, #s-gar .row { display: flex; justify-content: space-between; gap: 18px; margin: 5px 0; font-size: 15px; } #s-shift .big { font-size: 22px; color: #ffb04a; }',
       '#s-shift .bar { height: 10px; background: #2a2f38; border: 2px solid #000; margin: 6px 0 10px; } #s-shift .bar b { display: block; height: 100%; background: #f2a531; }',
       '#s-gar { justify-content: flex-start; background: none; pointer-events: none; } #s-gar .gp { pointer-events: auto; width: min(430px, 52vw); height: 100%; box-sizing: border-box; background: rgba(16, 19, 25, .94); border-right: 3px solid #000; padding: 12px 14px; display: flex; flex-direction: column; }',
       '#s-gar .tabs { display: flex; gap: 4px; margin: 6px 0; } #s-gar .tabs button { flex: 1; font: inherit; font-size: 13px; padding: 6px 2px; border: 2px solid #000; background: #2a2f38; color: #ddd; border-radius: 4px; } #s-gar .tabs button.on { background: #f2a531; color: #111; }',
@@ -118,18 +134,28 @@
 
   function endShift() {
     S.ended = true; MT.paused = true; var km = G.km - S.km0, day = S.shiftRev, prog = Math.min(1, S.monthRev / TARGET);
+    if (!S.shiftKnocks && !S.shiftRed) S.clean++; else S.clean = 0;   // shifts running without a knock or a red light
     var sc = $('s-shift'); sc.innerHTML = ''; var c = el('div', 'card'); sc.appendChild(c);
     c.appendChild(el('div', 'title px', '퇴근 · ' + dateOf() + ' ' + (isNight() ? '야간' : '주간')));
-    c.appendChild(el('div', 'row', '<span>운행</span><span>' + S.shiftTrips + '회 · ' + km.toFixed(1) + ' km</span>'));
-    c.appendChild(el('div', 'row', '<span>오늘 운송수입 (회사 입금)</span><span class="big">' + won(day) + '</span>'));
-    c.appendChild(el('div', 'row', '<span>이번 달 누적 / 기준금</span><span>' + won(S.monthRev) + ' / ' + won(TARGET) + '</span>'));
-    var bar = el('div', 'bar', '<b style="width:' + Math.round(prog * 100) + '%"></b>'); c.appendChild(bar);
+    c.appendChild(el('div', 'row', '<span>운행</span><span>' + S.shiftTrips + '회 · ' + km.toFixed(1) + ' km · 무사고 연속 ' + S.clean + '회</span>'));
+    if (S.stage === 'private') {
+      var inc = S.shiftRaw * DAY_K; G.money += inc; S.monthIncome += inc;
+      c.appendChild(el('div', 'row', '<span>오늘 받은 요금 (게임 손님)</span><span>' + won(S.shiftRaw) + '</span>'));
+      c.appendChild(el('div', 'row', '<span>오늘 수입 (하루 환산 × ' + DAY_K + ')</span><span class="big" style="color:#7fe08a">+' + won(inc) + '</span>'));
+      if (S.shiftFuel) c.appendChild(el('div', 'row', '<span>연료비</span><span>−' + won(S.shiftFuel) + '</span>'));
+      c.appendChild(el('div', 'row', '<span>이번 달 수입 누적</span><span>' + won(S.monthIncome) + '</span>'));
+      c.appendChild(el('div', 'note', '게임 근무 10분이 실제 10시간이라 손님 수가 실제 하루보다 훨씬 적어요. 그래서 받은 요금을 ' + DAY_K + '배로 셈해요.'));
+    } else {
+      c.appendChild(el('div', 'row', '<span>오늘 운송수입 (회사 입금)</span><span class="big">' + won(day) + '</span>'));
+      c.appendChild(el('div', 'row', '<span>이번 달 누적 / 기준금</span><span>' + won(S.monthRev) + ' / ' + won(TARGET) + '</span>'));
+      var bar = el('div', 'bar', '<b style="width:' + Math.round(prog * 100) + '%"></b>'); c.appendChild(bar);
+    }
     if (S.shiftFines) c.appendChild(el('div', 'row', '<span>과태료 (본인 부담)</span><span>−' + won(S.shiftFines) + '</span>'));
     c.appendChild(el('div', 'row', '<span>손님 평점 (전체 평균)</span><span>★' + rating().toFixed(2) + '</span>'));
     c.appendChild(el('div', 'row', '<span>내 지갑</span><span>' + won(G.money) + '</span>'));
-    var last = S.shift >= SHIFTS, go = el('button', 'mbtn', last ? '이번 달 월급 받기' : '다음 근무 · ' + (isNight() ? '주간 07:00' : '야간 19:00'));
+    var last = S.shift >= SHIFTS, go = el('button', 'mbtn', last ? (S.stage === 'private' ? '이번 달 정산' : '이번 달 월급 받기') : '다음 근무 · ' + (isNight() ? '주간 07:00' : '야간 19:00'));
     var gar = el('button', 'mbtn alt', '차고 (차 꾸미기)'); c.appendChild(go); c.appendChild(gar);
-    go.addEventListener('click', function () { sc.hidden = true; if (last) payslip(); else nextShift(); });
+    go.addEventListener('click', function () { sc.hidden = true; if (last) (S.stage === 'private' ? statement : payslip)(); else nextShift(); });
     gar.addEventListener('click', function () { sc.hidden = true; openGarage(function () { sc.hidden = false; }); });
     sc.hidden = false; $('hud').hidden = true;
   }
@@ -144,14 +170,39 @@
     ok.addEventListener('click', function () { G.money += pay; S.slips.push({ m: S.month, rev: S.monthRev, pay: pay }); S.month++; S.shift = 0; S.monthRev = 0; sc.hidden = true; MT.sound && MT.sound('coin'); nextShift(); });
     sc.hidden = false; $('hud').hidden = true;
   }
+  function pmt(P) { var r = RATE / 12; return Math.round(P * r / (1 - Math.pow(1 + r, -MONTHS)) / 10) * 10; }
+  // a private driver's month: takings in, the loan, the instalments and the cover out
+  function statement() {
+    var sc = $('s-slip'), out = 0; sc.innerHTML = ''; var c = el('div', 'card'); sc.appendChild(c);
+    c.appendChild(el('div', 'title px', (dateOf().split('월')[0]) + '월 개인택시 정산'));
+    c.appendChild(el('div', 'row', '<span>이번 달 수입 (이미 지갑에)</span><span>' + won(S.monthIncome) + '</span>'));
+    S.loans.forEach(function (L) { if (L.left <= 0) return; c.appendChild(el('div', 'row', '<span>' + L.name + ' (' + (MONTHS - L.left + 1) + '/' + MONTHS + '회)</span><span>−' + won(L.pay) + '</span>')); out += L.pay; });
+    c.appendChild(el('div', 'row', '<span>개인택시 공제 (월)</span><span>−' + won(INSURE) + '</span>')); out += INSURE;
+    c.appendChild(el('div', 'row', '<span>이번 달 남는 돈</span><span class="big" style="color:' + (S.monthIncome - out >= 0 ? '#7fe08a' : '#ff7a6a') + '">' + won(S.monthIncome - out) + '</span>'));
+    var left = 0; S.loans.forEach(function (L) { left += L.pay * Math.max(0, L.left - 1); }); c.appendChild(el('div', 'note', '남은 상환액 약 ' + won(left) + ' · 대출 비율·금리·공제료는 게임 값이에요.'));
+    var ok = el('button', 'mbtn', '내기'); c.appendChild(ok);
+    ok.addEventListener('click', function () { G.money -= out; S.loans.forEach(function (L) { if (L.left > 0) L.left--; }); S.slips.push({ m: S.month, income: S.monthIncome, out: out }); S.month++; S.shift = 0; S.monthIncome = 0; sc.hidden = true; nextShift(); });
+    sc.hidden = false; $('hud').hidden = true;
+  }
+  function licenceState() {
+    var paid = S.slips.length >= 1, clean = S.clean >= 10, down = Math.round(LICENSE * (1 - LOAN_SHARE)) + EDU + FUND;
+    return { paid: paid, clean: clean, down: down, ok: paid && clean && G.money >= down };
+  }
+  function buyLicence(carId) {
+    var st = licenceState(); if (!st.ok) return; var car = item(carId);
+    G.money -= st.down; S.stage = 'private';
+    S.loans = [{ name: '면허 대출 ' + won(LICENSE * LOAN_SHARE), pay: pmt(LICENSE * LOAN_SHARE), left: MONTHS }, { name: car.name.split(' (')[0] + ' 할부', pay: pmt(car.price), left: MONTHS }];
+    S.owned[carId] = true; S.equip = { body: car.look.body, color: '#eceae4', stripe: '#f0c419' }; preview = null;
+    MT.view.rebuildMe(); MT.sound && MT.sound('coin'); MT.toast('개인택시 면허를 샀어요 · 이제 요금은 전부 내 수입이에요', 4); drawGarage();
+  }
   function nextShift() {
-    S.shift++; S.shiftRev = 0; S.shiftTrips = 0; S.shiftFines = 0; S.km0 = G.km; S.ended = false; S.waitMsg = false;
-    G.clock = shiftStart(); G.fuel = 1; G.car.hp = 1; MT.toGarage && MT.toGarage(); $('hud').hidden = false; MT.paused = false;
+    S.shift++; S.shiftRev = 0; S.shiftTrips = 0; S.shiftFines = 0; S.shiftKnocks = 0; S.shiftRed = 0; S.shiftRaw = 0; S.shiftFuel = 0; S.km0 = G.km; S.ended = false; S.waitMsg = false;
+    G.clock = shiftStart(); if (S.stage === 'corp') G.fuel = 1; G.car.hp = 1;   /* the company fills the tank; your own you fill yourself */ MT.toGarage && MT.toGarage(); $('hud').hidden = false; MT.paused = false;
     MT.toast(dateOf() + ' ' + (isNight() ? '야간' : '주간') + ' 근무 시작 · ' + (isNight() ? '19:00 ~ 05:00' : '07:00 ~ 17:00'), 3.5);
   }
 
   // ---- the garage ----
-  var garTab = 'in', garOpen = false, garT0 = 0, onClose = null;
+  var garTab = 'lic', garOpen = false, garT0 = 0, onClose = null;
   function openGarage(after) {
     onClose = after || null; garOpen = true; MT.paused = true; $('hud').hidden = true; $('cab').hidden = true; preview = null; drawGarage(); $('s-gar').hidden = false; garT0 = performance.now();
     (function spin() { if (!garOpen) return; MT.view.showroom((performance.now() - garT0) / 1000); requestAnimationFrame(spin); })();
@@ -160,10 +211,11 @@
   function drawGarage() {
     var sc = $('s-gar'); sc.innerHTML = ''; var p = el('div', 'gp'); sc.appendChild(p);
     p.appendChild(el('div', 'title px', '차고'));
-    p.appendChild(el('div', 'note', '미니택시 운수(주) · ' + (S.stage === 'corp' ? '법인택시 기사 (회사 차량)' : '개인택시') + '<br>내 지갑 <b style="color:#ffd27a;font-size:15px">' + won(G.money) + '</b>'));
+    p.appendChild(el('div', 'note', (S.stage === 'corp' ? '미니택시 운수(주) · 법인택시 기사 (회사 차량)' : '내 개인택시') + '<br>내 지갑 <b style="color:#ffd27a;font-size:15px">' + won(G.money) + '</b>'));
     var tabs = el('div', 'tabs'); p.appendChild(tabs);
     TABS.forEach(function (t) { var b = el('button', t[0] === garTab ? 'on' : '', t[1]); b.addEventListener('click', function () { garTab = t[0]; preview = null; MT.view.rebuildMe(); drawGarage(); }); tabs.appendChild(b); });
     var list = el('div', 'list'); p.appendChild(list);
+    if (garTab === 'lic') { drawLicence(list); var out0 = el('button', 'mbtn', '나가기'); out0.addEventListener('click', closeGarage); p.appendChild(out0); return; }
     if (garTab !== 'in' && S.stage === 'corp') list.appendChild(el('div', 'note', '회사 차라서 차종·색·외관·성능은 바꿀 수 없어요. 개인택시 면허를 사면(다음 단계) 바꿀 수 있어요. 눌러서 미리 볼 수 있어요.'));
     ITEMS.filter(function (it) { return it.tab === garTab; }).forEach(function (it) {
       var row = el('div', 'it'), nm = el('div', 'nm', it.name + '<div class="ds">' + won(it.price) + (it.desc ? ' · ' + it.desc : '') + '</div>'), b;
@@ -181,6 +233,28 @@
       row.appendChild(nm); row.appendChild(b); list.appendChild(row);
     });
     var out = el('button', 'mbtn', '나가기'); out.addEventListener('click', closeGarage); p.appendChild(out);
+  }
+
+  function drawLicence(list) {
+    var add = function (h, cls) { list.appendChild(el('div', cls || 'row', h)); };
+    if (S.stage !== 'corp') {
+      add('<span>개인택시 사업자</span><span>★' + rating().toFixed(2) + '</span>');
+      S.loans.forEach(function (L) { add('<span>' + L.name + '</span><span>' + (L.left > 0 ? '월 ' + won(L.pay) + ' · ' + L.left + '회 남음' : '다 갚음') + '</span>'); });
+      add('<span>개인택시 공제</span><span>월 ' + won(INSURE) + '</span>');
+      add('다음 단계: 택시회사 설립 (차를 사고 기사를 고용해요) · 준비 중', 'note'); return;
+    }
+    var st = licenceState(), mark = function (v) { return v ? '<b style="color:#7fe08a">✔</b>' : '<b style="color:#ff7a6a">✘</b>'; };
+    add('개인택시 면허를 사서 독립해요. 요금이 전부 내 수입이 되고, 연료비·대출·할부·공제료는 직접 내요.', 'note');
+    add('<span>' + mark(st.paid) + ' 법인 경력 1개월 (월급 받기)</span><span>' + (S.slips.length ? '완료' : S.shift + '/' + SHIFTS + '회') + '</span>');
+    add('<span>' + mark(st.clean) + ' 무사고 연속 근무 10회</span><span>' + Math.min(S.clean, 10) + '/10</span>');
+    add('<span>면허 양수 (실제 약 1억 1,500만 원의 50%)</span><span>' + won(LICENSE) + '</span>');
+    add('<span>  └ 대출 ' + Math.round(LOAN_SHARE * 100) + '% (연 ' + Math.round(RATE * 100) + '%, ' + MONTHS + '개월)</span><span>월 ' + won(pmt(LICENSE * LOAN_SHARE)) + '</span>');
+    add('<span>양수교육 · 조합 출자금</span><span>' + won(EDU) + ' · ' + won(FUND) + '</span>');
+    add('<span>' + mark(G.money >= st.down) + ' 지금 필요한 돈 (계약금 20% + 교육 + 출자)</span><span>' + won(st.down) + '</span>');
+    ['car_sedan', 'car_ev'].forEach(function (id) { var it = item(id), row = el('div', 'it'), b = el('button', st.ok ? '' : 'lock', st.ok ? '이 차로 계약' : '아직');
+      row.appendChild(el('div', 'nm', it.name + '<div class="ds">' + won(it.price) + ' · ' + MONTHS + '개월 할부 월 ' + won(pmt(it.price)) + '</div>')); row.appendChild(b); list.appendChild(row);
+      b.addEventListener('click', function () { if (!st.ok) { preview = it.look; MT.view.rebuildMe(); MT.toast(!st.paid ? '법인 경력 1개월(월급 한 번)이 필요해요' : !st.clean ? '무사고 근무를 10회 이어 가야 해요' : '돈이 ' + won(st.down - G.money) + ' 모자라요', 3); return; } buyLicence(id); }); });
+    add('대출 비율·금리·할부·공제료는 게임 값이에요. 실제로는 무사고 5년과 택시운전자격이 필요해요.', 'note');
   }
 
   // ---- what the cab shows from the driver's seat (drawn by ui.js into the dashboard overlay) ----
