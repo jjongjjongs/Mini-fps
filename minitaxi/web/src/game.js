@@ -22,13 +22,15 @@
     C = MT.prepare(); makeSprites();
     var p = G.car = { x: C.garage.x, y: C.garage.y, a: C.garage.a || 0, v: 0, ra: C.garage.a || 0, occ: null, hp: 1 };
     if (save) { G.money = save.money || 0; G.trips = save.trips || 0; G.fuel = save.fuel == null ? 1 : save.fuel; G.clock = save.clock || 7 * 60; G.km = save.km || 0; }
+    if (MT.career) MT.career.begin(save && save.career);   /* the shift, the month, the garage */
     G.npcs = []; G.peds = []; G.fares = []; G.drop = null; G.route = null; G.routeT = 0;
     for (var i = 0; i < 70; i++) spawnNpc(true); for (i = 0; i < PEDS; i++) spawnPed(true);
     running = true; lastT = performance.now(); requestAnimationFrame(frame);
     toast('차고지에서 출발합니다. 손 흔드는 손님(노란 표시)에게 다가가 멈추세요.', 5);
   };
   MT.stop = function () { running = false; };
-  MT.save = function () { return { money: G.money, trips: G.trips, fuel: G.fuel, clock: G.clock, km: G.km, v: 1 }; };
+  MT.save = function () { return { money: G.money, trips: G.trips, fuel: G.fuel, clock: G.clock, km: G.km, career: MT.career ? MT.career.save() : null, v: 2 }; };
+  MT.toGarage = function () { var p = G.car; p.x = C.garage.x; p.y = C.garage.y; p.a = p.ra = C.garage.a || 0; p.v = 0; G.fares = []; G.route = null; };
 
   // the city and its 3D view are made once, for the title screen and the game alike
   MT.prepare = function () { if (!MT.city) { MT.city = MT.makeCity(7); MT.makeTiles(); MT.view.init(MT.city, document.getElementById('scr')); } return MT.city; };
@@ -207,7 +209,8 @@
     if (G.fuel <= 0) input.gas = 0;
     if (input.gas) p.v += ACC * input.gas * dt * (p.v < 0 ? 3 : 1);
     G.braking = !!input.brake && p.v > .05;
-    if (input.brake) { if (p.v > .05) p.v -= BRK * (1 - (G.rain || 0) * .3) * dt; else p.v = Math.max(-1.5, p.v - 1.8 * dt); }
+    if (input.brake && p.v > 2.5 && p.occ) p.occ.harsh = (p.occ.harsh || 0) + dt;   /* a passenger feels hard braking */
+    if (input.brake) { if (p.v > .05) p.v -= BRK * perf('brake') * (1 - (G.rain || 0) * .3 * perf('grip')) * dt; else p.v = Math.max(-1.5, p.v - 1.8 * dt); }
     if (!input.gas && !input.brake) p.v -= p.v * DRAG * dt + Math.sign(p.v) * Math.min(Math.abs(p.v), .6 * dt);
     if (p.v > max) p.v -= Math.min(p.v - max, 5 * dt);
     var turn = input.steer * 2.3 * MT.clamp(p.v / 1.2, -1, 1); p.a += turn * dt;
@@ -223,13 +226,14 @@
       for (k = 0; k < 4; k++) { var A = axes[k], rA = THL * Math.abs(tu[0] * A[0] + tu[1] * A[1]) + THW * Math.abs(tv[0] * A[0] + tv[1] * A[1]), rB = nhl * Math.abs(nu[0] * A[0] + nu[1] * A[1]) + nhw * Math.abs(nv[0] * A[0] + nv[1] * A[1]), dd = ex * A[0] + ey * A[1], ov = rA + rB - Math.abs(dd);
         if (ov <= 0) { ax = null; best = -1; break; } if (ov < best) { best = ov; ax = [A[0] * (dd < 0 ? -1 : 1), A[1] * (dd < 0 ? -1 : 1)]; } }
       if (ax) { hit = true; G.hitBy = { n: n, ov: best }; nx += ax[0] * best; ny += ax[1] * best; if (Math.abs(ax[0] * tu[0] + ax[1] * tu[1]) > .7 && (ax[0] * tu[0] + ax[1] * tu[1]) * p.v < 0) hard = true; } }
-    if (hit && Math.abs(p.v) > 1.6 && (hard || !G.hitBy)) { p.hp = Math.max(0, p.hp - Math.abs(p.v) * .01); bump = .25; toastOnce('쿵! 조심히 운전하세요.', 1.5); }
+    if (hit && Math.abs(p.v) > 1.6 && (hard || !G.hitBy)) { p.hp = Math.max(0, p.hp - Math.abs(p.v) * .01); if (p.occ && bump <= 0) p.occ.knocks = (p.occ.knocks || 0) + 1; bump = .25; toastOnce('쿵! 조심히 운전하세요.', 1.5); }
     if (hit) p.v *= hard || !G.hitBy ? .5 : .985;   /* walls and head-on knocks stop it; side scrapes do not */
-    var moved = Math.hypot(nx - p.x, ny - p.y); p.x = nx; p.y = ny; G.fuel = Math.max(0, G.fuel - moved * .00012); G.km += moved * TILE_M / 1000;
+    var moved = Math.hypot(nx - p.x, ny - p.y); p.x = nx; p.y = ny; G.fuel = Math.max(0, G.fuel - moved * .00012 * perf('fuel')); G.km += moved * TILE_M / 1000;
     var da = ((p.a - p.ra + Math.PI * 3) % (Math.PI * 2)) - Math.PI; p.ra += da;
     return moved;
   }
   var bump = 0;
+  function perf(k) { return MT.career ? MT.career.perf(k) : 1; }   /* garage parts: brake, grip, fuel multipliers */
 
   /* the weather: every few minutes it may turn to rain (about one spell in three) or clear up; rain comes and goes gradually */
   function weather(dt) {
@@ -240,7 +244,8 @@
   }
   // ---- one step of the world ----
   function step(dt) {
-    G.clock += dt * 20 / 60;   /* 1 real second = 20 game seconds: a day is 72 real minutes */
+    G.clock += dt * (MT.career ? MT.career.rate() : 20 / 60);   /* career.js: a shift of ten hours passes in ten real minutes */
+    if (MT.career) MT.career.tick(dt);
     weather(dt);
     G.sigT = (G.sigT || 0) + dt; sigStep++; G.nearFare = nearestFare();
     var p = G.car, moved = updCar(dt), i;
@@ -249,7 +254,7 @@
     G.peds.forEach(function (q) { updPed(q, dt); }); G.peds = G.peds.filter(function (q) { return !q.dead; }); for (sn = 0; G.peds.length < PEDS && sn < 3; sn++) spawnPed(G.peds.length < PEDS * .6);   /* thinned out (a jump across the map): fill in close by too */
     // fares wait a couple of minutes, then give up
     G.fares.forEach(function (f) { f.t += dt; f.life -= dt; }); G.fares = G.fares.filter(function (f) { return f.life > 0 && Math.hypot(f.x - p.x, f.y - p.y) < 60; });
-    if (!p.occ && G.fares.length < 5 && Math.random() < dt * .5) spawnFare();
+    if (!p.occ && G.fares.length < 5 && Math.random() < dt * .5 * (MT.career ? MT.career.dispatch() : 1)) spawnFare();   /* a well-rated driver gets more calls */
     var spd = Math.abs(p.v);
     if (!p.occ) {
       var near = null; G.fares.forEach(function (f) { if (Math.hypot(f.x - p.x, f.y - p.y) < 1.9) near = f; });
@@ -273,7 +278,7 @@
     var id = C.jid[Math.floor(p.y) * N + Math.floor(p.x)];
     if (id >= 0 && G.inJ !== id) { var J = C.junc[id], dir = ((Math.round(p.a / (Math.PI / 2)) % 4) + 4) % 4; G.entry = J.sig ? { st: sigOf(J)[dir % 2 ? 'ew' : 'ns'], a: p.a } : null; }
     if (id < 0 && G.inJ >= 0 && G.entry) { var d = ((p.a - G.entry.a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-      if (G.entry.st === 'R' && !(d > Math.PI / 4 && d < Math.PI * .8)) { G.money -= FINE_RED; G.fines = (G.fines || 0) + 1; toast('신호위반 · 무인 단속 카메라에 찍혔습니다 · 과태료 ' + MT.won(FINE_RED), 3.5); MT.ui && MT.ui.flash && MT.ui.flash(); MT.sound && MT.sound('camera'); }
+      if (G.entry.st === 'R' && !(d > Math.PI / 4 && d < Math.PI * .8)) { G.money -= FINE_RED; G.fines = (G.fines || 0) + 1; if (p.occ) p.occ.red = (p.occ.red || 0) + 1; MT.career && MT.career.fine(FINE_RED); toast('신호위반 · 무인 단속 카메라에 찍혔습니다 · 과태료 ' + MT.won(FINE_RED), 3.5); MT.ui && MT.ui.flash && MT.ui.flash(); MT.sound && MT.sound('camera'); }
       G.entry = null; }
     G.inJ = id;
   }
@@ -285,11 +290,12 @@
     toast('손님 탑승 · "' + f.dest.name + '까지 가 주세요"' + (p.occ.sur ? ' · 심야 할증 ' + Math.round(p.occ.sur * 100) + '%' : ''), 3.5); MT.sound && MT.sound('door');
   }
   function dropOff() {
-    var p = G.car, o = p.occ, fare = Math.round(o.fare / 100) * 100; G.money += fare; G.trips++; p.occ = null; G.route = null;
+    var p = G.car, o = p.occ, fare = Math.round(o.fare / 100) * 100, note = ''; G.trips++; p.occ = null; G.route = null;
+    if (MT.career) note = MT.career.fare(fare, o); else G.money += fare;   /* career.js: to the company or to the wallet, and the passenger's rating */
     G.peds.push({ x: o.dk.x, y: o.dk.y, d: (Math.random() * 4) | 0, sp: o.sp, t: 0, v: .6 });
-    toast('도착 · ' + MT.won(fare) + ' 받았습니다 (' + (o.dist / 1000).toFixed(1) + ' km)', 3); MT.sound && MT.sound('coin');
+    toast('도착 · ' + MT.won(fare) + ' (' + (o.dist / 1000).toFixed(1) + ' km)' + (note ? ' · ' + note : ''), 3.5); MT.sound && MT.sound('coin');
   }
-  function refuel() { var need = 1 - G.fuel, cost = Math.round(need * 60 * 1100 / 10) * 10; if (G.money < cost) { toastOnce('충전할 돈이 모자랍니다', 2); return; } G.money -= cost; G.fuel = 1; toast('LPG 충전 · ' + MT.won(cost), 2.5); }
+  function refuel() { var need = 1 - G.fuel, cost = Math.round(need * 60 * 1100 / 10) * 10; if (MT.career && MT.career.companyPaysFuel()) { G.fuel = 1; toast('LPG 충전 · 회사 카드 결제 (' + MT.won(cost) + ')', 2.5); return; } if (G.money < cost) { toastOnce('충전할 돈이 모자랍니다', 2); return; } G.money -= cost; G.fuel = 1; toast('LPG 충전 · ' + MT.won(cost), 2.5); }
 
   // ---- messages ----
   var toastT = 0, toastLast = '';

@@ -66,7 +66,7 @@
     toast: function (t, s) { toastEl.textContent = t; toastEl.style.opacity = 1; toastUntil = performance.now() + s * 1000; },
     hud: function (G, C) {
       var now = performance.now(); if (now > toastUntil) toastEl.style.opacity = 0; if (now - lastHud < 100) return; lastHud = now;
-      $('money').textContent = MT.won(G.money); var m = Math.floor(G.clock) % 1440; $('clock').textContent = ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + (m % 60)).slice(-2) + (MT.surcharge(G.clock) ? ' · 심야 할증 ' + Math.round(MT.surcharge(G.clock) * 100) + '%' : '');
+      $('money').textContent = MT.won(G.money); var m = Math.floor(G.clock) % 1440; $('clock').textContent = ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + (m % 60)).slice(-2) + (MT.career ? ' · ' + MT.career.label() : '') + (MT.surcharge(G.clock) ? ' · 할증 ' + Math.round(MT.surcharge(G.clock) * 100) + '%' : '');
       var fb = $('fuel').querySelector('b'); fb.style.width = Math.round(G.fuel * 100) + '%'; fb.style.background = G.fuel < .2 ? '#e0503f' : '#6ad06a';
       sigChip(G, C);
       var o = G.car.occ, mt = $('meter'); mt.querySelector('.st').textContent = o ? '주행' : '빈차'; mt.querySelector('.st').className = 'st' + (o ? ' on' : ''); mt.querySelector('.fare').textContent = o ? MT.won(Math.round(o.fare / 100) * 100) : '-'; mt.querySelector('.to').textContent = o ? '→ ' + o.dest.name + ' · ' + (o.dist / 1000).toFixed(2) + ' km' : '손님 ' + G.fares.length + '명 대기';
@@ -119,8 +119,9 @@
     cx.fillStyle = o ? '#3cc070' : '#d8342c'; cx.fillRect(mx + 2 * u, my + 2 * u, (tag.width + 2) * u, mh - 4 * u); dr(tag, mx + 3 * u, my + 2 * u); dr(fare, mx + (tag.width + 9) * u, my + 2 * u);
     // the wheel: left-hand drive
     wheelA += ((MT.input.steer || 0) * 1.4 - wheelA) * .25; var wx = Math.round(W * .3), wy = Math.round(H * .98), r = Math.round(H * .26);
-    cx.save(); cx.translate(wx, wy); cx.rotate(wheelA); cx.strokeStyle = '#121316'; cx.lineWidth = Math.max(4, r * .2); cx.beginPath(); cx.arc(0, 0, r, 0, Math.PI * 2); cx.stroke(); cx.fillStyle = '#121316'; cx.fillRect(-r, -3, r * 2, 6); cx.fillRect(-3, -2, 6, r); cx.fillStyle = '#2b2e34'; cx.beginPath(); cx.arc(0, 0, r * .28, 0, 6.3); cx.fill(); cx.restore();
+    cx.save(); cx.translate(wx, wy); cx.rotate(wheelA); cx.strokeStyle = (MT.cabWheelColor && MT.cabWheelColor()) || '#121316'; cx.lineWidth = Math.max(4, r * .2); cx.beginPath(); cx.arc(0, 0, r, 0, Math.PI * 2); cx.stroke(); cx.fillStyle = '#121316'; cx.fillRect(-r, -3, r * 2, 6); cx.fillRect(-3, -2, 6, r); cx.fillStyle = '#2b2e34'; cx.beginPath(); cx.arc(0, 0, r * .28, 0, 6.3); cx.fill(); cx.restore();
     dr(MT.pixText(kmh + ' km/h', 7, '#9fe0ff', true), wx + r + 6 * u, dy + 12 * u);
+    if (MT.drawCabItems) MT.drawCabItems(cx, W, H, u, wheelA, dy);   // what the driver fitted (career.js)
   };
   // the title: the camera circles the taxi waiting at the depot, at dusk
   // the pixel font must be in before any sign, plate or board is painted; then the city is built

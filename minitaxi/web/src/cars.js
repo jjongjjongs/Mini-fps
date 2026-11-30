@@ -25,7 +25,12 @@
     small: { L: 3.6, W: 1.595, Y1: 1.5, r: .29, wz: 1.2,
       P: [[-1.8, .3], [-1.82, .55], [-1.76, .74], [-1.45, .84], [-1.0, .96], [-.35, 1.45], [1.2, 1.485], [1.72, 1.38], [1.8, 1.0], [1.82, .55], [1.76, .3]],
       G: [[-.9, 1.0], [-.38, 1.4], [1.15, 1.43], [1.62, 1.33], [1.68, 1.03]], doors: [-.85, .2, 1.12], top: 1.0, pil: [[.16, 3], [1.15, 3]], hand: [-.25, .68], shoulder: 1.02,
-      hood: [-1.0, -.35], rear: [1.62, 1.8], fl: [.8, -1.76], rl: [1.05, 1.78] } };
+      hood: [-1.0, -.35], rear: [1.62, 1.8], fl: [.8, -1.76], rl: [1.05, 1.78] },
+    /* an electric crossover taxi of the Ioniq 5 kind: 4.635 x 1.89 x 1.605 m on a 3.0 m wheelbase (Hyundai's figures) */
+    ev: { L: 4.635, W: 1.89, Y1: 1.65, r: .36, wz: 1.5,
+      P: [[-2.3, .33], [-2.33, .6], [-2.25, .78], [-1.95, .86], [-1.15, .98], [-.9, 1.02], [-.35, 1.56], [1.75, 1.6], [2.25, 1.52], [2.32, 1.1], [2.33, .6], [2.27, .33]],
+      G: [[-.85, 1.04], [-.35, 1.52], [1.7, 1.55], [2.2, 1.48], [2.22, 1.06]], doors: [-.9, .3, 1.35], top: 1.04, pil: [[.3, 3], [1.4, 3]], hand: [-.2, .95], shoulder: 1.06,
+      hood: [-.9, -.35], rear: [2.15, 2.3], fl: [.78, -2.3], rl: [1.15, 2.31] } };
   var PX = 22;   // texture pixels per metre: a coarse grid, so it reads as pixel art up close
   function tex(c) { var t = new THR.CanvasTexture(c); t.magFilter = THR.NearestFilter; t.minFilter = THR.NearestFilter; t.generateMipmaps = false; t.encoding = THR.sRGBEncoding; return t; }
   var Y0 = .25;
@@ -33,7 +38,7 @@
     return { TW: TW, TH: TH, u: function (z) { return (z + T.L / 2) / T.L; }, v: function (y) { return (y - Y0) / (T.Y1 - Y0); }, tx: function (z) { return Math.round((z + T.L / 2) * PX); }, ty: function (y) { return Math.round((T.Y1 - y) * PX); } }; }
 
   // ---- the painted side: one canvas, used on both sides ----
-  function sidePaint(T, body, stripe) {
+  function sidePaint(T, body, stripe, tint) {
     var F = fit(T), TW = F.TW, TH = F.TH, tx = F.tx, ty = F.ty, c = MT.canvas(TW, TH), x = c.x, i, sh = T.shoulder;
     x.fillStyle = body; x.fillRect(0, 0, TW, TH);
     // light from above: the shoulder line catches it, the sills fall into shadow
@@ -47,9 +52,9 @@
     }
     // glass: sky reflected in the upper part, the cabin dark below, a chrome strip round it, pillars in black
     x.fillStyle = '#c9ced4'; x.beginPath(); T.G.forEach(function (p, k) { (k ? x.lineTo : x.moveTo).call(x, tx(p[0]), ty(p[1]) - 1); }); x.closePath(); x.lineWidth = 2; x.strokeStyle = '#c9ced4'; x.stroke();
-    x.fillStyle = '#1c2229'; x.beginPath(); T.G.forEach(function (p, k) { (k ? x.lineTo : x.moveTo).call(x, tx(p[0]), ty(p[1])); }); x.closePath(); x.fill();
+    x.fillStyle = tint ? '#0c0f12' : '#1c2229'; x.beginPath(); T.G.forEach(function (p, k) { (k ? x.lineTo : x.moveTo).call(x, tx(p[0]), ty(p[1])); }); x.closePath(); x.fill();
     x.save(); x.clip(); var gt = Math.max.apply(null, T.G.map(function (p) { return p[1]; }));
-    x.fillStyle = '#5c7f98'; x.fillRect(0, ty(gt + .1), TW, ty(gt - .2) - ty(gt + .1)); x.fillStyle = '#86aac2'; x.fillRect(0, ty(gt + .1), TW, ty(gt - .08) - ty(gt + .1));
+    x.fillStyle = tint ? '#2c3e4c' : '#5c7f98'; x.fillRect(0, ty(gt + .1), TW, ty(gt - .2) - ty(gt + .1)); x.fillStyle = '#86aac2'; x.fillRect(0, ty(gt + .1), TW, ty(gt - .08) - ty(gt + .1));
     x.fillStyle = '#9fc0d6'; for (i = tx(-.6); i < tx(1.2); i += 11) { x.fillRect(i, ty(gt - .04), 5, 1); x.fillRect(i + 2, ty(gt - .1), 3, 1); }
     x.fillStyle = '#2b3540'; x.fillRect(0, ty(T.top + .16), TW, ty(T.top) - ty(T.top + .16));   // head rests and the dark lower cabin
     x.fillStyle = '#121418'; T.pil.forEach(function (q) { x.fillRect(tx(q[0]), 0, q[1], ty(T.top) + 1); }); x.restore();   // the pillars, inside the glass outline
@@ -78,6 +83,7 @@
   // ---- small textures: number plate, roof lamp, light bars ----
   function plateTex() { var c = MT.canvas(72, 18), x = c.x; x.fillStyle = '#e8c21e'; x.fillRect(0, 0, 72, 18); x.fillStyle = '#2a2a2a'; x.fillRect(0, 0, 72, 2); x.fillRect(0, 16, 72, 2); x.fillRect(0, 0, 2, 18); x.fillRect(70, 0, 2, 18); var t = MT.pixText('33자 1004', 12, '#1a1a1a', true); x.drawImage(t, Math.round((72 - t.width) / 2), 1); return tex(c.c); }
   function lampTex() { var c = MT.canvas(48, 16), x = c.x; x.fillStyle = '#f7f3e6'; x.fillRect(0, 0, 48, 16); x.fillStyle = '#e8b030'; x.fillRect(0, 13, 48, 3); var t = MT.pixText('TAXI', 12, '#d23a2a', true); x.drawImage(t, Math.round((48 - t.width) / 2), -1); return tex(c.c); }
+  function ledTex() { var c = MT.canvas(48, 8), x = c.x; x.fillStyle = '#10141a'; x.fillRect(0, 0, 48, 8); var t = MT.pixText('TAXI', 12, '#7fd8ff', true); x.drawImage(t, Math.round((48 - t.width) / 2), -4, t.width, t.height); return tex(c.c); }
   function forHireTex() { var c = MT.canvas(32, 14), x = c.x; x.fillStyle = '#1a0606'; x.fillRect(0, 0, 32, 14); var t = MT.pixText('빈차', 12, '#ff3a2a', true); x.drawImage(t, Math.round((32 - t.width) / 2), 0); return tex(c.c); }
 
   function bodyGeo(name) {
@@ -100,9 +106,10 @@
         parts.forEach(function (g) { P.set(g.attributes.position.array, o * 3); N.set(g.attributes.normal.array, o * 3); Cc.set(g.attributes.color.array, o * 3); o += g.attributes.position.count; });
         var out = new THR.BufferGeometry(); out.setAttribute('position', new THR.BufferAttribute(P, 3)); out.setAttribute('normal', new THR.BufferAttribute(N, 3)); out.setAttribute('color', new THR.BufferAttribute(Cc, 3)); out.computeBoundingSphere(); return out; } };
   }
-  function detailGeo(name, bodyCol, taxi) {
+  function detailGeo(name, bodyCol, taxi, wheel) {
     var T = TYPES[name], W = T.W, hl = T.L / 2, m = merger(), bx = m.box;
-    [[-1, -T.wz], [1, -T.wz], [-1, T.wz], [1, T.wz]].forEach(function (s) { m.wheel(s[0] * (W / 2 - .12), T.r, s[1], T.r, .24); });
+    [[-1, -T.wz], [1, -T.wz], [-1, T.wz], [1, T.wz]].forEach(function (s) { m.wheel(s[0] * (W / 2 - .12), T.r, s[1], T.r, .24, wheel === 'alloy' ? '#dfe3e8' : wheel === 'black' ? '#2a2d33' : null);
+      if (wheel === 'alloy') { var sx = s[0] * (W / 2 - .12 + .13); for (var k = 0; k < 5; k++) { var a = k / 5 * Math.PI * 2; bx(.02, .05, T.r * .5, sx, T.r + Math.sin(a) * T.r * .3, s[1] + Math.cos(a) * T.r * .3, '#8e949b'); } } });   // spokes on alloys
     var fy = T.fl[0], fz = T.fl[1], ry = T.rl[0], rz = T.rl[1];
     bx(W - .2, .05, .04, 0, fy + .05, fz, '#f4f6ff'); bx(.36, .09, .05, -(W / 2 - .3), fy, fz - .01, '#f4f6ff'); bx(.36, .09, .05, W / 2 - .3, fy, fz - .01, '#f4f6ff');   // the light bar and the lamps
     bx(.14, .05, .05, -(W / 2 - .14), fy - .02, fz - .01, '#f0a030'); bx(.14, .05, .05, W / 2 - .14, fy - .02, fz - .01, '#f0a030');
@@ -196,27 +203,32 @@
 
   var LOOK = { taxi: { body: '#e8762c' }, otaxi: { body: '#eceae4', stripe: '#f0c419' } };   /* no lettering on the doors: one picture serves both sides, so words would read backwards on one */
   /* kind: taxi, car, bus, truck; body (cars only): sedan, suv, small */
-  MT.carModel = function (kind, col, bodyType) {
+  /* kind: taxi, car, bus, truck; body (cars only): sedan, suv, small, ev. opt (the player's taxi, from the garage):
+     { body, color, stripe, lamp: 'std' | 'led', wheel: 'steel' | 'alloy' | 'black', tint: bool } */
+  MT.carModel = function (kind, col, bodyType, opt) {
     if (kind === 'bus') return busModel(col); if (kind === 'truck') return truckModel(col === '#2f5fae' ? col : '#e9ebec');
-    var name = kind === 'taxi' ? 'sedan' : TYPES[bodyType] ? bodyType : 'sedan', T = TYPES[name];
-    var look = kind === 'taxi' && col !== '#d9dde0' ? LOOK.taxi : kind === 'taxi' ? LOOK.otaxi : { body: col }, key = name + kind + look.body, grp = new THR.Group();
-    if (!mats[key]) { bodyGeo(name); mats[key] = [new THR.MeshLambertMaterial({ map: tex(sidePaint(T, look.body, look.stripe)) }), new THR.MeshLambertMaterial({ map: tex(topPaint(T, look.body)) })]; }
+    opt = opt || {}; var name = kind === 'taxi' ? (TYPES[opt.body] ? opt.body : 'sedan') : TYPES[bodyType] ? bodyType : 'sedan', T = TYPES[name];
+    var look = kind === 'taxi' && opt.color ? { body: opt.color, stripe: opt.stripe } : kind === 'taxi' && col !== '#d9dde0' ? LOOK.taxi : kind === 'taxi' ? LOOK.otaxi : { body: col };
+    var key = name + kind + look.body + (look.stripe || '') + (opt.tint ? 't' : ''), grp = new THR.Group();
+    if (!mats[key]) { bodyGeo(name); mats[key] = [new THR.MeshLambertMaterial({ map: tex(sidePaint(T, look.body, look.stripe, opt.tint)) }), new THR.MeshLambertMaterial({ map: tex(topPaint(T, look.body)) })]; }
     var body = new THR.Mesh(cache['body' + name], mats[key]); grp.add(body);
     // everything but the body in one mesh (wheels, light bars, grille, mirrors, plates), coloured per vertex: two draw calls
     // a car, so a street full of them stays cheap on a phone
-    var dkey = 'd' + name + look.body + (kind === 'taxi'); if (!cache[dkey]) cache[dkey] = detailGeo(name, look.body, kind === 'taxi');
+    var dkey = 'd' + name + look.body + (kind === 'taxi') + (opt.wheel || ''); if (!cache[dkey]) cache[dkey] = detailGeo(name, look.body, kind === 'taxi', opt.wheel);
     var det = new THR.Mesh(cache[dkey], mats.det || (mats.det = new THR.MeshLambertMaterial({ vertexColors: true }))); grp.add(det);
     var box = function (w, h, d, m, x, y, z) { var b = new THR.Mesh(new THR.BoxGeometry(w, h, d), m); b.position.set(x, y, z); grp.add(b); return b; };
     if (kind === 'taxi') {   // the readable plates, the roof lamp and the "빈차" lamp behind the windshield (lit while the taxi is free)
-      var plate = mats.plate || (mats.plate = new THR.MeshLambertMaterial({ map: plateTex() })); box(.62, .15, .02, plate, 0, .42, -2.5); var rp = box(.62, .15, .02, plate, 0, .62, 2.48); rp.rotation.y = Math.PI;
-      var lamp = mats.lamp || (mats.lamp = (function () { var t = new THR.MeshBasicMaterial({ map: lampTex() }), w = new THR.MeshBasicMaterial({ color: 0xf2eee0 }); return [w, w, w, w, t, t]; })()); box(.62, .2, .26, lamp, 0, 1.56, .2);   /* the word on the front and back only */
-      var fh = mats.forHire || (mats.forHire = new THR.MeshBasicMaterial({ map: forHireTex() })); grp.userData.forHire = box(.32, .12, .02, fh, .45, 1.0, -.86); grp.userData.forHire.rotation.x = -.55;
+      var hl = T.L / 2, roofY = Math.max.apply(null, T.P.map(function (q) { return q[1]; })), roofZ = 0; T.P.forEach(function (q) { if (q[1] === roofY) roofZ = q[0]; });
+      var plate = mats.plate || (mats.plate = new THR.MeshLambertMaterial({ map: plateTex() })); box(.62, .15, .02, plate, 0, .42, -hl - .02); var rp = box(.62, .15, .02, plate, 0, T.rl[0] - .26, hl - .01); rp.rotation.y = Math.PI;
+      if (opt.lamp === 'led') { var ll = mats.lampLed || (mats.lampLed = (function () { var t = new THR.MeshBasicMaterial({ map: ledTex() }), w = new THR.MeshBasicMaterial({ color: 0x1d2026 }); return [w, w, w, w, t, t]; })()); box(.95, .11, .16, ll, 0, roofY + .06, roofZ - .2); }   // a slim LED bar
+      else { var lamp = mats.lamp || (mats.lamp = (function () { var t = new THR.MeshBasicMaterial({ map: lampTex() }), w = new THR.MeshBasicMaterial({ color: 0xf2eee0 }); return [w, w, w, w, t, t]; })()); box(.62, .2, .26, lamp, 0, roofY + .11, roofZ - .2); }   /* the word on the front and back only */
+      var gz = T.G[0][0] + .05, gy = T.G[0][1] + .08; var fh = mats.forHire || (mats.forHire = new THR.MeshBasicMaterial({ map: forHireTex() })); grp.userData.forHire = box(.32, .12, .02, fh, .45, gy, gz); grp.userData.forHire.rotation.x = -.55;
     }
     grp.traverse(function (o) { if (o.isMesh) o.castShadow = true; });
     grp.add(MT.contactShadow(T.W, T.L)); grp.add(MT.headBeam(T.W, T.L, T.fl[0], T.rl[0]));
     return grp;
   };
-  MT.carSize = function (kind, bodyType) { return kind === 'bus' ? { L: BUS.L, W: BUS.W } : kind === 'truck' ? { L: TRK.L, W: TRK.W } : TYPES[kind === 'taxi' ? 'sedan' : bodyType] || TYPES.sedan; };
+  MT.carSize = function (kind, bodyType) { return kind === 'bus' ? { L: BUS.L, W: BUS.W } : kind === 'truck' ? { L: TRK.L, W: TRK.W } : TYPES[bodyType] || TYPES.sedan; };
   MT.carDims = { L: TYPES.sedan.L, W: TYPES.sedan.W };
   /* Lights at night, after how real dipped beams fall in right-hand traffic: the two lamps' pools overlap, brightest a few
      metres ahead; on the oncoming (left) side the light stops at a short, straight cut-off so as not to dazzle, on the kerb

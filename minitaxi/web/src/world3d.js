@@ -409,9 +409,19 @@
      side's cut-off), the right one reaching further along the kerb; they light the road, cars, people and walls ahead, in the
      chase view and from the driver's seat alike. The painted pool is dropped for this car; its tail lamps brighten on braking. */
   var myLights = null, myTail = null;
+  /* the player's taxi as the garage has it (career.js: MT.myLook); rebuilt when anything changes */
+  function makeMe() { var look = MT.myLook ? MT.myLook() : {}; me = MT.carModel('taxi', '#e8913a', null, look); scene.add(me); me.userData.half = MT.carSize('taxi', look.body || 'sedan').L / 2; fitMyLights(me); }
+  V.rebuildMe = function () { if (!me) return; var p = me.position.clone(), r = me.rotation.y; scene.remove(me); me = null; myLights = null; myTail = null; makeMe(); me.position.copy(p); me.rotation.y = r; };
+  /* the garage: the camera circles the taxi slowly, from close, in daylight, the taxi a little right of centre (the panel is on the left) */
+  V.showroom = function (t) {
+    if (!renderer) return; markers(); var g = C.garage; if (!me) makeMe(); me.visible = true; me.children.forEach(function (o) { o.visible = true; }); me.position.set(g.x * M, 0, g.y * M); me.rotation.y = -Math.PI / 2;
+    streamGround(g.x * M, g.y * M); first = false; var a = t * .22 + .8; cam.fov = 40; cam.position.set(g.x * M + Math.cos(a) * 10.5, 3.2, g.y * M + Math.sin(a) * 10.5);
+    tmpV.set(-Math.sin(a), 0, Math.cos(a)); camLook.set(g.x * M + tmpV.x * 2.6, .7, g.y * M + tmpV.z * 2.6); cam.lookAt(camLook); cam.updateProjectionMatrix();
+    light({ clock: 13 * 60 }); draw();
+  };
   function fitMyLights(g) {
     var lg = null; g.children.forEach(function (o) { if (o.userData.lights) lg = o; }); if (lg) { lg.userData.beam.visible = false; myTail = lg.userData.tail; myTail.material = MT.tailMat.clone(); }
-    myLights = [[-.62, -11, -1.2, false], [.62, -24, 1.6, true]].map(function (q, i) { var L = new THR.SpotLight(0xfff2dc, 0, q[3] ? 58 : 34, q[3] ? .36 : .5, .55, 1.1); L.position.set(q[0], .72, -2.35); L.target.position.set(q[2], 0, q[1]); L.userData.far = q[3]; g.add(L); g.add(L.target); g.userData['lt' + i] = L.target; return L; });
+    myLights = [[-.62, -11, -1.2, false], [.62, -24, 1.6, true]].map(function (q, i) { var L = new THR.SpotLight(0xfff2dc, 0, q[3] ? 58 : 34, q[3] ? .36 : .5, .55, 1.1); L.position.set(q[0], .72, -(g.userData.half || 2.45) + .1); L.target.position.set(q[2], 0, q[1]); L.userData.far = q[3]; g.add(L); g.add(L.target); g.userData['lt' + i] = L.target; return L; });
   }
 
   // ---------- each frame: move the things that move, then draw ----------
@@ -419,7 +429,7 @@
   V.frame = function (G, dt) {
     if (!renderer) return; dynRes(dt); markers(); var p = G.car, X = p.x * M, Z = p.y * M;
     streamGround(X, Z); first = false;
-    if (!me) { me = carMesh('taxi', '#e8913a'); fitMyLights(me); } me.position.set(X, 0, Z); me.rotation.y = -p.ra; me.children.forEach(function (o) { o.visible = V.mode !== 'cab' || !!o.userData.lights || o.isLight || o === me.userData.lt0 || o === me.userData.lt1; });   /* from the driver's seat only the headlights' pool shows */
+    if (!me) makeMe(); me.position.set(X, 0, Z); me.rotation.y = -p.ra; me.children.forEach(function (o) { o.visible = V.mode !== 'cab' || !!o.userData.lights || o.isLight || o === me.userData.lt0 || o === me.userData.lt1; });   /* from the driver's seat only the headlights' pool shows */
     if (me.userData.forHire) me.userData.forHire.visible = !p.occ && V.mode !== 'cab';
     // traffic
     var live = new Set(); G.npcs.forEach(function (n) { var m = objs.npc.get(n); if (!m) { m = carMesh(n.kind, n.col, n.body); objs.npc.set(n, m); } m.position.set(n.x * M, 0, n.y * M); m.rotation.y = -n.ra; live.add(n); });
@@ -458,7 +468,7 @@
   V.screenOf = function (x, y) { tmpV.set(x * M, 1, y * M).project(cam); return { x: (tmpV.x + 1) / 2, y: (1 - tmpV.y) / 2, front: tmpV.z < 1 }; };
   V.toggle = function () { V.mode = V.mode === 'chase' ? 'cab' : 'chase'; first = true; return V.mode; };
   V.title = function (t) {   // the title screen: the camera circles the taxi at the depot
-    if (!renderer) return; markers(); var g = C.garage; if (!me) { me = carMesh('taxi', '#e8913a'); fitMyLights(me); } me.visible = true; me.position.set(g.x * M, 0, g.y * M); me.rotation.y = t * .1;
+    if (!renderer) return; markers(); var g = C.garage; if (!me) makeMe(); me.visible = true; me.position.set(g.x * M, 0, g.y * M); me.rotation.y = t * .1;
     streamGround(g.x * M, g.y * M); first = false; var a = t * .25; cam.fov = 45; cam.position.set(g.x * M + Math.cos(a) * 11, 3.2, g.y * M + Math.sin(a) * 11); camLook.set(g.x * M, 1.2, g.y * M); cam.lookAt(camLook); cam.updateProjectionMatrix();
     light({ clock: 19.4 * 60 }); draw();
   };
