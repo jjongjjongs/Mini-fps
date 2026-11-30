@@ -167,8 +167,8 @@
     [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (s) { var wx = s[0] * (w - .05), wz = s[1] * (l - (kind === 'bus' ? 1.2 : .7)); g.box(wx - .18, 0, wz - .38, wx + .18, .72, wz + .38, dk); });
     carGeo[key] = { geo: g.geo(), len: l * 2, wid: w * 2 }; return carGeo[key];
   };
-  function carMesh(kind, col) { var cg = V.carGeo(kind, col), m = new THR.Mesh(cg.geo, mats.misc); m.castShadow = true; scene.add(m); return m; }
-  V.carLen = function (kind) { return kind === 'bus' ? 11 : kind === 'truck' ? 5.2 : 4.6; };
+  function carMesh(kind, col) { if (kind === 'taxi' || kind === 'car') { var g = MT.carModel(kind, col); scene.add(g); return g; } var cg = V.carGeo(kind, col), m = new THR.Mesh(cg.geo, mats.misc); m.castShadow = true; scene.add(m); return m; }   /* sedans: the painted model (cars.js); buses and trucks: box models */
+  V.carLen = function (kind) { return kind === 'bus' ? 11 : kind === 'truck' ? 5.2 : 4.9; };
 
   // ---------- people and markers: pixel sprites that always face the camera ----------
   function spriteTex(c) { var t = pedTex.get(c); if (!t) { t = tex(c); pedTex.set(c, t); } return t; }
@@ -215,6 +215,7 @@
     if (!renderer) return; markers(); var p = G.car, X = p.x * M, Z = p.y * M;
     streamGround(X, Z); first = false;
     if (!me) me = carMesh('taxi', '#e8913a'); me.position.set(X, 0, Z); me.rotation.y = -p.ra; me.visible = V.mode !== 'cab';
+    if (me.userData.forHire) me.userData.forHire.visible = !p.occ;
     // traffic
     var live = new Set(); G.npcs.forEach(function (n) { var m = objs.npc.get(n); if (!m) { m = carMesh(n.kind, n.col); objs.npc.set(n, m); } m.position.set(n.x * M, 0, n.y * M); m.rotation.y = -n.ra; live.add(n); });
     objs.npc.forEach(function (m, n) { if (!live.has(n)) { scene.remove(m); objs.npc.delete(n); } });
