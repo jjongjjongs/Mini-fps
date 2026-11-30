@@ -201,7 +201,7 @@
     var gar = el('button', 'mbtn alt', '차고 (차 꾸미기)'); c.appendChild(go); c.appendChild(gar);
     go.addEventListener('click', function () { sc.hidden = true; if (last) (S.stage === 'private' ? statement : payslip)(); else nextShift(); });
     gar.addEventListener('click', function () { sc.hidden = true; openGarage(function () { sc.hidden = false; }); });
-    sc.hidden = false; $('hud').hidden = true;
+    sc.hidden = false; $('hud').hidden = true; MT.fitScreen && MT.fitScreen(sc);
   }
   function payslip() {
     var base = BASE * PAY_SCALE, bonus = Math.max(0, S.monthRev - TARGET) * SHARE * PAY_SCALE, pay = base + bonus, sc = $('s-slip'); sc.innerHTML = ''; var c = el('div', 'card'); sc.appendChild(c);
@@ -212,7 +212,7 @@
     c.appendChild(el('div', 'note', '게임에서는 실제 월급의 ' + PAY_SCALE + '배를 줘요. 세금과 4대보험 공제는 생략했어요. 기준금에 못 미쳐도 월급에서 깎지 않아요(법으로 금지).'));
     var ok = el('button', 'mbtn', '받기'); c.appendChild(ok);
     ok.addEventListener('click', function () { G.money += pay; S.slips.push({ m: S.month, rev: S.monthRev, pay: pay }); S.month++; S.shift = 0; S.monthRev = 0; sc.hidden = true; MT.sound && MT.sound('coin'); nextShift(); });
-    sc.hidden = false; $('hud').hidden = true;
+    sc.hidden = false; $('hud').hidden = true; MT.fitScreen && MT.fitScreen(sc);
   }
   function pmt(P) { var r = RATE / 12; return Math.round(P * r / (1 - Math.pow(1 + r, -MONTHS)) / 10) * 10; }
   // a private driver's month: takings in, the loan, the instalments and the cover out
@@ -227,7 +227,7 @@
     var left = 0; S.loans.forEach(function (L) { left += L.pay * Math.max(0, L.left - 1); }); c.appendChild(el('div', 'note', '남은 상환액 약 ' + won(left) + ' · 대출 비율·금리·공제료는 게임 값이에요.'));
     var ok = el('button', 'mbtn', '내기'); c.appendChild(ok);
     ok.addEventListener('click', function () { G.money -= out; S.loans.forEach(function (L) { if (L.left > 0) L.left--; }); S.slips.push({ m: S.month, income: S.monthIncome, out: out }); S.month++; S.shift = 0; S.monthIncome = 0; sc.hidden = true; nextShift(); });
-    sc.hidden = false; $('hud').hidden = true;
+    sc.hidden = false; $('hud').hidden = true; MT.fitScreen && MT.fitScreen(sc);
   }
   function licenceState() {
     var paid = S.slips.length >= 1, clean = S.clean >= 10, down = Math.round(LICENSE * (1 - LOAN_SHARE)) + EDU + FUND;

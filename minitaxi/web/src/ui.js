@@ -4,7 +4,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); }, KEY = 'minitaxi.save.v1', cur = 's-title';
   var SV = window.SV = window.SV || {};
-  function show(id) { cur = id; ['s-title', 's-pause', 's-upd'].forEach(function (s) { $(s).hidden = s !== id; }); $('hud').hidden = id === 's-title' || id === 's-upd'; MT.paused = id !== null; $('cab').hidden = id === 's-title' || MT.view.mode !== 'cab'; }
+  function show(id) { cur = id; ['s-title', 's-pause', 's-upd'].forEach(function (s) { $(s).hidden = s !== id; }); if (id) setTimeout(function () { fitScreen($(id)); }, 0); $('hud').hidden = id === 's-title' || id === 's-upd'; MT.paused = id !== null; $('cab').hidden = id === 's-title' || MT.view.mode !== 'cab'; }
   function load() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }
   function save() { try { if (MT.G.car) localStorage.setItem(KEY, JSON.stringify(MT.save())); } catch (e) {} }
   var saved = load(); if (saved) { $('go-cont').hidden = false; $('go-cont').textContent = '이어서 운행 · ' + MT.won(saved.money || 0); }
@@ -27,7 +27,14 @@
   /* the HUD and menus are laid out for a phone held sideways (about 760 x 380); in a smaller window (split screen, a pop-up
      window) everything shrinks together, so the meter, buttons and map keep their places and stop overlapping */
   function fitUI() { var k = Math.min(1, innerWidth / 700, innerHeight / 360); k = Math.max(.45, k);
-    ['hud', 's-title', 's-pause', 's-upd'].forEach(function (id) { var e = $(id); if (e) e.style.zoom = k; }); MT.uiScale = k; }
+    ['hud', 's-title', 's-pause', 's-upd'].forEach(function (id) { var e = $(id); if (e) e.style.zoom = k; }); MT.uiScale = k;
+    document.querySelectorAll('section.scr').forEach(fitScreen); }
+  /* a menu taller than the screen (more buttons, a short phone held sideways) shrinks until it fits, instead of being cut */
+  function fitScreen(sc) {
+    if (!sc || sc.hidden) return; var card = sc.querySelector('.tcard, .card'); if (!card) return; var k = MT.uiScale || 1;
+    sc.style.zoom = k; var h = card.scrollHeight + 24, room = innerHeight / k; if (h > room) sc.style.zoom = Math.max(.4, k * room / h);
+  }
+  MT.fitScreen = fitScreen;
   addEventListener('resize', function () { MT.view.resize(); fitUI(); }); fitUI();
 
   // ---- driving: hold-buttons (several fingers at once) and the keyboard ----
@@ -92,6 +99,7 @@
     $('u-go').textContent = { notice: '지금 업데이트', down: '받는 중…', ready: '설치', installing: '설치 창을 확인해 주세요', error: '다시 확인' }[phase]; $('u-go').disabled = phase === 'down' || phase === 'installing';
     $('u-later').textContent = phase === 'down' ? '취소' : '나중에'; $('u-msg').textContent = msg || (phase === 'notice' ? '번 돈과 진행 상황은 그대로 남습니다.' : ''); show('s-upd'); }
   SV.upd = { on: function (ev, d) {
+    setTimeout(function () { fitScreen($('s-title')); }, 0);
     if (ev === 'checked') { upd.meta = d; $('up-state').textContent = d.newer ? '새 버전 ' + d.versionName + ' 이 있습니다' : '최신 버전입니다'; if (d.newer && cur === 's-title') updShow('notice'); }
     else if (ev === 'progress') { if (upd.phase === 'down') { $('u-fill').style.width = d.pct + '%'; $('u-msg').textContent = d.pct + '% · ' + kb(d.done) + ' / ' + kb(d.total); } }
     else if (ev === 'ready') updShow('ready'); else if (ev === 'installing') updShow('installing');
