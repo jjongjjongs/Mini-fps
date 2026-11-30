@@ -95,6 +95,13 @@
       if (q.st === 'cross') return true; if (q.st === 'wait' && (!s2 || s2[q.cw.c.cross] === 'G')) return true; }
     return false;
   }
+  /* 비보호 좌회전: is anything coming the other way - going straight or right - in the box or about to reach it? */
+  function oncoming(n, J) {
+    var od = (n.d + 2) % 4, fx = DX[od], fy = DY[od], hw = (J.x1 - J.x0 + 1) / 2 + .8;
+    var near = function (x, y, v) { var along = (J.cx - x) * fx + (J.cy - y) * fy, side = Math.abs((J.cx - x) * fy - (J.cy - y) * fx); return side < hw && along > -hw && along < hw + 1 + v * 2.2 && v > .2; };
+    for (var i = 0; i < G.npcs.length; i++) { var o = G.npcs[i]; if (o === n || o.d !== od || o.turn === -1) continue; if (near(o.x, o.y, o.v)) return true; }
+    var p = G.car, pd = ((Math.round(p.a / (Math.PI / 2)) % 4) + 4) % 4; return pd === od && near(p.x, p.y, Math.abs(p.v));
+  }
   function mayGo(n, J, stopAt, dt) {
     if (!boxClear(n, J)) return false;
     if (!J.sig) return true;
@@ -103,6 +110,7 @@
        the turn passes (the near one and the one on the street turned into); on red, a full stop at the line first, then go */
     if (n.turn === 1) { if (rightPeds(n, J)) { n.rstop = 0; return false; } if (st === 'G') return true; if (n.v < .05) n.rstop = (n.rstop || 0) + dt; return n.rstop > 1.2; }
     if (n.turn === -1 && J.kind === 'AA') return st === 'L' || (st === 'LY' && close);
+    if (n.turn === -1 && J.unprot) return (st === 'G' || (st === 'Y' && close)) && !oncoming(n, J);   /* 비보호: on the green, after the oncoming traffic */
     return st === 'G' || (st === 'Y' && close);
   }
   function updNpc(n, dt) {
@@ -286,7 +294,10 @@
     var id = C.jid[Math.floor(p.y) * N + Math.floor(p.x)];
     if (id >= 0 && G.inJ !== id) { var J = C.junc[id], dir = ((Math.round(p.a / (Math.PI / 2)) % 4) + 4) % 4; G.entry = J.sig ? { st: sigOf(J)[dir % 2 ? 'ew' : 'ns'], a: p.a } : null; }
     if (id < 0 && G.inJ >= 0 && G.entry) { var d = ((p.a - G.entry.a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-      if (G.entry.st === 'R' && !(d > Math.PI / 4 && d < Math.PI * .8)) { G.money -= FINE_RED; G.fines = (G.fines || 0) + 1; if (p.occ) p.occ.red = (p.occ.red || 0) + 1; MT.career && MT.career.fine(FINE_RED); toast('신호위반 · 무인 단속 카메라에 찍혔습니다 · 과태료 ' + MT.won(FINE_RED), 3.5); MT.ui && MT.ui.flash && MT.ui.flash(); MT.sound && MT.sound('camera'); }
+      var right = d > Math.PI / 4 && d < Math.PI * .8, left = d < -Math.PI / 4 && d > -Math.PI * .8, J0 = C.junc[G.inJ], st0 = G.entry.st;
+      /* where there is a left arrow: no left on the straight green, no straight on the arrow (it is a red for going straight) */
+      var wrong = st0 === 'R' && !right ? '신호위반' : J0 && J0.kind === 'AA' && left && st0 === 'G' ? '좌회전 신호위반 · 좌회전은 화살표가 켜질 때' : J0 && J0.kind === 'AA' && !left && !right && (st0 === 'L' || st0 === 'LY') ? '신호위반 · 좌회전 화살표에 직진' : '';
+      if (wrong) { G.money -= FINE_RED; G.fines = (G.fines || 0) + 1; if (p.occ) p.occ.red = (p.occ.red || 0) + 1; MT.career && MT.career.fine(FINE_RED); toast(wrong + ' · 무인 단속 카메라에 찍혔습니다 · 과태료 ' + MT.won(FINE_RED), 3.5); MT.ui && MT.ui.flash && MT.ui.flash(); MT.sound && MT.sound('camera'); }
       G.entry = null; }
     G.inJ = id;
   }

@@ -148,8 +148,11 @@
     C.junc.forEach(function (J) {
       if (J.kind === 'LL') { J.sig = false; return; } J.sig = true;
       var walk = function (axis) { var m = 0; J.cw.forEach(function (c) { if (c.cross === axis) m = Math.max(m, c.len * 5); }); return m ? 7 + m : 0; };
+      /* avenue crossings: straight first, then a protected left arrow (the police's "선직진 후좌회전" order); the arrow was 6 s,
+         two or three cars - now 12 s. Avenue x side street: no arrow, so a 비보호 좌회전 sign - left on the green, giving way */
+      J.unprot = J.kind === 'AL';
       if (J.kind === 'AA') { var gNS = Math.max(15, walk('ns')), gEW = Math.max(15, walk('ew'));
-        J.ph = [[gNS, 'G', 'R'], [3, 'Y', 'R'], [6, 'L', 'R'], [2, 'LY', 'R'], [2, 'R', 'R'], [gEW, 'R', 'G'], [3, 'R', 'Y'], [6, 'R', 'L'], [2, 'R', 'LY'], [2, 'R', 'R']]; }
+        J.ph = [[gNS, 'G', 'R'], [3, 'Y', 'R'], [12, 'L', 'R'], [2, 'LY', 'R'], [2, 'R', 'R'], [gEW, 'R', 'G'], [3, 'R', 'Y'], [12, 'R', 'L'], [2, 'R', 'LY'], [2, 'R', 'R']]; }
       else { var main = J.hArt ? 'ew' : 'ns', gMain = Math.max(18, walk(main)), gMin = Math.max(10, walk(main === 'ns' ? 'ew' : 'ns'));
         var a1 = main === 'ns' ? [gMain, 'G', 'R'] : [gMain, 'R', 'G'], a2 = main === 'ns' ? [3, 'Y', 'R'] : [3, 'R', 'Y'], b1 = main === 'ns' ? [gMin, 'R', 'G'] : [gMin, 'G', 'R'], b2 = main === 'ns' ? [3, 'R', 'Y'] : [3, 'Y', 'R'];
         J.ph = [a1, a2, [2, 'R', 'R'], b1, b2, [2, 'R', 'R']]; }

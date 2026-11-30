@@ -235,13 +235,19 @@
   // there is no arrow), hung from an arm over the lanes on the far side of the junction, facing the oncoming lanes.
   // People's signals: a red standing figure over a green walking one, on a post at each end of a crosswalk, facing across;
   // the green one blinks in its last seconds. Lamps are instanced and recoloured each frame from the junction's plan.
-  var lampsC = [], lampsP = [], imC = null, imA = null, imP = null, DXY = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+  var plates = [], lampsC = [], lampsP = [], imC = null, imA = null, imP = null, DXY = [[0, -1], [1, 0], [0, 1], [-1, 0]];
   function lampTexOf(kind) {
     var c = MT.canvas(16, 16), x = c.x; x.fillStyle = '#000'; x.fillRect(0, 0, 16, 16); x.fillStyle = '#fff';
     if (kind === 'disc') { x.beginPath(); x.arc(8, 8, 6.5, 0, 6.3); x.fill(); }
     else if (kind === 'arrow') { x.beginPath(); x.moveTo(2, 8); x.lineTo(8, 2); x.lineTo(8, 6); x.lineTo(14, 6); x.lineTo(14, 10); x.lineTo(8, 10); x.lineTo(8, 14); x.closePath(); x.fill(); }
     else if (kind === 'stand') { x.fillRect(7, 2, 3, 3); x.fillRect(5, 5, 7, 5); x.fillRect(6, 10, 2, 5); x.fillRect(9, 10, 2, 5); }
     else if (kind === 'walk') { x.fillRect(7, 1, 3, 3); x.fillRect(6, 4, 4, 5); x.fillRect(4, 5, 2, 3); x.fillRect(10, 6, 2, 3); x.fillRect(5, 9, 2, 3); x.fillRect(4, 12, 2, 3); x.fillRect(9, 9, 2, 3); x.fillRect(10, 12, 2, 3); }
+    return tex(c.c);
+  }
+  function unprotTex() {
+    var c = MT.canvas(40, 48), x = c.x; x.fillStyle = '#fff'; x.fillRect(0, 0, 40, 48); x.fillStyle = '#1d5fbf'; x.fillRect(2, 2, 36, 44);
+    x.fillStyle = '#fff'; x.fillRect(22, 11, 6, 20); x.fillRect(13, 11, 15, 6); x.beginPath(); x.moveTo(5, 14); x.lineTo(15, 5); x.lineTo(15, 23); x.closePath(); x.fill();   // the left-turn arrow
+    x.font = '12px Galmuri11, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('비보호', 20, 39);
     return tex(c.c);
   }
   function buildSignals(lm) {
@@ -261,6 +267,8 @@
         var kinds = n === 4 ? ['R', 'Y', 'A', 'G'] : ['R', 'Y', 'G'];
         kinds.forEach(function (k, i) { var o = (i - (n - 1) / 2) * .64, lx = hx + r[0] * o - f[0] * .24, lz = hz + r[1] * o - f[1] * .24;   // red on the driver's left; facing back down the lanes
           lampsC.push({ J: J, axis: d % 2 ? 'ew' : 'ns', k: k, x: lx, z: lz, rot: Math.atan2(-f[0], -f[1]) }); });
+        /* 비보호 좌회전 sign (지시표지 329: blue, a white left-turn arrow, the word 비보호) under the lights, where a left is possible */
+        if (J.unprot && J.arm['nesw'[(d + 3) % 4]]) plates.push({ x: hx - f[0] * .2, y: 4.1, z: hz - f[1] * .2, rot: Math.atan2(-f[0], -f[1]) });
       });
       J.cw.forEach(function (c) { [[c.a, c.b], [c.b, c.a]].forEach(function (e) {
         var X = e[0][0] * M, Z = e[0][1] * M, dx = e[1][0] - e[0][0], dz = e[1][1] - e[0][1], l = Math.hypot(dx, dz); dx /= l; dz /= l;
@@ -273,6 +281,8 @@
     var mk = function (list, geo, texK, flt) { var sub = list.filter(flt); if (!sub.length) return null; var m = new THR.InstancedMesh(geo, new THR.MeshBasicMaterial({ map: lampTexOf(texK) }), sub.length), mt = new THR.Matrix4(), q = new THR.Quaternion(), up = new THR.Vector3(0, 1, 0), one = new THR.Vector3(1, 1, 1);
       sub.forEach(function (L, i) { q.setFromAxisAngle(up, L.rot); mt.compose(new THR.Vector3(L.x, L.y || 5.45, L.z), q, one); m.setMatrixAt(i, mt); m.setColorAt(i, dark); L.i = i; L.m = m; }); scene.add(m); return m; };
     imC = mk(lampsC, cg, 'disc', function (L) { return L.k !== 'A'; }); imA = mk(lampsC, cg, 'arrow', function (L) { return L.k === 'A'; });
+    if (plates.length) { var pm = new THR.InstancedMesh(new THR.BoxGeometry(1.5, 1.8, .05), (function () { var g = new THR.MeshBasicMaterial({ color: 0x8a9098 }), f = new THR.MeshBasicMaterial({ map: unprotTex() }); return [g, g, g, g, f, g]; })(), plates.length)   /* the face to the driver; a plain grey back */, m4 = new THR.Matrix4(), q4 = new THR.Quaternion(), up4 = new THR.Vector3(0, 1, 0), one4 = new THR.Vector3(1, 1, 1);
+      plates.forEach(function (L, i) { q4.setFromAxisAngle(up4, L.rot); m4.compose(new THR.Vector3(L.x, L.y, L.z), q4, one4); pm.setMatrixAt(i, m4); }); scene.add(pm); }
     mk(lampsP, pg, 'stand', function (L) { return L.k === 'stand'; }); mk(lampsP, pg, 'walk', function (L) { return L.k === 'walk'; });
   }
   var LC = { R: new THR.Color(0xff3a2a), Y: new THR.Color(0xffc21a), A: new THR.Color(0x3cff78), G: new THR.Color(0x3cff78), off: new THR.Color(0x2a2a2a), pr: new THR.Color(0xff3a2a), pg: new THR.Color(0x3cff78) };
