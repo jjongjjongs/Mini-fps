@@ -289,7 +289,7 @@
   }
   // ---- one step of the world ----
   function step(dt) {
-    G.clock += dt * (MT.career ? MT.career.rate() : 20 / 60);   /* career.js: a shift of ten hours passes in ten real minutes */
+    G.clock += dt * (MT.career ? MT.career.rate() : 20 / 60);   /* career.js: a shift of ten hours passes in twenty real minutes */
     if (MT.career) MT.career.tick(dt);
     weather(dt);
     G.sigT = (G.sigT || 0) + dt; sigStep++; G.nearFare = nearestFare();

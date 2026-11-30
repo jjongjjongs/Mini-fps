@@ -8,7 +8,7 @@
 // The monthly target (기준금) and the bonus share differ from company to company and are not published: the values below
 // are the game's own (TARGET, SHARE). Tax and social insurance are left out of the payslip.
 //
-// A shift is ten hours, day (07-17) or night (19-05) in turn, as Seoul's two-shift companies run; it passes in ten real
+// A shift is ten hours, day (07-17) or night (19-05) in turn, as Seoul's two-shift companies run; it passes in twenty real
 // minutes. Twenty shifts make a month. The company pays the LPG (fuel is a company cost under 전액관리제); fines are the
 // driver's. Passengers rate each ride out of five (Kakao T lets them, and uses the rating when it hands out calls): hard
 // braking, knocks and red lights lose stars, a clean, pleasant car gains them; a good average brings more calls.
@@ -19,7 +19,7 @@
 // prices are typical shop prices, not from a published list.
 'use strict';
 (function () {
-  var BASE = 2156880, TARGET = 600000, SHARE = .6, SHIFTS = 20, START_SAVINGS = 300000;
+  var BASE = 2156880, TARGET = 1200000, SHARE = .6, SHIFTS = 20, START_SAVINGS = 300000;
   var PAY_SCALE = 2;   /* the game pays twice the real wage (base and bonus), so saving up does not take months of play */
   /* The private (개인) taxi. Seoul issues no new licences, so one is bought from a holder: about 115 million won (April
      2026, brokers' reports; Seoul publishes yearly transfer prices). Buyers need a taxi driving qualification and five
@@ -29,9 +29,10 @@
      are halved; the game asks for a month on the company's payroll and ten shifts running without a knock or a red
      light; the licence is 80 % on loan at 3 % a year over 60 months and the car on 60-month instalments (game values),
      the mutual-fund cover 80,000 won a month (a game value).
-     A shift is ten hours squeezed into ten minutes, so far fewer passengers ride than in a real day: a private driver's
-     takings are counted DAY_K times over. DAY_K = 15: Seoul's 2025 company-taxi wage model sets the monthly takings
-     target at 4.6 million won (2025 labour-management model, as reported), about 7.7 times the game's 600,000, times the
+     A shift is ten hours squeezed into twenty minutes (it was ten; a long fare to another town needs the time), so far
+     fewer passengers ride than in a real day: a private driver's takings are counted DAY_K times over. DAY_K = 7.5 (15
+     when a shift was ten minutes, halved with twice the time to earn in): Seoul's 2025 company-taxi wage model sets the monthly takings
+     target at 4.6 million won (2025 labour-management model, as reported), about 3.8 times the game's 1,200,000 (600,000 for ten-minute shifts), times the
      game's doubling of wages. Fuel bought as a private driver is counted the same way, at half price. */
   /* Home. As a private driver you park in front of where you live and start each shift there. You start in a one-room
      flat on monthly rent and may move up. Seoul prices: a one-room flat in a villa, 10 million deposit and 640,000 won a
@@ -55,7 +56,7 @@
      running cars pays as it does not quite in reality). */
   var CO_CARS = 5, CO_PRICE = 140000000, CAR_SLOT = 23000000, DAY_IN = 163450, DAY_COST = 145006, IDLE_K = .2, COST_K = .75;
   var NAMES = ['김민수', '이영호', '박정훈', '최성민', '정재원', '강동현', '조현우', '윤상철', '장미경', '임수진', '한지훈', '오세영', '서태윤', '신동욱', '권혁준', '황보람', '안재석', '송민호', '전경희', '홍길수'];
-  var LICENSE = 115000000, EDU = 520000, FUND = 2500000, LOAN_SHARE = .8, RATE = .03, MONTHS = 60, INSURE = 80000, DAY_K = 15;
+  var LICENSE = 115000000, EDU = 520000, FUND = 2500000, LOAN_SHARE = .8, RATE = .03, MONTHS = 60, INSURE = 80000, DAY_K = 7.5, MIN_PER_SEC = .5;
   var G = MT.G, $ = function (id) { return document.getElementById(id); };
   var ITEMS = [
     // interior: a company driver may fit these
@@ -143,7 +144,7 @@
       if (MT.view.rebuildMe) MT.view.rebuildMe();
     },
     save: function () { return S; },
-    rate: function () { return S && S.stage === 'company' && S.mode === 'tycoon' ? tycSpeed : 1; },   // game minutes per real second: ten hours in ten minutes (faster in the tycoon view)
+    rate: function () { return MIN_PER_SEC * (S && S.stage === 'company' && S.mode === 'tycoon' ? tycSpeed : 1); },   // game minutes per real second: ten hours in twenty minutes (faster in the tycoon view)
     companyPaysFuel: function () { return S && S.stage === 'corp'; },
     fuelCost: function (c) { var v = Math.round(c * DAY_K * PRICE_SCALE / 10) * 10; if (S) S.shiftFuel += v; return v; },   // a private driver pays, counted like the takings
     knock: function () { if (S) S.shiftKnocks++; },
@@ -204,7 +205,7 @@
         if (co.best) c.appendChild(el('div', 'note', '오늘 가장 많이 번 기사: ' + co.best.name + ' (' + won(co.best.inc) + ')'));
         co.events.slice(0, 3).forEach(function (e) { c.appendChild(el('div', 'note', '<span style="color:#ffd27a">' + e + '</span>')); }); }
       c.appendChild(el('div', 'row', '<span>이번 달 수입 누적</span><span>' + won(S.monthIncome) + '</span>'));
-      c.appendChild(el('div', 'note', '게임 근무 10분이 실제 10시간이라 손님 수가 실제 하루보다 훨씬 적어요. 그래서 받은 요금을 ' + DAY_K + '배로 셈해요.'));
+      c.appendChild(el('div', 'note', '게임 근무 20분이 실제 10시간이라 손님 수가 실제 하루보다 훨씬 적어요. 그래서 받은 요금을 ' + DAY_K + '배로 셈해요.'));
     } else {
       c.appendChild(el('div', 'row', '<span>오늘 운송수입 (회사 입금)</span><span class="big">' + won(day) + '</span>'));
       c.appendChild(el('div', 'row', '<span>이번 달 누적 / 기준금</span><span>' + won(S.monthRev) + ' / ' + won(TARGET) + '</span>'));
