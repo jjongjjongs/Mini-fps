@@ -102,8 +102,15 @@
         var bc = rgb(b.band || '#5b8cc2'); misc.box(X0 - .1, H - 2.4, Z0 - .1, X1 + .1, H, Z1 + .1, bc, 1, 1, 'nsew'); misc.box(X1 - 3, 0, Z0 - .1, X1 + .1, H, Z1 + .1, bc, 1, 1, 'nsew');
         var nr = labels.add(String(b.no || 101), '#ffffff', b.band || '#5b8cc2', 12); ['n', 's', 'w'].forEach(function (f) { faceLabel(nr, f, f === 'w' ? X0 : X0, Z0, f === 'w' ? X1 : X0 + 14, Z1, H - 2.3, 5, 2.2); });
         misc.box(X0 + 3, H, Z0 + 2, X0 + 7, H + 2.6, Z1 - 2, rgb('#c9ccce')); misc.box(X1 - 9, H, Z0 + 2, X1 - 5, H + 2.6, Z1 - 2, rgb('#c9ccce'));
+        /* the balconies of a Korean apartment block: a parapet band every floor across the long sunny face, standing out
+           of the wall so each floor throws a line of shadow (the look of the 1990s-2000s blocks) */
+        var bw = MT.shade(col, .12), bwl = rgb(bw), bwd = rgb(MT.shade(col, -.18));
+        for (var fy = fl; fy < H - 2.6; fy += fl) { if (X1 - X0 >= Z1 - Z0) { misc.box(X0 + .4, fy - .12, Z1, X1 - 3.4, fy, Z1 + .9, bwd); misc.box(X0 + .4, fy, Z1 + .78, X1 - 3.4, fy + 1.0, Z1 + .9, bwl); }
+          else { misc.box(X1, fy - .12, Z0 + .4, X1 + .9, fy, Z1 - .4, bwd); misc.box(X1 + .78, fy, Z0 + .4, X1 + .9, fy + 1.0, Z1 - .4, bwl); } }
       } else if (b.kind === 'office') {
         part('f' + col + 'off', facadeMat('office', col)).box(X0, 0, Z0, X1, H, Z1, null, bay, fl, 'nsew');
+        var pc = rgb(MT.shade(col, -.22)); [[X0, Z0], [X1, Z0], [X0, Z1], [X1, Z1]].forEach(function (q) { misc.box(q[0] - .35, 0, q[1] - .35, q[0] + .35, H + .3, q[1] + .35, pc); });   // corner piers
+        misc.box(X0 - .25, 0, Z0 - .25, X1 + .25, 4.4, Z1 + .25, rgb(MT.shade(col, -.35)), 1, 1, 'nsew');   // a darker, deeper lobby floor
         misc.box(X0, H, Z0, X1, H + .8, Z0 + .5, rgb(MT.shade(col, -.3))); misc.box(X0, H, Z1 - .5, X1, H + .8, Z1, rgb(MT.shade(col, -.3)));
         for (var k = 0; k < 3; k++) { var ux = X0 + 3 + R() * (X1 - X0 - 8), uz = Z0 + 3 + R() * (Z1 - Z0 - 7); misc.box(ux, H, uz, ux + 3, H + 1.6, uz + 2.2, rgb('#d7dadd')); }
         misc.box((X0 + X1) / 2 - 3, H, (Z0 + Z1) / 2 - 3, (X0 + X1) / 2 + 3, H + 4, (Z0 + Z1) / 2 + 3, rgb('#aab0b6'));
@@ -111,6 +118,10 @@
         part('f' + col + 'vil', facadeMat('villa', col)).box(X0, 0, Z0, X1, H, Z1, null, bay, fl, 'nsew');
         misc.box(X0, H, Z0, X1, H + .7, Z0 + .3, rgb('#e8e2d2')); misc.box(X0, H, Z1 - .3, X1, H + .7, Z1, rgb('#e8e2d2'));
         misc.box(X1 - 4, H, Z0 + 1, X1 - 1.5, H + 2, Z0 + 3.5, rgb('#3f7fb8'));   // the blue water tank on a villa roof
+        var vf = fc[0] || 's';   // small balconies with railings on the street side, one per flat above the ground floor
+        for (var vy = fl; vy < H - 1.5; vy += fl) [.3, .7].forEach(function (q) { var bwid = 2.4, rail = rgb('#3a3e44'), slab = rgb('#d8d2c4');
+          if (vf === 's' || vf === 'n') { var cx = X0 + (X1 - X0) * q, zz = vf === 's' ? Z1 : Z0 - .7; misc.box(cx - bwid / 2, vy - .1, zz, cx + bwid / 2, vy + .05, zz + .7, slab); misc.box(cx - bwid / 2, vy + .05, vf === 's' ? zz + .64 : zz, cx + bwid / 2, vy + .95, vf === 's' ? zz + .7 : zz + .06, rail); }
+          else { var cz = Z0 + (Z1 - Z0) * q, xx = vf === 'e' ? X1 : X0 - .7; misc.box(xx, vy - .1, cz - bwid / 2, xx + .7, vy + .05, cz + bwid / 2, slab); misc.box(vf === 'e' ? xx + .64 : xx, vy + .05, cz - bwid / 2, vf === 'e' ? xx + .7 : xx + .06, vy + .95, cz + bwid / 2, rail); } });
         misc.box((X0 + X1) / 2 - 1, 0, Z1, (X0 + X1) / 2 + 1, 2.4, Z1 + .1, rgb('#5a3d2c'));
       } else {
         part('f' + col + b.kind, facadeMat('plain', col)).box(X0, 0, Z0, X1, H, Z1, null, 4, 3.4, 'nsew');
@@ -255,19 +266,11 @@
     Object.keys(chunks).forEach(function (k) { if (want[k]) return; var m = chunks[k]; scene.remove(m); m.material.map.dispose(); m.material.dispose(); m.geometry.dispose(); delete chunks[k]; });
   }
 
-  // ---------- cars: box models, built once per kind and colour; the front is -Z ----------
-  V.carGeo = function (kind, col) {
-    var key = kind + col; if (carGeo[key]) return carGeo[key]; var g = new GB(), bc = rgb(col), dk = rgb('#1d2025'), gl = rgb('#5f8fb0'), w, l, h;
-    if (kind === 'bus') { w = 1.25; l = 5.5; g.box(-w, .35, -l, w, 3.1, l, bc); g.box(-w - .02, 1.5, -l + .6, w + .02, 2.6, l - .4, gl, 1, 1, 'ew'); g.box(-w + .1, 1.4, -l - .02, w - .1, 2.7, -l + .2, gl, 1, 1, 'n'); g.box(-w, 3.1, -l + 1, w, 3.3, l - 1, rgb('#c9cdd2')); }
-    else if (kind === 'truck') { w = .95; l = 2.6; g.box(-w, .35, -l, w, 2.2, -l + 1.6, bc); g.box(-w + .05, 1.3, -l - .02, w - .05, 2, -l + .3, gl, 1, 1, 'nw e'.replace(' ', '')); g.box(-w, .5, -l + 1.7, w, .9, l, rgb('#b9bcc0')); g.box(-w, .9, -l + 1.7, -w + .08, 1.4, l, rgb('#9da1a6')); g.box(w - .08, .9, -l + 1.7, w, 1.4, l, rgb('#9da1a6')); g.box(-w, .9, l - .08, w, 1.4, l, rgb('#9da1a6')); }
-    else { w = .9; l = 2.3; g.box(-w, .3, -l, w, .95, l, bc); g.box(-w + .12, .95, -l + 1.1, w - .12, 1.5, l - .6, gl); g.box(-w + .16, 1.5, -l + 1.3, w - .16, 1.56, l - .8, bc);
-      g.box(-w + .1, .55, -l - .02, -w + .5, .8, -l, rgb('#fff3b0')); g.box(w - .5, .55, -l - .02, w - .1, .8, -l, rgb('#fff3b0')); g.box(-w + .1, .6, l, -w + .5, .8, l + .02, rgb('#d8342c')); g.box(w - .5, .6, l, w - .1, .8, l + .02, rgb('#d8342c'));
-      if (kind === 'taxi') { g.box(-.38, 1.56, -.15, .38, 1.95, .25, rgb('#f7f3e6')); g.box(-.38, 1.56, .25, .38, 1.66, .3, rgb('#e0a03a')); g.box(-w - .01, .55, -l + 1.2, w + .01, .65, l - .9, rgb('#3a2a1a'), 1, 1, 'ew'); } }
-    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (s) { var wx = s[0] * (w - .05), wz = s[1] * (l - (kind === 'bus' ? 1.2 : .7)); g.box(wx - .18, 0, wz - .38, wx + .18, .72, wz + .38, dk); });
-    carGeo[key] = { geo: g.geo(), len: l * 2, wid: w * 2 }; return carGeo[key];
-  };
-  function carMesh(kind, col) { if (kind === 'taxi' || kind === 'car') { var g = MT.carModel(kind, col); scene.add(g); return g; } var cg = V.carGeo(kind, col), m = new THR.Mesh(cg.geo, mats.misc); m.castShadow = true; m.add(kind === 'bus' ? MT.contactShadow(2.5, 11) : MT.contactShadow(1.9, 5.2)); scene.add(m); return m; }   /* sedans: the painted model (cars.js); buses and trucks: box models */
-  V.carLen = function (kind) { return kind === 'bus' ? 11 : kind === 'truck' ? 5.2 : 4.9; };
+  // ---------- cars: the painted models of cars.js (sedans, SUVs, light cars, taxis, city buses, one-ton trucks) ----------
+  var BODIES = ['sedan', 'sedan', 'suv', 'suv', 'small'];
+  function bodyOf(o, seed) { if (!o.body) o.body = BODIES[Math.abs(Math.floor(seed)) % BODIES.length]; return o.body; }
+  function carMesh(kind, col, body) { var g = MT.carModel(kind, col, body); scene.add(g); return g; }
+  V.carLen = function (kind, body) { return MT.carSize(kind, body).L; };
 
   // ---------- people and markers: pixel sprites that always face the camera ----------
   function spriteTex(c) { var t = pedTex.get(c); if (!t) { t = tex(c); pedTex.set(c, t); } return t; }
@@ -282,11 +285,20 @@
 
   // ---------- day and night ----------
   function nightK(clock) { var h = (clock / 60) % 24; return h < 5 ? 1 : h < 6.5 ? 1 - (h - 5) / 1.5 : h < 18.5 ? 0 : h < 20 ? (h - 18.5) / 1.5 : 1; }
-  var skyDay = new THR.Color(0x9cc4e4), skyDusk = new THR.Color(0xe8a070), skyNight = new THR.Color(0x0d1428), tmpC = new THR.Color();
+  /* the sky: deeper blue overhead fading to the haze colour at the horizon (the fog colour), so distant blocks melt into it */
+  var dome = null;
+  function skyDome(hz, nk) {
+    if (!dome) { dome = new THR.Mesh(new THR.SphereGeometry(450, 16, 10), new THR.ShaderMaterial({ side: THR.BackSide, depthWrite: false, fog: false,
+      uniforms: { top: { value: new THR.Color() }, hz: { value: new THR.Color() } },
+      vertexShader: 'varying float h; void main() { h = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: 'uniform vec3 top, hz; varying float h; void main() { float k = smoothstep(0., .55, h); gl_FragColor = vec4(mix(hz, top, k), 1.); }' })); dome.renderOrder = -10; dome.frustumCulled = false; scene.add(dome); }
+    dome.material.uniforms.hz.value.copy(hz); dome.material.uniforms.top.value.setRGB(.32, .55, .86).lerp(new THR.Color(0x050914), nk); dome.position.copy(cam.position);
+  }
+  var skyDay = new THR.Color(0xb9d4ea), skyDusk = new THR.Color(0xe8a070), skyNight = new THR.Color(0x0d1428), tmpC = new THR.Color();
   function light(G) {
     var nk = nightK(G.clock), h = (G.clock / 60) % 24, dusk = Math.max(0, 1 - Math.abs(h - 19) / 1.3) + Math.max(0, 1 - Math.abs(h - 5.8) / 1.1);
-    tmpC.copy(skyDay).lerp(skyNight, nk).lerp(skyDusk, Math.min(.6, dusk * .6)); scene.background = tmpC.clone(); scene.fog.color.copy(tmpC);
-    hemi.intensity = .75 - nk * .5; sun.intensity = .95 * (1 - nk) + .05; sun.color.setHex(dusk > .2 ? 0xffc890 : 0xfff1d6);
+    tmpC.copy(skyDay).lerp(skyNight, nk).lerp(skyDusk, Math.min(.6, dusk * .6)); scene.background = tmpC.clone(); scene.fog.color.copy(tmpC); skyDome(tmpC, nk);
+    hemi.intensity = .58 - nk * .36; sun.intensity = 1.2 * (1 - nk) + .05;   /* a stronger sun against a weaker sky fill: sunny and shaded walls differ, so the blocks read as solid */ sun.color.setHex(dusk > .2 ? 0xffc890 : 0xfff1d6);
     var ang = ((h - 6) / 12) * Math.PI; sun.position.set(camLook.x + Math.cos(ang) * 120, 60 + Math.max(0, Math.sin(ang)) * 160, camLook.z - 80); sun.target.position.copy(camLook);
     var e = nk * 1.1; Object.keys(mats).forEach(function (k) { var m = mats[k]; if (m && m.userData && m.userData.night) m.emissiveIntensity = e; }); mats.label.emissiveIntensity = .15 + nk * .8;
     mats.lampHead.color.setHex(nk > .3 ? 0xfff0b8 : 0x8a8a80);
@@ -346,7 +358,7 @@
     if (!me) me = carMesh('taxi', '#e8913a'); me.position.set(X, 0, Z); me.rotation.y = -p.ra; me.visible = V.mode !== 'cab';
     if (me.userData.forHire) me.userData.forHire.visible = !p.occ;
     // traffic
-    var live = new Set(); G.npcs.forEach(function (n) { var m = objs.npc.get(n); if (!m) { m = carMesh(n.kind, n.col); objs.npc.set(n, m); } m.position.set(n.x * M, 0, n.y * M); m.rotation.y = -n.ra; live.add(n); });
+    var live = new Set(); G.npcs.forEach(function (n) { var m = objs.npc.get(n); if (!m) { m = carMesh(n.kind, n.col, n.body); objs.npc.set(n, m); } m.position.set(n.x * M, 0, n.y * M); m.rotation.y = -n.ra; live.add(n); });
     objs.npc.forEach(function (m, n) { if (!live.has(n)) { scene.remove(m); objs.npc.delete(n); } });
     // people
     live = new Set(); G.peds.forEach(function (q) { var s = objs.ped.get(q); if (!s) { s = pedSprite(q.sp); objs.ped.set(q, s); } s.position.set(q.x * M, 0, q.y * M); var fr = q.sp[q.v > .05 ? 1 + (Math.floor(q.t * 4) & 1) : 0]; if (s.material.map !== spriteTex(fr)) s.material.map = spriteTex(fr); live.add(q); });
@@ -354,7 +366,7 @@
     // parked cars near the taxi (the city has a few thousand; only those within ~120 m are built)
     if (!V.parkT || performance.now() - V.parkT > 400) { V.parkT = performance.now(); objs.park = objs.park || new Map();
       C.parked.forEach(function (q) { var near = Math.abs(q.x - p.x) < 24 && Math.abs(q.y - p.y) < 24, m = objs.park.get(q);
-        if (near && !m) { m = MT.carModel('car', q.col); m.position.set(q.x * M, 0, q.y * M); m.rotation.y = q.a; scene.add(m); objs.park.set(q, m); }
+        if (near && !m) { m = MT.carModel('car', q.col, bodyOf(q, q.x * 7 + q.y * 13)); m.position.set(q.x * M, 0, q.y * M); m.rotation.y = q.a; scene.add(m); objs.park.set(q, m); }
         else if (!near && m) { scene.remove(m); objs.park.delete(q); } }); }
     // waiting fares: a waving person and a yellow badge above
     live = new Set(); G.fares.forEach(function (f) { var o = objs.fare.get(f); if (!o) { o = { s: pedSprite(f.sp), b: new THR.Sprite(new THR.SpriteMaterial({ map: badge, depthTest: false, fog: false })) }; o.b.scale.set(1.6, 1.95, 1); o.b.renderOrder = 8; scene.add(o.b); objs.fare.set(f, o); }
@@ -368,6 +380,7 @@
     paintSignals();
     placeCam(G, dt); light(G); draw();
   };
+  V.add = function (o) { scene.add(o); return o; };   // tests: put a model in the scene
   V.px = function (k, x, y) { var c = chunks[k].material.map.image; return Array.from(c.getContext('2d').getImageData(x, y, 1, 1).data); };
   V.shot = function (px, py, pz, lx, ly, lz) { var f = scene.fog; scene.fog = null; cam.position.set(px, py, pz); cam.lookAt(lx, ly, lz); cam.updateProjectionMatrix(); draw(); scene.fog = f; };   // tests: a picture from anywhere, no fog
   V.debug = function () { return { chunks: Object.keys(chunks).map(function (k) { var m = chunks[k]; return k + ':' + (scene.children.indexOf(m) >= 0) + ':' + m.position.x + ',' + m.position.z + ':' + (m.material.map && m.material.map.image.width); }), n: scene.children.length }; };

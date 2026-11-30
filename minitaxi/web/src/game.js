@@ -52,7 +52,8 @@
       if (G.npcs.some(function (n) { return Math.abs(n.x - x - .5) < 2 && Math.abs(n.y - y - .5) < 2; })) continue;
       var roll = Math.random(), kind = roll < .06 ? 'bus' : roll < .14 ? 'truck' : roll < .3 ? 'taxi' : 'car';   /* city buses (green and blue), small blue trucks, other taxis */
       var col = kind === 'bus' ? (Math.random() < .5 ? '#3b9b48' : '#2f6fc0') : kind === 'truck' ? '#2f5fae' : kind === 'taxi' ? '#d9dde0' : NPC_COL[(Math.random() * NPC_COL.length) | 0];
-      G.npcs.push({ x: x + .5, y: y + .5, d: o[0], v: 0, max: 2.2 + Math.random() * .8, kind: kind, col: col, ra: o[0] * Math.PI / 2, turn: null, len: MT.view.carLen(kind) / TILE_M, wait: 0 }); return;
+      var body = kind === 'car' ? ['sedan', 'sedan', 'suv', 'suv', 'small'][(Math.random() * 5) | 0] : null;   /* private cars: sedans, SUVs and light cars */
+      G.npcs.push({ x: x + .5, y: y + .5, d: o[0], v: 0, max: 2.2 + Math.random() * .8, kind: kind, col: col, body: body, ra: o[0] * Math.PI / 2, turn: null, len: MT.view.carLen(kind, body) / TILE_M, wait: 0 }); return;
     }
   }
   // ---- signals: each junction runs its own plan (city.js) in real seconds, from its own offset ----
@@ -194,7 +195,11 @@
     var dx = Math.sin(p.a) * p.v * dt, dy = -Math.cos(p.a) * p.v * dt, hit = false;
     var corners = function (x, y) { var s = Math.sin(p.a), co = Math.cos(p.a), out = []; [[-.26, -.52], [.26, -.52], [-.26, .52], [.26, .52]].forEach(function (q) { out.push([x + q[0] * co - q[1] * s, y + q[0] * s + q[1] * co]); }); return out; };
     var nx = p.x + dx, ny = p.y + dy; if (corners(nx, ny).some(function (q) { return blocked(q[0], q[1]); })) { hit = true; if (!corners(nx, p.y).some(function (q) { return blocked(q[0], q[1]); })) ny = p.y; else if (!corners(p.x, ny).some(function (q) { return blocked(q[0], q[1]); })) nx = p.x; else { nx = p.x; ny = p.y; } }
-    for (var i = 0; i < G.npcs.length; i++) { var n = G.npcs[i], ex = nx - n.x, ey = ny - n.y, d = Math.hypot(ex, ey), rr = .45 + n.len * .4; if (d < rr && d > 1e-4) { nx = n.x + ex / d * rr; ny = n.y + ey / d * rr; hit = true; } }
+    /* other cars are boxes their own size, in their own heading (a circle as long as a bus reached into the next lane, so the
+       taxi stuck beside buses): the taxi, taken as a circle, is pushed out along the shallower side */
+    for (var i = 0; i < G.npcs.length; i++) { var n = G.npcs[i], fx = DX[n.d], fy = DY[n.d], ex = nx - n.x, ey = ny - n.y, al = ex * fx + ey * fy, sd = ex * fy - ey * fx;
+      var hl = n.len / 2 + .32, hw = (n.kind === 'bus' ? .25 : .186) + .28, pl = hl - Math.abs(al), pw = hw - Math.abs(sd);
+      if (pl > 0 && pw > 0) { hit = true; if (pl < pw) { var sg = al < 0 ? -1 : 1; nx += fx * sg * pl; ny += fy * sg * pl; } else { var sw = sd < 0 ? -1 : 1; nx += fy * sw * pw; ny += -fx * sw * pw; } } }
     if (hit && Math.abs(p.v) > 1.6) { p.hp = Math.max(0, p.hp - Math.abs(p.v) * .01); bump = .25; toastOnce('쿵! 조심히 운전하세요.', 1.5); }
     if (hit) p.v *= .5;
     var moved = Math.hypot(nx - p.x, ny - p.y); p.x = nx; p.y = ny; G.fuel = Math.max(0, G.fuel - moved * .00012); G.km += moved * TILE_M / 1000;
