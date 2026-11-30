@@ -30,6 +30,23 @@
   #b-gas { right: calc(14px + env(safe-area-inset-right)); bottom: 18px; width: 92px; height: 112px; border-color: rgba(60, 192, 112, .7); }
   #b-brake { right: calc(116px + env(safe-area-inset-right)); bottom: 18px; width: 82px; height: 82px; border-color: rgba(224, 80, 63, .7); }
   #b-pause { right: calc(136px + env(safe-area-inset-right)); top: 10px; width: 42px; height: 38px; font-size: 16px; }
+  #b-cam { right: calc(136px + env(safe-area-inset-right)); top: 54px; width: 42px; height: 38px; font-size: 11px; line-height: 1.05; flex-direction: column; }
+  #cab { position: fixed; inset: 0; image-rendering: pixelated; image-rendering: crisp-edges; pointer-events: none; }
+  /* title: a taxi roof sign for a logo, chequered bands, a meter showing the base fare */
+  #s-title { background: linear-gradient(180deg, rgba(12, 14, 24, .15), rgba(12, 14, 24, .55) 60%, rgba(12, 14, 24, .85)); justify-content: flex-start; padding-left: calc(6vw + env(safe-area-inset-left)); }
+  .check { height: 14px; background: repeating-linear-gradient(90deg, #111 0 14px, #f2c230 14px 28px); border-top: 3px solid #111; border-bottom: 3px solid #111; }
+  .roof { position: relative; display: inline-block; background: #f7f1dc; border: 4px solid #111; border-radius: 18px 18px 6px 6px; padding: 8px 22px 6px; box-shadow: 0 0 28px rgba(255, 214, 110, .55), 5px 5px 0 #000; }
+  .roof .t1 { font-size: 13px; font-weight: 900; color: #e8913a; letter-spacing: .5em; }
+  .roof .t2 { font-size: 44px; font-weight: 900; color: #111; letter-spacing: .06em; line-height: 1.05; }
+  .roof:after { content: ''; position: absolute; left: 12%; right: 12%; bottom: -14px; height: 10px; background: #111; border-radius: 0 0 4px 4px; }
+  .tcard { width: min(360px, 46vw); }
+  .meterbox { display: inline-flex; gap: 10px; align-items: center; margin: 22px 0 10px; background: #111; border: 3px solid #333; border-radius: 6px; padding: 5px 12px; box-shadow: 4px 4px 0 #000; }
+  .meterbox .lamp { background: #d8342c; color: #fff; font-size: 12px; font-weight: 900; padding: 2px 6px; border-radius: 3px; }
+  .meterbox .dig { font-family: "Courier New", monospace; font-size: 24px; font-weight: 900; color: #ff5a3a; text-shadow: 0 0 8px rgba(255, 70, 40, .7); letter-spacing: .08em; }
+  .tbtn { display: block; width: 100%; margin: 9px 0; padding: 11px 14px; font-size: 18px; font-weight: 900; text-align: left; border: 3px solid #111; border-radius: 6px; background: #f2c230; color: #111; box-shadow: 4px 4px 0 #000; font-family: inherit; position: relative; }
+  .tbtn:after { content: '▶'; position: absolute; right: 14px; }
+  .tbtn.alt { background: #e8913a; } .tbtn.dim { background: #3a3f4a; color: #f4efe2; }
+  .tsmall { font-size: 12px; color: #d9d2c0; margin-top: 10px; line-height: 1.55; text-shadow: 1px 1px 0 #000; }
   .scr { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(10, 12, 18, .72); }
   .card { background: #171b22; border: 3px solid var(--edge); border-radius: 8px; padding: 22px 26px; min-width: 300px; max-width: 86vw; text-align: center; box-shadow: 6px 6px 0 rgba(0, 0, 0, .5); }
   .title { font-size: 38px; color: var(--taxi); margin: 0 0 2px; }
@@ -44,6 +61,7 @@
 </head>
 <body>
 <canvas id="scr"></canvas>
+<canvas id="cab" hidden></canvas>
 <div id="hud" hidden>
   <div id="money" class="chip px">0원</div>
   <div id="clock" class="chip px">07:00</div>
@@ -54,14 +72,18 @@
   <div id="b-left" class="btn">◀</div><div id="b-right" class="btn">▶</div>
   <div id="b-brake" class="btn">브레이크<br>/후진</div><div id="b-gas" class="btn">가속</div>
   <div id="b-pause" class="btn">❚❚</div>
+  <div id="b-cam" class="btn">시점<br><span id="cam-l">운전석</span></div>
 </div>
-<section id="s-title" class="scr"><div class="card">
-  <div class="title px">미니 택시</div><div class="sub">픽셀 도시의 택시 기사가 되어 보세요 · <span id="ver"></span></div>
-  <button id="go-new" class="mbtn">새로 시작</button>
-  <button id="go-cont" class="mbtn alt" hidden>이어서 운행</button>
-  <button id="go-upd" class="mbtn alt" hidden>업데이트 확인</button>
-  <div class="small" id="up-state"></div>
-  <div class="small">손 흔드는 손님 곁에 천천히 멈추면 탑니다. 목적지(빨간 표시) 앞에 멈추면 요금을 받습니다.<br>요금은 서울 중형택시 기준(기본 4,800원·1.6km, 131m당 100원, 심야 할증)입니다.</div>
+<section id="s-title" class="scr"><div class="tcard">
+  <div class="roof"><div class="t1">TAXI</div><div class="t2">미니 택시</div></div>
+  <div><div class="meterbox"><span class="lamp">빈차</span><span class="dig">4,800</span></div></div>
+  <div class="check"></div>
+  <button id="go-cont" class="tbtn" hidden>이어서 운행</button>
+  <button id="go-new" class="tbtn alt">새로 시작</button>
+  <button id="go-upd" class="tbtn dim" hidden>업데이트 확인</button>
+  <div class="check"></div>
+  <div class="tsmall" id="up-state"></div>
+  <div class="tsmall">손 흔드는 손님 곁에 멈추면 탑니다 · 빨간 빛기둥 앞에 멈추면 요금을 받습니다 · <span id="ver"></span></div>
 </div></section>
 <section id="s-pause" class="scr" hidden><div class="card">
   <div class="title px" style="font-size:26px">일시정지</div><div class="sub" id="p-stat"></div>

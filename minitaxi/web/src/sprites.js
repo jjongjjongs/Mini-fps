@@ -141,3 +141,58 @@
     return null;
   };
 })();
+
+// ---- the ground, one tile at a time, for the 3D ground chunks: the tile picture, then lane lines, the yellow centre line,
+// crosswalks, kerbs and bridge railings painted over it ----
+(function () {
+  var T = MT.T, TS = MT.TS, PAL = MT.PAL;
+  MT.tileImg = function (C, x, y) {
+    var N = C.N, c = C.t[y * N + x], h = (x * 7 + y * 13) & 3, t = MT.tiles;
+    switch (c) { case T.GRASS: return t.grass[h]; case T.FOREST: return t.forest[h]; case T.ROAD: return t.road[h]; case T.WALK: return t.walk[(x + y) & 1]; case T.LOT: return t.lot[h & 1];
+      case T.PATH: return t.path[h & 1]; case T.FIELD: return t.field[h & 1]; case T.BANK: return t.bank; case T.BRIDGE: return t.bridge; case T.WATER: return t.water[h]; case T.BLD: return t.lot[0]; }
+    return t.grass[0];
+  };
+  MT.drawGround = function (sx, C, x, y, X, Y) {
+    var N = C.N, i = y * N + x, c = C.t[i], hd = C.hdir[i], vd = C.vdir[i], j = C.mark[i], k;
+    sx.drawImage(MT.tileImg(C, x, y), X, Y);
+    if (c === T.ROAD || c === T.BRIDGE) {
+      if (!j) {
+        if (hd) { var below = C.hdir[i + N], above = C.hdir[i - N];
+          if (hd < 0 && below > 0) { sx.fillStyle = PAL.yellow; sx.fillRect(X, Y + 13, 16, 1); sx.fillRect(X, Y + 15, 16, 1); }
+          if (hd > 0 && above < 0) { sx.fillStyle = PAL.yellow; sx.fillRect(X, Y, 16, 1); }
+          if (below === hd && !C.mark[i + N] && (x & 1)) { sx.fillStyle = PAL.white; sx.fillRect(X + 2, Y + 15, 10, 1); }
+          if (C.mark[i + 1] || C.mark[i - 1]) { sx.fillStyle = PAL.white; for (k = 1; k < 16; k += 4) sx.fillRect(X + 1, Y + k, 14, 2); }
+          else if (C.mark[i + 2] && hd > 0 || C.mark[i - 2] && hd < 0) { sx.fillStyle = PAL.white; sx.fillRect(hd > 0 ? X + 14 : X, Y, 2, 16); }   /* stop line */
+        }
+        if (vd) { var right = C.vdir[i + 1], left = C.vdir[i - 1];
+          if (vd > 0 && right < 0) { sx.fillStyle = PAL.yellow; sx.fillRect(X + 13, Y, 1, 16); sx.fillRect(X + 15, Y, 1, 16); }
+          if (vd < 0 && left > 0) { sx.fillStyle = PAL.yellow; sx.fillRect(X, Y, 1, 16); }
+          if (right === vd && !C.mark[i + 1] && (y & 1)) { sx.fillStyle = PAL.white; sx.fillRect(X + 15, Y + 2, 1, 10); }
+          if (C.mark[i + N] || C.mark[i - N]) { sx.fillStyle = PAL.white; for (k = 1; k < 16; k += 4) sx.fillRect(X + k, Y + 1, 2, 14); }
+          else if (C.mark[i + 2 * N] && vd > 0 || C.mark[i - 2 * N] && vd < 0) { sx.fillStyle = PAL.white; sx.fillRect(X, vd > 0 ? Y + 14 : Y, 16, 2); }
+        }
+      }
+    } else if (c === T.WALK) {
+      sx.fillStyle = PAL.curb; var r = function (q) { return q === T.ROAD || q === T.BRIDGE; };
+      if (r(C.t[i - N])) sx.fillRect(X, Y, 16, 2); if (r(C.t[i + N])) sx.fillRect(X, Y + 14, 16, 2); if (r(C.t[i - 1])) sx.fillRect(X, Y, 2, 16); if (r(C.t[i + 1])) sx.fillRect(X + 14, Y, 2, 16);
+    } else if (c === T.LOT && C.zone[i] === 7 && ((x + y) % 3 === 0)) { sx.fillStyle = '#e9e9e4'; sx.fillRect(X + 1, Y + 2, 1, 12); }
+    else if (c === T.BLD) { sx.fillStyle = '#3e4147'; sx.fillRect(X, Y, 16, 16); }
+  };
+
+  // ---- facade textures: one "bay" of a wall (window and the wall around it, one floor high), repeated over each face.
+  // `lit` versions paint only the lit windows, for the emissive map at night ----
+  var facCache = {};
+  MT.facade = function (kind, col, lit) {
+    var key = kind + col + (lit ? 'L' : ''); if (facCache[key]) return facCache[key];
+    var c = MT.canvas(16, 16), x = c.x, R = MT.rng(key.length * 97 + col.charCodeAt(2)), win = lit ? '#000000' : '#2e4152', on = '#ffe2a0';
+    x.fillStyle = lit ? '#000000' : col; x.fillRect(0, 0, 16, 16);
+    var wn = function (X, Y, w, h, base) { x.fillStyle = lit ? (R() < .45 ? on : '#000') : (base || win); x.fillRect(X, Y, w, h); };
+    if (kind === 'villa') { if (!lit) { x.fillStyle = MT.shade(col, -.1); for (var i = 0; i < 16; i += 4) x.fillRect(0, i, 16, 1); x.fillStyle = '#ddd5c2'; x.fillRect(3, 11, 10, 1); } wn(4, 4, 8, 6); }
+    else if (kind === 'apt') { if (!lit) { x.fillStyle = MT.shade(col, -.1); x.fillRect(0, 12, 16, 2); x.fillStyle = '#c9cdd0'; x.fillRect(1, 9, 14, 3); } wn(2, 3, 12, 6, '#5d7a8c'); }
+    else if (kind === 'office') { if (!lit) { x.fillStyle = MT.shade(col, .12); x.fillRect(0, 0, 16, 16); x.fillStyle = MT.shade(col, -.3); x.fillRect(0, 14, 16, 2); x.fillRect(7, 0, 1, 16); x.fillRect(15, 0, 1, 16); } else { wn(0, 0, 7, 14); wn(8, 0, 7, 14); } }
+    else if (kind === 'shopGround') { if (!lit) { x.fillStyle = '#5d4a3a'; x.fillRect(0, 0, 16, 16); } wn(1, 3, 14, 13, '#86aac2'); if (!lit) { x.fillStyle = '#3a4954'; x.fillRect(7, 3, 1, 13); x.fillStyle = '#a7c4d6'; x.fillRect(2, 4, 3, 1); } }
+    else { if (!lit) { x.fillStyle = MT.shade(col, -.08); x.fillRect(0, 14, 16, 2); } wn(4, 4, 8, 7); }
+    var t = new THREE.CanvasTexture(c.c); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapNearestFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; t.anisotropy = 2;
+    facCache[key] = t; return t;
+  };
+})();

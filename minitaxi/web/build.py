@@ -4,18 +4,23 @@
     python3 minitaxi/web/build.py             -> minitaxi/src/main/assets/index.html (앱이 여는 파일)
     python3 minitaxi/web/build.py --artifact  -> minitaxi/web/out/mini-taxi.html (브라우저 미리보기용)
 
-src/head.html 의 <!--SCRIPTS--> 자리에 src/*.js 를 아래 순서대로 넣는다. 외부 라이브러리는 쓰지 않는다(캔버스 2D).
+src/head.html 의 <!--SCRIPTS--> 자리에 three.js(r128, vendor/) 와 src/*.js 를 아래 순서대로 넣는다. 앱은 네트워크를 쓰지 않으므로
+three.min.js 는 assets 에 같이 넣고, 미리보기는 같은 판을 CDN 에서 읽는다.
 """
-import pathlib, sys
+import pathlib, shutil, sys
 here = pathlib.Path(__file__).resolve().parent
-ORDER = ['pix.js', 'city.js', 'sprites.js', 'game.js', 'ui.js']
+ORDER = ['pix.js', 'city.js', 'sprites.js', 'world3d.js', 'game.js', 'ui.js']
 head = (here / 'src' / 'head.html').read_text(encoding='utf-8')
 js = '\n'.join('<script>\n// ---- %s ----\n%s\n</script>' % (n, (here / 'src' / n).read_text(encoding='utf-8')) for n in ORDER)
-html = head.replace('<!--SCRIPTS-->', js)
-if '--artifact' in sys.argv:
+art = '--artifact' in sys.argv
+three = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js' if art else 'three.min.js'
+html = head.replace('<!--SCRIPTS-->', '<script src="%s"></script>\n' % three + js)
+if art:
     out = here / 'out' / 'mini-taxi.html'
 else:
     out = here.parent / 'src' / 'main' / 'assets' / 'index.html'
 out.parent.mkdir(parents=True, exist_ok=True)
+if not art:
+    shutil.copyfile(here / 'vendor' / 'three.min.js', out.parent / 'three.min.js')
 out.write_text(html, encoding='utf-8')
 print('wrote', out, len(html.encode('utf-8')), 'bytes')

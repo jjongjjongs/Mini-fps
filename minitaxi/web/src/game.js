@@ -4,7 +4,7 @@
 (function () {
   var TS = MT.TS, T = MT.T, N = MT.N, PAL = MT.PAL;
   var G = MT.G = { money: 0, trips: 0, fuel: 1, clock: 7 * 60, km: 0, msgs: [] };
-  var C = null, scr = null, sx = 0, W = 0, H = 0, SC = 2, cam = { x: 0, y: 0 }, bldIdx = null, sprites = {}, lastT = 0, running = false, acc = 0;
+  var C = null, sprites = {}, lastT = 0, running = false, acc = 0;
   var input = MT.input = { steer: 0, gas: 0, brake: 0 };
 
   // ---- the meter: Seoul mid-size taxi, from 1 February 2023 (seoul.go.kr): 4,800 won for the first 1.6 km, then 100 won per
@@ -19,23 +19,22 @@
   function blocked(x, y) { var c = at(x, y); return c < 0 || !drivable(c); }
 
   MT.start = function (save) {
-    C = MT.city || (MT.city = MT.makeCity(7)); MT.makeTiles(); indexBuildings(); makeSprites();
+    C = MT.prepare(); makeSprites();
     var p = G.car = { x: C.garage.x, y: C.garage.y, a: 0, v: 0, ra: 0, occ: null, hp: 1 };
     if (save) { G.money = save.money || 0; G.trips = save.trips || 0; G.fuel = save.fuel == null ? 1 : save.fuel; G.clock = save.clock || 7 * 60; G.km = save.km || 0; }
     G.npcs = []; G.peds = []; G.fares = []; G.drop = null; G.route = null; G.routeT = 0;
     for (var i = 0; i < 70; i++) spawnNpc(true); for (i = 0; i < 50; i++) spawnPed(true);
-    resize(); running = true; lastT = performance.now(); requestAnimationFrame(frame);
+    running = true; lastT = performance.now(); requestAnimationFrame(frame);
     toast('차고지에서 출발합니다. 손 흔드는 손님(노란 표시)에게 다가가 멈추세요.', 5);
   };
   MT.stop = function () { running = false; };
   MT.save = function () { return { money: G.money, trips: G.trips, fuel: G.fuel, clock: G.clock, km: G.km, v: 1 }; };
 
-  function indexBuildings() { bldIdx = {}; C.blds.forEach(function (b) { if (b.kind === 'none') return; for (var cy = Math.floor((b.y - 9) / 16); cy <= Math.floor((b.y + b.d) / 16); cy++) for (var cx = Math.floor(b.x / 16); cx <= Math.floor((b.x + b.w) / 16); cx++) { var k = cx + ',' + cy; (bldIdx[k] = bldIdx[k] || []).push(b); } }); }
+  // the city and its 3D view are made once, for the title screen and the game alike
+  MT.prepare = function () { if (!MT.city) { MT.city = MT.makeCity(7); MT.makeTiles(); MT.view.init(MT.city, document.getElementById('scr')); } return MT.city; };
+  var NPC_COL = ['#e9e9e6', '#1f2226', '#a9adb2', '#7b8087', '#2f5f9e', '#9e2f2f', '#e9e9e6', '#c9ccd0'];
   function makeSprites() {
-    if (sprites.taxi) return;
-    sprites.taxi = MT.carSprites('taxi', '#e8913a');
-    sprites.npc = ['#e9e9e6', '#1f2226', '#a9adb2', '#7b8087', '#2f5f9e', '#9e2f2f', '#e9e9e6', '#c9ccd0'].map(function (c) { return MT.carSprites('car', c); });
-    sprites.bus = [MT.carSprites('bus', '#3b9b48'), MT.carSprites('bus', '#2f6fc0')]; sprites.truck = MT.carSprites('truck', '#2f5fae'); sprites.otaxi = MT.carSprites('taxi', '#d9dde0');
+    if (sprites.ped) return;
     sprites.ped = [['#d84a3a', '#2a1d14', '#2f3a52'], ['#2f7fd0', '#141414', '#3a3a3a'], ['#f2f2ee', '#3b2a1c', '#4a5a6a'], ['#e8a630', '#141414', '#2f3a52'], ['#6aa36f', '#5a3a22', '#26292e'], ['#8a4cc2', '#141414', '#d9d4c7'], ['#222428', '#7a5a3a', '#26292e']].map(function (q) { return MT.personSprites(q[0], q[1], q[2]); });
     sprites.props = {};
   }
@@ -50,9 +49,9 @@
       var a = Math.random() * 6.283, r = any ? 6 + Math.random() * 34 : 26 + Math.random() * 10, x = Math.floor(p.x + Math.cos(a) * r), y = Math.floor(p.y + Math.sin(a) * r);
       if (x < 1 || y < 1 || x >= N - 1 || y >= N - 1) continue; var o = laneDir(x, y); if (o.length !== 1) continue;
       if (G.npcs.some(function (n) { return Math.abs(n.x - x - .5) < 2 && Math.abs(n.y - y - .5) < 2; })) continue;
-      var roll = Math.random(), isArt = C.hdir[y * N + x] ? Math.abs(C.hdir[y * N + x]) : 1, kind = roll < .06 ? 'bus' : roll < .14 ? 'truck' : roll < .3 ? 'otaxi' : 'car';
-      var sp = kind === 'bus' ? sprites.bus[Math.random() < .5 ? 0 : 1] : kind === 'truck' ? sprites.truck : kind === 'otaxi' ? sprites.otaxi : sprites.npc[(Math.random() * sprites.npc.length) | 0];
-      G.npcs.push({ x: x + .5, y: y + .5, d: o[0], v: 0, max: 2.2 + Math.random() * .8, sp: sp, ra: o[0] * Math.PI / 2, turn: null, len: sp.len / TS, wait: 0 }); return;
+      var roll = Math.random(), kind = roll < .06 ? 'bus' : roll < .14 ? 'truck' : roll < .3 ? 'taxi' : 'car';   /* city buses (green and blue), small blue trucks, other taxis */
+      var col = kind === 'bus' ? (Math.random() < .5 ? '#3b9b48' : '#2f6fc0') : kind === 'truck' ? '#2f5fae' : kind === 'taxi' ? '#d9dde0' : NPC_COL[(Math.random() * NPC_COL.length) | 0];
+      G.npcs.push({ x: x + .5, y: y + .5, d: o[0], v: 0, max: 2.2 + Math.random() * .8, kind: kind, col: col, ra: o[0] * Math.PI / 2, turn: null, len: MT.view.carLen(kind) / TILE_M, wait: 0 }); return;
     }
   }
   function light(x, y) { for (var i = 0; i < C.lights.length; i++) { var L = C.lights[i]; if (Math.abs(x - L.x) <= L.r && Math.abs(y - L.y) <= L.r) return L; } return null; }
@@ -149,6 +148,7 @@
   // ---- one step of the world ----
   function step(dt) {
     G.clock += dt * 20 / 60;   /* 1 real second = 20 game seconds: a day is 72 real minutes */
+    G.lightH = lightGreen(true); G.lightV = lightGreen(false); G.nearFare = nearestFare();
     var p = G.car, moved = updCar(dt), i;
     G.npcs.forEach(function (n) { updNpc(n, dt); }); G.npcs = G.npcs.filter(function (n) { return !n.dead; }); while (G.npcs.length < 70) spawnNpc(false);
     G.peds.forEach(function (q) { updPed(q, dt); }); G.peds = G.peds.filter(function (q) { return !q.dead; }); while (G.peds.length < 50) spawnPed(false);
@@ -190,102 +190,15 @@
   function toastOnce(t, s) { if (toastLast === t && toastT > 0) return; toast(t, s); }
   MT.toast = toast;
 
-  // ---- drawing ----
-  function resize() {
-    scr = document.getElementById('scr'); var cw = innerWidth, ch = innerHeight; SC = Math.max(2, Math.round(Math.min(ch / 200, cw / 340)));
-    W = Math.ceil(cw / SC); H = Math.ceil(ch / SC); scr.width = W; scr.height = H; scr.style.width = cw + 'px'; scr.style.height = ch + 'px'; sx = scr.getContext('2d'); sx.imageSmoothingEnabled = false;
-  }
-  MT.resize = function () { if (scr) resize(); };
-  function tileImg(x, y) {
-    var c = C.t[y * N + x], h = (x * 7 + y * 13) & 3;
-    switch (c) { case T.GRASS: return MT.tiles.grass[h]; case T.FOREST: return MT.tiles.forest[h]; case T.ROAD: return MT.tiles.road[h]; case T.WALK: return MT.tiles.walk[(x + y) & 1]; case T.LOT: return MT.tiles.lot[h & 1];
-      case T.PATH: return MT.tiles.path[h & 1]; case T.FIELD: return MT.tiles.field[h & 1]; case T.BANK: return MT.tiles.bank; case T.BRIDGE: return MT.tiles.bridge; case T.WATER: return MT.tiles.water[(h + Math.floor(performance.now() / 600)) & 3]; case T.BLD: return MT.tiles.lot[0]; }
-    return MT.tiles.grass[0];
-  }
-  function markings(x, y, X, Y) {   // lane lines, the yellow centre line, crosswalks and kerbs, drawn over the ground tile
-    var i = y * N + x, c = C.t[i], hd = C.hdir[i], vd = C.vdir[i], j = C.mark[i];
-    if (c === T.ROAD || c === T.BRIDGE) {
-      if (!j) {
-        if (hd) { var below = C.hdir[i + N], above = C.hdir[i - N];
-          if (hd < 0 && below > 0) { sx.fillStyle = PAL.yellow; sx.fillRect(X, Y + 14, 16, 1); sx.fillRect(X, Y + 16 - 0, 16, 0); }
-          if (hd > 0 && above < 0) { sx.fillStyle = PAL.yellow; sx.fillRect(X, Y + 1, 16, 1); }
-          if (below === hd && !C.mark[i + N] && (x & 1)) { sx.fillStyle = PAL.white; sx.fillRect(X + 2, Y + 15, 10, 1); }
-          var nearJ = C.mark[i + 1] || C.mark[i - 1] || C.mark[i + 2] || C.mark[i - 2];
-          if (nearJ && (C.mark[i + 1] || C.mark[i - 1])) { sx.fillStyle = PAL.white; for (var k = 1; k < 16; k += 4) sx.fillRect(X + 1, Y + k, 14, 2); }
-        }
-        if (vd) { var right = C.vdir[i + 1], left = C.vdir[i - 1];
-          if (vd > 0 && right < 0) { sx.fillStyle = PAL.yellow; sx.fillRect(X + 14, Y, 1, 16); }
-          if (vd < 0 && left > 0) { sx.fillStyle = PAL.yellow; sx.fillRect(X + 1, Y, 1, 16); }
-          if (right === vd && !C.mark[i + 1] && (y & 1)) { sx.fillStyle = PAL.white; sx.fillRect(X + 15, Y + 2, 1, 10); }
-          if (C.mark[i + N] || C.mark[i - N]) { sx.fillStyle = PAL.white; for (k = 1; k < 16; k += 4) sx.fillRect(X + k, Y + 1, 2, 14); }
-        }
-      }
-      if (c === T.BRIDGE) { var up = C.t[i - N], dn = C.t[i + N], lf = C.t[i - 1], rt = C.t[i + 1]; sx.fillStyle = '#9aa0a6'; if (up !== T.BRIDGE && up !== T.ROAD) sx.fillRect(X, Y, 16, 2); if (dn !== T.BRIDGE && dn !== T.ROAD) sx.fillRect(X, Y + 14, 16, 2); if (lf === T.WATER) sx.fillRect(X, Y, 2, 16); if (rt === T.WATER) sx.fillRect(X + 14, Y, 2, 16); }
-    } else if (c === T.WALK) {
-      sx.fillStyle = PAL.curb; var r = function (q) { return q === T.ROAD || q === T.BRIDGE; };
-      if (r(C.t[i - N])) sx.fillRect(X, Y, 16, 2); if (r(C.t[i + N])) sx.fillRect(X, Y + 14, 16, 2); if (r(C.t[i - 1])) sx.fillRect(X, Y, 2, 16); if (r(C.t[i + 1])) sx.fillRect(X + 14, Y, 2, 16);
-    } else if (c === T.LOT && ((x + y) % 3 === 0) && C.zone[i] === 7) { sx.fillStyle = '#e9e9e4'; sx.fillRect(X + 1, Y + 2, 1, 12); }
-  }
-  function night() { var h = (G.clock / 60) % 24; return h < 5 ? 1 : h < 6.5 ? 1 - (h - 5) / 1.5 : h < 18.5 ? 0 : h < 20 ? (h - 18.5) / 1.5 : 1; }
-  function bldSprite(b, lit) { var k = lit ? 'n' : 'd'; b.spr = b.spr || {}; if (!b.spr[k]) b.spr[k] = MT.buildingSprite(b, lit); return b.spr[k]; }
-  function propSprite(p) { if (!p.spr) p.spr = MT.propSprite(p); return p.spr; }
-
-  function draw() {
-    var p = G.car, nt = night();
-    // camera: a little ahead of the car
-    var lx = Math.sin(p.a) * p.v * .9, ly = -Math.cos(p.a) * p.v * .9; cam.x += (p.x + lx - cam.x) * .1; cam.y += (p.y + ly - cam.y) * .1;
-    var ox = Math.round(cam.x * TS - W / 2 + (bump ? (Math.random() - .5) * 3 : 0)), oy = Math.round(cam.y * TS - H / 2 + (bump ? (Math.random() - .5) * 3 : 0));
-    var x0 = Math.max(0, Math.floor(ox / TS)), y0 = Math.max(0, Math.floor(oy / TS)), x1 = Math.min(N - 1, Math.floor((ox + W) / TS)), y1 = Math.min(N - 1, Math.floor((oy + H + 140) / TS)), x, y;
-    sx.fillStyle = '#2f5a2c'; sx.fillRect(0, 0, W, H);
-    for (y = y0; y <= Math.min(y1, Math.floor((oy + H) / TS)); y++) for (x = x0; x <= x1; x++) { var X = x * TS - ox, Y = y * TS - oy; sx.drawImage(tileImg(x, y), X, Y); markings(x, y, X, Y); }
-    // the route, faint arrows on the road
-    if (G.route) { sx.fillStyle = 'rgba(255,214,90,.55)'; for (var r = 2; r < G.route.length; r += 3) { var ri = G.route[r], rx = (ri % N) * TS - ox + 7, ry = ((ri / N) | 0) * TS - oy + 7; if (rx > -4 && ry > -4 && rx < W && ry < H) sx.fillRect(rx, ry, 2, 2); } }
-    // everything that stands up, sorted by its foot
-    var list = [], seen = {};
-    for (var cy = Math.floor(y0 / 16) - 1; cy <= Math.floor(y1 / 16) + 1; cy++) for (var cx = Math.floor(x0 / 16) - 1; cx <= Math.floor(x1 / 16) + 1; cx++) (bldIdx[cx + ',' + cy] || []).forEach(function (b) { if (seen[b.seed]) return; seen[b.seed] = 1; list.push({ y: b.y + b.d, b: b }); });
-    C.props.forEach(function (q) { if (q.x > x0 - 2 && q.x < x1 + 2 && q.y > y0 - 2 && q.y < y1 + 2) list.push({ y: q.y, q: q }); });
-    G.npcs.forEach(function (n) { list.push({ y: n.y + .3, n: n }); }); G.peds.forEach(function (q) { list.push({ y: q.y, ped: q }); }); G.fares.forEach(function (f) { list.push({ y: f.y, fare: f }); });
-    list.push({ y: p.y + .3, me: true }); list.sort(function (a, b) { return a.y - b.y; });
-    var pX = p.x * TS - ox, pY = p.y * TS - oy;
-    list.forEach(function (e) {
-      if (e.b) { var b = e.b, img = bldSprite(b, nt > .5), bx = b.x * TS - ox, by = b.y * TS - b.h - oy; if (bx > W || by > H || bx + img.width < 0 || by + img.height < 0) return;
-        var behind = pX > bx && pX < bx + img.width && pY > by && pY < (b.y + b.d) * TS - oy && p.y < b.y + b.d; if (behind) sx.globalAlpha = .45; sx.drawImage(img, bx, by); sx.globalAlpha = 1; }
-      else if (e.q) { var q = e.q, im = propSprite(q); if (im) sx.drawImage(im, Math.round(q.x * TS - ox - im.width / 2), Math.round(q.y * TS - oy - im.height + 2)); }
-      else if (e.n) drawCar(e.n.sp, e.n.ra, e.n.x * TS - ox, e.n.y * TS - oy);
-      else if (e.ped) { var pd = e.ped, fr = pd.sp[Math.floor(pd.t * 4) & 1]; sx.drawImage(fr, Math.round(pd.x * TS - ox - 3), Math.round(pd.y * TS - oy - 11)); }
-      else if (e.fare) { var f = e.fare, fx2 = Math.round(f.x * TS - ox), fy2 = Math.round(f.y * TS - oy); sx.drawImage(f.sp[Math.floor(f.t * 3) % 2 ? 2 : 0], fx2 - 3, fy2 - 11); sx.fillStyle = '#ffd23a'; var bob = Math.round(Math.sin(f.t * 5)); sx.fillRect(fx2 - 3, fy2 - 21 + bob, 7, 7); sx.fillStyle = '#3a2a0a'; sx.fillRect(fx2, fy2 - 20 + bob, 1, 3); sx.fillRect(fx2, fy2 - 16 + bob, 1, 1); }
-      else if (e.me) drawCar(sprites.taxi, p.ra, pX, pY);
-    });
-    // traffic lights: a small head at each corner of an avenue junction, coloured by phase
-    C.lights.forEach(function (L) { var X = (L.x - 5) * TS - ox, Y = (L.y - 5) * TS - oy; if (X < -40 || Y < -40 || X > W + 40 || Y > H + 40) return; var hG = lightGreen(true), vG = lightGreen(false);
-      [[-5, -5], [4, -5], [-5, 4], [4, 4]].forEach(function (o, k) { var lx2 = (L.x + o[0] + .5) * TS - ox, ly2 = (L.y + o[1] + .5) * TS - oy; sx.fillStyle = '#2b2f33'; sx.fillRect(lx2 - 1, ly2 - 16, 2, 16); sx.fillStyle = '#16191c'; sx.fillRect(lx2 - 3, ly2 - 20, 7, 5); sx.fillStyle = (k % 2 ? vG : hG) ? '#3cd070' : '#e8423a'; sx.fillRect(lx2 - 2, ly2 - 19, 3, 3); }); });
-    // night: darken, then light the lamps, the windows already lit, and the headlights
-    if (nt > 0) {
-      sx.fillStyle = 'rgba(12,18,48,' + (nt * .55).toFixed(3) + ')'; sx.fillRect(0, 0, W, H);
-      sx.globalCompositeOperation = 'lighter';
-      C.props.forEach(function (q) { if (q.k !== 'lamp' || q.x < x0 - 2 || q.x > x1 + 2 || q.y < y0 - 2 || q.y > y1 + 2) return; var X = q.x * TS - ox + 3, Y = q.y * TS - oy - 20; var g = sx.createRadialGradient(X, Y + 18, 0, X, Y + 18, 26); g.addColorStop(0, 'rgba(255,220,140,' + (.35 * nt) + ')'); g.addColorStop(1, 'rgba(255,220,140,0)'); sx.fillStyle = g; sx.fillRect(X - 26, Y - 8, 52, 52); });
-      var hx = pX + Math.sin(p.ra) * 22, hy = pY - Math.cos(p.ra) * 22, hg = sx.createRadialGradient(hx, hy, 0, hx, hy, 22); hg.addColorStop(0, 'rgba(255,240,190,' + (.4 * nt) + ')'); hg.addColorStop(1, 'rgba(255,240,190,0)'); sx.fillStyle = hg; sx.fillRect(hx - 22, hy - 22, 44, 44);
-      sx.globalCompositeOperation = 'source-over';
-    }
-    // where to go: an arrow at the screen edge toward the fare or the destination
-    var tgt = p.occ ? p.occ.dk : nearestFare(); if (tgt) { var tx = tgt.x * TS - ox, ty = tgt.y * TS - oy;
-      if (tx < 8 || ty < 8 || tx > W - 8 || ty > H - 8) { var ang = Math.atan2(ty - H / 2, tx - W / 2), ex = W / 2 + Math.cos(ang) * (W / 2 - 14), ey = H / 2 + Math.sin(ang) * (H / 2 - 14); ex = MT.clamp(ex, 10, W - 10); ey = MT.clamp(ey, 10, H - 10); arrow(ex, ey, ang, p.occ ? '#ff5a4a' : '#ffd23a'); }
-      else if (p.occ) { sx.fillStyle = '#ff5a4a'; var bb = Math.round(Math.sin(performance.now() / 150) * 2); sx.fillRect(tx - 1, ty - 26 + bb, 3, 8); sx.fillRect(tx - 3, ty - 18 + bb, 7, 2); sx.fillRect(tx - 1, ty - 16 + bb, 3, 2); } }
-  }
+  // ---- what the view needs each frame ----
   function nearestFare() { var p = G.car, b = null, bd = 1e9; G.fares.forEach(function (f) { var d = Math.hypot(f.x - p.x, f.y - p.y); if (d < bd) { bd = d; b = f; } }); return b; }
-  function arrow(x, y, a, col) { sx.save(); sx.translate(Math.round(x), Math.round(y)); sx.rotate(a); sx.fillStyle = '#1b1d21'; sx.beginPath(); sx.moveTo(8, 0); sx.lineTo(-6, -6); sx.lineTo(-3, 0); sx.lineTo(-6, 6); sx.closePath(); sx.fill(); sx.fillStyle = col; sx.beginPath(); sx.moveTo(6, 0); sx.lineTo(-4, -4); sx.lineTo(-2, 0); sx.lineTo(-4, 4); sx.closePath(); sx.fill(); sx.restore(); }
-  function drawCar(sp, a, X, Y) {
-    var d = Math.round(((a / (Math.PI * 2)) % 1 + 1) % 1 * MT.DIRS) % MT.DIRS, img = sp.img[d];
-    sx.fillStyle = 'rgba(0,0,0,.25)'; sx.beginPath(); sx.ellipse(Math.round(X) + 1, Math.round(Y) + 2, sp.wid * .6 + Math.abs(Math.sin(a)) * sp.len * .25, sp.wid * .45 + Math.abs(Math.cos(a)) * sp.len * .25, 0, 0, 6.3); sx.fill();
-    sx.drawImage(img, Math.round(X - sp.S / 2), Math.round(Y - sp.S / 2 - sp.H + 2));
-  }
 
   // ---- the loop ----
   function frame(now) {
     if (!running) return; var dt = Math.min(.05, (now - lastT) / 1000); lastT = now; if (!MT.paused) { acc += dt; while (acc > 1 / 60) { step(1 / 60); acc -= 1 / 60; } }
-    draw(); MT.ui && MT.ui.hud(G, C); requestAnimationFrame(frame);
+    MT.view.frame(G, dt); MT.ui && MT.ui.hud(G, C); MT.ui && MT.ui.cab && MT.ui.cab(G); requestAnimationFrame(frame);
   }
   MT.sim = function (sec) { for (var i = 0; i < sec * 60; i++) step(1 / 60); };   // tests: run the world without drawing
-  MT.drawOnce = function () { draw(); };
+  MT.drawOnce = function () { MT.view.frame(G, 0); };
   MT.route = route; MT.fare = FARE; MT.surcharge = surcharge;
 })();

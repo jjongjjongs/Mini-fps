@@ -1,0 +1,246 @@
+// world3d.js — the city in 3D, drawn small and blown up so it stays pixel art. One tile is 5 m. The ground is painted with
+// the same pixel tiles as before, in 32 x 32-tile pieces loaded around the taxi; buildings are boxes wearing pixel facades
+// (lit windows glow at night), merged into a few meshes; signs come from one label sheet; cars are little box models.
+// Cameras: behind the taxi, as when driving in GTA (default), or the driver's seat.
+'use strict';
+(function () {
+  var M = 5, T = MT.T, V = MT.view = { mode: 'chase' }, THR = window.THREE;
+  var renderer, scene, cam, sun, hemi, C, PIX = 2, chunks = {}, CH = 32, mats = {}, labels = null, carGeo = {}, pedTex = new Map(), objs = { npc: new Map(), ped: new Map(), fare: new Map() };
+  var tmpV = new THR.Vector3(), tmpL = new THR.Vector3(), camPos = new THR.Vector3(), camLook = new THR.Vector3(), first = true;
+
+  // ---------- geometry builder: quads with normals, uvs and colours, turned into one BufferGeometry ----------
+  function GB() { this.p = []; this.n = []; this.u = []; this.c = []; this.i = []; }
+  GB.prototype.quad = function (a, b, c, d, nrm, uv, col) {   // a b c d anticlockwise seen from outside; uv: [u0, v0, u1, v1]
+    var o = this.p.length / 3; [a, b, c, d].forEach(function (q) { this.p.push(q[0], q[1], q[2]); this.n.push(nrm[0], nrm[1], nrm[2]); }, this);
+    this.u.push(uv[0], uv[1], uv[2], uv[1], uv[2], uv[3], uv[0], uv[3]); var cc = col || [1, 1, 1]; for (var k = 0; k < 4; k++) this.c.push(cc[0], cc[1], cc[2]);
+    this.i.push(o, o + 1, o + 2, o, o + 2, o + 3);
+  };
+  // a box from (x0,y0,z0) to (x1,y1,z1); uvs in metres divided by (su, sv) so a facade texture repeats once per bay and floor
+  GB.prototype.box = function (x0, y0, z0, x1, y1, z1, col, su, sv, faces) {
+    su = su || 1; sv = sv || 1; var f = faces || 'nsewtb', vb = y0 / sv, vt = y1 / sv;
+    if (f.indexOf('s') >= 0) this.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], [x0 / su, vb, x1 / su, vt], col);
+    if (f.indexOf('n') >= 0) this.quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], [-x1 / su, vb, -x0 / su, vt], col);
+    if (f.indexOf('e') >= 0) this.quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], [-z1 / su, vb, -z0 / su, vt], col);
+    if (f.indexOf('w') >= 0) this.quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], [z0 / su, vb, z1 / su, vt], col);
+    if (f.indexOf('t') >= 0) this.quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], [x0 / 8, z1 / 8, x1 / 8, z0 / 8], col);
+    if (f.indexOf('b') >= 0) this.quad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0], [0, 0, 1, 1], col);
+  };
+  GB.prototype.geo = function () {
+    var g = new THR.BufferGeometry(); g.setAttribute('position', new THR.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THR.Float32BufferAttribute(this.n, 3));
+    g.setAttribute('uv', new THR.Float32BufferAttribute(this.u, 2)); g.setAttribute('color', new THR.Float32BufferAttribute(this.c, 3)); g.setIndex(this.i); g.computeBoundingSphere(); return g;
+  };
+  function rgb(hex) { var c = new THR.Color(hex); c.convertSRGBToLinear(); return [c.r, c.g, c.b]; }
+
+  // ---------- one sheet of labels (shop signs, apartment numbers, station names) ----------
+  function Labels() { this.cv = MT.canvas(1024, 1024); this.x = 2; this.y = 2; this.row = 0; this.tex = null; }
+  Labels.prototype.add = function (text, fg, bg, px) {
+    var t = MT.pixText(text, px || 8, fg, true), w = t.width + 6, h = t.height + 2;
+    if (this.x + w > 1022) { this.x = 2; this.y += this.row + 2; this.row = 0; } if (this.y + h > 1022) return null;
+    var c = this.cv.x; c.fillStyle = bg; c.fillRect(this.x, this.y, w, h); c.fillStyle = MT.shade(bg, -.35); c.fillRect(this.x, this.y + h - 1, w, 1); c.drawImage(t, this.x + 3, this.y + 1);
+    var r = { u0: this.x / 1024, v0: 1 - (this.y + h) / 1024, u1: (this.x + w) / 1024, v1: 1 - this.y / 1024, aspect: w / h }; this.x += w + 2; this.row = Math.max(this.row, h); return r;
+  };
+  function tex(c) { var t = new THR.CanvasTexture(c); t.magFilter = THR.NearestFilter; t.minFilter = THR.NearestFilter; t.generateMipmaps = false; t.encoding = THR.sRGBEncoding; return t; }
+
+  V.init = function (city, canvas) {
+    C = city; renderer = new THR.WebGLRenderer({ canvas: canvas, antialias: false, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(1); renderer.outputEncoding = THR.sRGBEncoding; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THR.BasicShadowMap;
+    scene = new THR.Scene(); scene.fog = new THR.Fog(0x9cc4e4, 90, 260);
+    cam = new THR.PerspectiveCamera(60, 2, .2, 600);
+    hemi = new THR.HemisphereLight(0xd8e8ff, 0x6b6a58, .75); scene.add(hemi);
+    sun = new THR.DirectionalLight(0xfff1d6, .9); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); var sc = sun.shadow.camera; sc.left = sc.bottom = -70; sc.right = sc.top = 70; sc.near = 10; sc.far = 400; sun.shadow.bias = -.002; scene.add(sun); scene.add(sun.target);
+    buildCity(); V.resize();
+  };
+  V.resize = function () {
+    if (!renderer) return; var cw = innerWidth, ch = innerHeight; PIX = Math.max(2, Math.floor(ch / 180));
+    renderer.setSize(Math.ceil(cw / PIX), Math.ceil(ch / PIX), false); renderer.domElement.style.width = cw + 'px'; renderer.domElement.style.height = ch + 'px';
+    cam.aspect = cw / ch; cam.updateProjectionMatrix(); V.W = Math.ceil(cw / PIX); V.H = Math.ceil(ch / PIX); V.PIX = PIX;
+  };
+
+  // ---------- the static city ----------
+  var HEIGHT = { villa: .42, shop: .36, office: .5, apt: .55, school: .35, hospital: .4, cityhall: .4, garage: .32, lpg: .3, mart: .34 };
+  function floorsOf(b) { return b.kind === 'apt' ? 2.8 : b.kind === 'office' ? 3.6 : 3.2; }
+  function bayOf(b) { return b.kind === 'apt' ? 3 : b.kind === 'office' ? 4 : b.kind === 'villa' ? 4 : 3.5; }
+  function facing(b) {   // the sides of a building that look onto a footway or a road
+    var out = '', at = C.at, isSt = function (x, y) { var c = at(x, y); return c === T.WALK || c === T.ROAD || c === T.PATH; };
+    var cnt = function (f) { var n = 0, k; if (f === 's') for (k = 0; k < b.w; k++) n += isSt(b.x + k, b.y + b.d) || isSt(b.x + k, b.y + b.d + 1); if (f === 'n') for (k = 0; k < b.w; k++) n += isSt(b.x + k, b.y - 1) || isSt(b.x + k, b.y - 2); if (f === 'e') for (k = 0; k < b.d; k++) n += isSt(b.x + b.w, b.y + k) || isSt(b.x + b.w + 1, b.y + k); if (f === 'w') for (k = 0; k < b.d; k++) n += isSt(b.x - 1, b.y + k) || isSt(b.x - 2, b.y + k); return n; };
+    'snew'.split('').forEach(function (f) { if (cnt(f) > 1) out += f; }); return out || 's';
+  }
+  function mat(key, make) { return mats[key] || (mats[key] = make()); }
+  function facadeMat(kind, col) { return mat('f' + kind + col, function () { var m = new THR.MeshLambertMaterial({ map: MT.facade(kind, col, false), emissiveMap: MT.facade(kind, col, true), emissive: new THR.Color(0xffffff), emissiveIntensity: 0 }); m.userData.night = true; return m; }); }
+  function buildCity() {
+    labels = new Labels(); var parts = {}, misc = new GB(), roof = new GB(), lab = new GB();
+    var part = function (key, m) { if (!parts[key]) parts[key] = { gb: new GB(), m: m }; return parts[key].gb; };
+    var sign = function (r, x0, y0, z0, x1, y1, z1, nrm) { if (!r) return; lab.quad([x0, y0, z0], [x1, y0, z1], [x1, y1, z1], [x0, y1, z0], nrm, [r.u0, r.v0, r.u1, r.v1]); };
+    // a label on face f of a box, centred, given width / height in metres
+    var faceLabel = function (r, f, X0, Z0, X1, Z1, y, w, h) { if (!r) return; var e = .06, cx = (X0 + X1) / 2, cz = (Z0 + Z1) / 2;
+      if (f === 's') sign(r, cx - w / 2, y, Z1 + e, cx + w / 2, y + h, Z1 + e, [0, 0, 1]); if (f === 'n') sign(r, cx + w / 2, y, Z0 - e, cx - w / 2, y + h, Z0 - e, [0, 0, -1]);
+      if (f === 'e') sign(r, X1 + e, y, cz + w / 2, X1 + e, y + h, cz - w / 2, [1, 0, 0]); if (f === 'w') sign(r, X0 - e, y, cz - w / 2, X0 - e, y + h, cz + w / 2, [-1, 0, 0]); };
+    C.blds.forEach(function (b) {
+      if (b.kind === 'none') return; var R = MT.rng(b.seed), H = Math.max(4, b.h * (HEIGHT[b.kind] || .4)), X0 = b.x * M + .4, Z0 = b.y * M + .4, X1 = (b.x + b.w) * M - .4, Z1 = (b.y + b.d) * M - .4, fl = floorsOf(b), bay = bayOf(b), col = b.col || '#cccccc', fc = facing(b);
+      b.H = H; var kind = b.kind === 'mart' ? 'shop' : b.kind === 'cityhall' || b.kind === 'hospital' || b.kind === 'school' || b.kind === 'garage' || b.kind === 'lpg' ? b.kind : b.kind;
+      if (b.kind === 'shop' || b.kind === 'mart') {   // a storefront floor on the street sides, a sign over it, offices or flats above
+        var gH = 4.2, g = part('shopG', facadeMat('shopGround', '#5d4a3a')), up = part('f' + col, facadeMat('shop', col));
+        'nsew'.split('').forEach(function (f) { if (fc.indexOf(f) >= 0) g.box(X0, 0, Z0, X1, gH, Z1, null, 3.5, gH, f); else up.box(X0, 0, Z0, X1, gH, Z1, null, bay, fl, f); });
+        up.box(X0, gH, Z0, X1, H, Z1, null, bay, fl, 'nsew');
+        if (b.sign) { var sr = labels.add(b.sign, '#ffffff', b.signC || '#d84a3a', 8); fc.split('').forEach(function (f) { var span = f === 'n' || f === 's' ? X1 - X0 : Z1 - Z0, sh = 1.4, sw = Math.min(span - .6, sh * (sr ? sr.aspect : 4)); faceLabel(sr, f, X0, Z0, X1, Z1, gH - .1, sw, sh); misc.box(f === 'e' ? X1 : X0 - (f === 'w' ? .05 : 0), gH - .2, f === 's' ? Z1 : Z0 - (f === 'n' ? .05 : 0), f === 'w' ? X0 : X1 + (f === 'e' ? .05 : 0), gH - .1, f === 'n' ? Z0 : Z1 + (f === 's' ? .05 : 0), rgb(MT.shade(b.signC || '#d84a3a', -.4))); }); }
+      } else if (b.kind === 'apt') {
+        part('f' + col + 'apt', facadeMat('apt', col)).box(X0, 0, Z0, X1, H, Z1, null, bay, fl, 'nsew');
+        var bc = rgb(b.band || '#5b8cc2'); misc.box(X0 - .1, H - 2.4, Z0 - .1, X1 + .1, H, Z1 + .1, bc, 1, 1, 'nsew'); misc.box(X1 - 3, 0, Z0 - .1, X1 + .1, H, Z1 + .1, bc, 1, 1, 'nsew');
+        var nr = labels.add(String(b.no || 101), '#ffffff', b.band || '#5b8cc2', 12); ['n', 's', 'w'].forEach(function (f) { faceLabel(nr, f, f === 'w' ? X0 : X0, Z0, f === 'w' ? X1 : X0 + 14, Z1, H - 2.3, 5, 2.2); });
+        misc.box(X0 + 3, H, Z0 + 2, X0 + 7, H + 2.6, Z1 - 2, rgb('#c9ccce')); misc.box(X1 - 9, H, Z0 + 2, X1 - 5, H + 2.6, Z1 - 2, rgb('#c9ccce'));
+      } else if (b.kind === 'office') {
+        part('f' + col + 'off', facadeMat('office', col)).box(X0, 0, Z0, X1, H, Z1, null, bay, fl, 'nsew');
+        misc.box(X0, H, Z0, X1, H + .8, Z0 + .5, rgb(MT.shade(col, -.3))); misc.box(X0, H, Z1 - .5, X1, H + .8, Z1, rgb(MT.shade(col, -.3)));
+        for (var k = 0; k < 3; k++) { var ux = X0 + 3 + R() * (X1 - X0 - 8), uz = Z0 + 3 + R() * (Z1 - Z0 - 7); misc.box(ux, H, uz, ux + 3, H + 1.6, uz + 2.2, rgb('#d7dadd')); }
+        misc.box((X0 + X1) / 2 - 3, H, (Z0 + Z1) / 2 - 3, (X0 + X1) / 2 + 3, H + 4, (Z0 + Z1) / 2 + 3, rgb('#aab0b6'));
+      } else if (b.kind === 'villa') {
+        part('f' + col + 'vil', facadeMat('villa', col)).box(X0, 0, Z0, X1, H, Z1, null, bay, fl, 'nsew');
+        misc.box(X0, H, Z0, X1, H + .7, Z0 + .3, rgb('#e8e2d2')); misc.box(X0, H, Z1 - .3, X1, H + .7, Z1, rgb('#e8e2d2'));
+        misc.box(X1 - 4, H, Z0 + 1, X1 - 1.5, H + 2, Z0 + 3.5, rgb('#3f7fb8'));   // the blue water tank on a villa roof
+        misc.box((X0 + X1) / 2 - 1, 0, Z1, (X0 + X1) / 2 + 1, 2.4, Z1 + .1, rgb('#5a3d2c'));
+      } else {
+        part('f' + col + b.kind, facadeMat('plain', col)).box(X0, 0, Z0, X1, H, Z1, null, 4, 3.4, 'nsew');
+        var title = { cityhall: ['시 청', '#8c8475'], hospital: ['중앙병원', '#d8423a'], garage: ['미니택시 차고지', '#e8913a'], lpg: ['LPG 충전소', '#2f9a58'], school: [b.place ? b.place.name : '학교', '#3b5f4a'] }[b.kind];
+        if (title) { var tr = labels.add(title[0], '#ffffff', title[1], 10); fc.split('').slice(0, 2).forEach(function (f) { var span = f === 'n' || f === 's' ? X1 - X0 : Z1 - Z0, h2 = 2.2; faceLabel(tr, f, X0, Z0, X1, Z1, H - h2 - .6, Math.min(span - 1, h2 * tr.aspect), h2); }); }
+        if (b.kind === 'hospital') { misc.box((X0 + X1) / 2 - .6, H, (Z0 + Z1) / 2 - 3, (X0 + X1) / 2 + .6, H + .3, (Z0 + Z1) / 2 + 3, rgb('#d8423a')); misc.box((X0 + X1) / 2 - 3, H, (Z0 + Z1) / 2 - .6, (X0 + X1) / 2 + 3, H + .3, (Z0 + Z1) / 2 + .6, rgb('#d8423a')); }
+        if (b.kind === 'garage') for (var gx = X0 + 3; gx + 5 < X1; gx += 8) misc.box(gx, 0, Z1, gx + 5, 3.6, Z1 + .08, rgb('#9aa2ab'));
+      }
+      roof.quad([X0, H + .02, Z1], [X1, H + .02, Z1], [X1, H + .02, Z0], [X0, H + .02, Z0], [0, 1, 0], [X0 / 6, Z1 / 6, X1 / 6, Z0 / 6], rgb(b.kind === 'villa' ? '#8f9a7a' : b.kind === 'school' ? '#b06f4f' : '#a7adb3'));
+    });
+    // props
+    var trees = [], lamps = [];
+    C.props.forEach(function (p) {
+      var X = p.x * M, Z = p.y * M;
+      if (p.k === 'tree') trees.push([X, Z, .8 + ((p.x * 13 + p.y * 7) % 1) * .5]); else if (p.k === 'lamp') lamps.push([X, Z]);
+      else if (p.k === 'station') { var sr2 = labels.add(p.name, '#ffffff', '#1f2a33', 9); misc.box(X - 2.2, 0, Z - 1.2, X + 2.2, 2.6, Z + 1.2, rgb('#5b6168')); misc.box(X - 2.4, 2.6, Z - 1.4, X + 2.4, 3.1, Z + 1.4, rgb(p.col)); 'nsew'.split('').forEach(function (f) { faceLabel(sr2, f, X - 2.4, Z - 1.4, X + 2.4, Z + 1.4, 3.15, Math.min(4.4, 1.2 * sr2.aspect), 1.2); }); misc.box(X - 1.4, 0, Z + 1.2, X + 1.4, 2, Z + 1.25, rgb('#1d2228')); }
+      else if (p.k === 'aptSign') { var ar = labels.add(p.text, '#f4f0e6', '#6b6158', 9); misc.box(X - 4, 0, Z - .5, X + 4, 1.6, Z + .5, rgb('#6b6158')); faceLabel(ar, 's', X - 4, Z - .5, X + 4, Z + .5, .2, Math.min(7.6, 1.2 * ar.aspect), 1.2); faceLabel(ar, 'n', X - 4, Z - .5, X + 4, Z + .5, .2, Math.min(7.6, 1.2 * ar.aspect), 1.2); }
+    });
+    // bridge railings and the river walls
+    for (var y = 1; y < C.N - 1; y++) for (var x = 1; x < C.N - 1; x++) { var i = y * C.N + x; if (C.t[i] !== T.BRIDGE) continue;
+      if (C.t[i - 1] === T.WATER || C.t[i - 1] === T.BANK || C.t[i - 1] === T.GRASS) misc.box(x * M, 0, y * M, x * M + .4, 1.1, (y + 1) * M, rgb('#9aa0a6'));
+      if (C.t[i + 1] === T.WATER || C.t[i + 1] === T.BANK || C.t[i + 1] === T.GRASS) misc.box((x + 1) * M - .4, 0, y * M, (x + 1) * M, 1.1, (y + 1) * M, rgb('#9aa0a6')); }
+    var lm = new THR.MeshLambertMaterial({ vertexColors: true }); mats.misc = lm;
+    Object.keys(parts).forEach(function (k) { var m = new THR.Mesh(parts[k].gb.geo(), parts[k].m); m.castShadow = m.receiveShadow = true; scene.add(m); });
+    var mm = new THR.Mesh(misc.geo(), lm); mm.castShadow = mm.receiveShadow = true; scene.add(mm);
+    var rt = MT.canvas(16, 16), R2 = MT.rng(5); rt.x.fillStyle = '#ffffff'; rt.x.fillRect(0, 0, 16, 16); rt.x.fillStyle = '#d8dadc'; for (var q = 0; q < 40; q++) rt.x.fillRect(R2.int(0, 15), R2.int(0, 15), 1, 1);
+    var rtex = tex(rt.c); rtex.wrapS = rtex.wrapT = THR.RepeatWrapping; var rm = new THR.Mesh(roof.geo(), new THR.MeshLambertMaterial({ map: rtex, vertexColors: true })); rm.receiveShadow = true; scene.add(rm);
+    labels.tex = tex(labels.cv.c); var lmat = new THR.MeshLambertMaterial({ map: labels.tex, emissive: 0xffffff, emissiveMap: labels.tex, emissiveIntensity: .15, polygonOffset: true, polygonOffsetFactor: -2 }); mats.label = lmat; scene.add(new THR.Mesh(lab.geo(), lmat));
+    // trees: one instanced mesh (a trunk and two blocky crowns), lamps likewise; lamp heads glow at night
+    var tg = new GB(); tg.box(-.25, 0, -.25, .25, 2.2, .25, rgb('#6b4a2f')); tg.box(-1.6, 2, -1.6, 1.6, 4.2, 1.6, rgb('#3f8a3a')); tg.box(-1.1, 4.2, -1.1, 1.1, 5.4, 1.1, rgb('#56a548'));
+    var tm = new THR.InstancedMesh(tg.geo(), lm, trees.length), mt = new THR.Matrix4(), qq = new THR.Quaternion(), sv = new THR.Vector3();
+    trees.forEach(function (t, k) { var s = t[2]; qq.setFromAxisAngle(new THR.Vector3(0, 1, 0), (t[0] * 3 + t[1]) % 6.28); mt.compose(new THR.Vector3(t[0], 0, t[1]), qq, sv.set(s, s, s)); tm.setMatrixAt(k, mt); });
+    tm.castShadow = true; scene.add(tm);
+    var lg = new GB(); lg.box(-.12, 0, -.12, .12, 6, .12, rgb('#3d4248')); lg.box(-.12, 5.8, -.12, 1.6, 6, .12, rgb('#3d4248'));
+    var lpm = new THR.InstancedMesh(lg.geo(), lm, lamps.length), hg = new GB(); hg.box(1.1, 5.6, -.25, 1.8, 5.85, .25, [1, 1, 1]);
+    var lh = new THR.InstancedMesh(hg.geo(), new THR.MeshBasicMaterial({ color: 0x8a8a80 }), lamps.length); mats.lampHead = lh.material;
+    lamps.forEach(function (l, k) { var rot = ((Math.round(l[0] / M) + Math.round(l[1] / M)) % 4) * Math.PI / 2; qq.setFromAxisAngle(new THR.Vector3(0, 1, 0), rot); mt.compose(new THR.Vector3(l[0], 0, l[1]), qq, sv.set(1, 1, 1)); lpm.setMatrixAt(k, mt); lh.setMatrixAt(k, mt); });
+    scene.add(lpm); scene.add(lh);
+    // traffic lights on the four corners of each avenue junction
+    var tp = new GB(), hG = new GB(), vG = new GB();
+    C.lights.forEach(function (L) { [[-5, -5], [4, -5], [-5, 4], [4, 4]].forEach(function (o, k) { var X = (L.x + o[0] + .5) * M, Z = (L.y + o[1] + .5) * M; tp.box(X - .1, 0, Z - .1, X + .1, 4.4, Z + .1, rgb('#2b2f33')); tp.box(X - .35, 4.4, Z - .35, X + .35, 5.4, Z + .35, rgb('#16191c')); (k % 2 ? vG : hG).box(X - .38, 4.6, Z - .38, X + .38, 5.2, Z + .38, [1, 1, 1], 1, 1, 'nsew'); }); });
+    scene.add(new THR.Mesh(tp.geo(), lm)); mats.hLight = new THR.MeshBasicMaterial({ color: 0xe8423a }); mats.vLight = new THR.MeshBasicMaterial({ color: 0x3cd070 }); scene.add(new THR.Mesh(hG.geo(), mats.hLight)); scene.add(new THR.Mesh(vG.geo(), mats.vLight));
+    // the far ground beyond the map, and a water plane a little below the street so the river reads as a river
+    var far = new THR.Mesh(new THR.PlaneGeometry(4000, 4000), new THR.MeshLambertMaterial({ color: 0x4f7a3f })); far.rotation.x = -Math.PI / 2; far.position.set(C.N * M / 2, -1.2, C.N * M / 2);   /* well below the street: closer, its depth fights the ground's on phones with coarse depth buffers */ scene.add(far); V.far = far;
+  }
+
+  // ---------- ground pieces, painted from the pixel tiles, kept loaded around the taxi ----------
+  function chunk(cx, cy) {
+    var cv = MT.canvas(CH * 16, CH * 16), x, y;
+    for (y = 0; y < CH; y++) for (x = 0; x < CH; x++) { var tx = cx * CH + x, ty = cy * CH + y; if (tx < C.N && ty < C.N) MT.drawGround(cv.x, C, tx, ty, x * 16, y * 16); }
+    var t = tex(cv.c), m = new THR.Mesh(new THR.PlaneGeometry(CH * M, CH * M), new THR.MeshLambertMaterial({ map: t }));
+    m.rotation.x = -Math.PI / 2; m.position.set((cx + .5) * CH * M, 0, (cy + .5) * CH * M); m.receiveShadow = true; scene.add(m); return m;
+  }
+  function streamGround(px, pz) {
+    var ccx = Math.floor(px / (CH * M)), ccy = Math.floor(pz / (CH * M)), want = {}, made = 0, n = Math.ceil(C.N / CH);
+    for (var dy = -2; dy <= 2; dy++) for (var dx = -2; dx <= 2; dx++) { var x = ccx + dx, y = ccy + dy; if (x < 0 || y < 0 || x >= n || y >= n) continue; var k = x + ',' + y; want[k] = 1; if (!chunks[k] && (made < 2 || first)) { chunks[k] = chunk(x, y); made++; } }
+    Object.keys(chunks).forEach(function (k) { if (want[k]) return; var m = chunks[k]; scene.remove(m); m.material.map.dispose(); m.material.dispose(); m.geometry.dispose(); delete chunks[k]; });
+  }
+
+  // ---------- cars: box models, built once per kind and colour; the front is -Z ----------
+  V.carGeo = function (kind, col) {
+    var key = kind + col; if (carGeo[key]) return carGeo[key]; var g = new GB(), bc = rgb(col), dk = rgb('#1d2025'), gl = rgb('#5f8fb0'), w, l, h;
+    if (kind === 'bus') { w = 1.25; l = 5.5; g.box(-w, .35, -l, w, 3.1, l, bc); g.box(-w - .02, 1.5, -l + .6, w + .02, 2.6, l - .4, gl, 1, 1, 'ew'); g.box(-w + .1, 1.4, -l - .02, w - .1, 2.7, -l + .2, gl, 1, 1, 'n'); g.box(-w, 3.1, -l + 1, w, 3.3, l - 1, rgb('#c9cdd2')); }
+    else if (kind === 'truck') { w = .95; l = 2.6; g.box(-w, .35, -l, w, 2.2, -l + 1.6, bc); g.box(-w + .05, 1.3, -l - .02, w - .05, 2, -l + .3, gl, 1, 1, 'nw e'.replace(' ', '')); g.box(-w, .5, -l + 1.7, w, .9, l, rgb('#b9bcc0')); g.box(-w, .9, -l + 1.7, -w + .08, 1.4, l, rgb('#9da1a6')); g.box(w - .08, .9, -l + 1.7, w, 1.4, l, rgb('#9da1a6')); g.box(-w, .9, l - .08, w, 1.4, l, rgb('#9da1a6')); }
+    else { w = .9; l = 2.3; g.box(-w, .3, -l, w, .95, l, bc); g.box(-w + .12, .95, -l + 1.1, w - .12, 1.5, l - .6, gl); g.box(-w + .16, 1.5, -l + 1.3, w - .16, 1.56, l - .8, bc);
+      g.box(-w + .1, .55, -l - .02, -w + .5, .8, -l, rgb('#fff3b0')); g.box(w - .5, .55, -l - .02, w - .1, .8, -l, rgb('#fff3b0')); g.box(-w + .1, .6, l, -w + .5, .8, l + .02, rgb('#d8342c')); g.box(w - .5, .6, l, w - .1, .8, l + .02, rgb('#d8342c'));
+      if (kind === 'taxi') { g.box(-.38, 1.56, -.15, .38, 1.95, .25, rgb('#f7f3e6')); g.box(-.38, 1.56, .25, .38, 1.66, .3, rgb('#e0a03a')); g.box(-w - .01, .55, -l + 1.2, w + .01, .65, l - .9, rgb('#3a2a1a'), 1, 1, 'ew'); } }
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (s) { var wx = s[0] * (w - .05), wz = s[1] * (l - (kind === 'bus' ? 1.2 : .7)); g.box(wx - .18, 0, wz - .38, wx + .18, .72, wz + .38, dk); });
+    carGeo[key] = { geo: g.geo(), len: l * 2, wid: w * 2 }; return carGeo[key];
+  };
+  function carMesh(kind, col) { var cg = V.carGeo(kind, col), m = new THR.Mesh(cg.geo, mats.misc); m.castShadow = true; scene.add(m); return m; }
+  V.carLen = function (kind) { return kind === 'bus' ? 11 : kind === 'truck' ? 5.2 : 4.6; };
+
+  // ---------- people and markers: pixel sprites that always face the camera ----------
+  function spriteTex(c) { var t = pedTex.get(c); if (!t) { t = tex(c); pedTex.set(c, t); } return t; }
+  function pedSprite(fr) { var s = new THR.Sprite(new THR.SpriteMaterial({ map: spriteTex(fr[0]), fog: true })); s.center.set(.5, 0); s.scale.set(1.05, 1.8, 1); scene.add(s); return s; }
+  var badge = null, beacon = null, arrowM = null;
+  function markers() {
+    if (badge) return; var b = MT.canvas(9, 11); b.x.fillStyle = '#1b1d21'; b.x.fillRect(0, 0, 9, 9); b.x.fillStyle = '#ffd23a'; b.x.fillRect(1, 1, 7, 7); b.x.fillStyle = '#3a2a0a'; b.x.fillRect(4, 2, 1, 3); b.x.fillRect(4, 6, 1, 1); b.x.fillStyle = '#1b1d21'; b.x.fillRect(3, 9, 3, 2);
+    badge = tex(b.c);
+    beacon = new THR.Mesh(new THR.CylinderGeometry(2.4, 2.4, 14, 16, 1, true), new THR.MeshBasicMaterial({ color: 0xff4a3a, transparent: true, opacity: .35, depthWrite: false, side: THR.DoubleSide, fog: false })); beacon.visible = false; scene.add(beacon);
+    var ag = new THR.ConeGeometry(.5, 1.2, 4); ag.rotateX(-Math.PI / 2); arrowM = new THR.Mesh(ag, new THR.MeshBasicMaterial({ color: 0xffd23a, depthTest: false, fog: false })); arrowM.renderOrder = 9; arrowM.visible = false; scene.add(arrowM);
+  }
+
+  // ---------- day and night ----------
+  function nightK(clock) { var h = (clock / 60) % 24; return h < 5 ? 1 : h < 6.5 ? 1 - (h - 5) / 1.5 : h < 18.5 ? 0 : h < 20 ? (h - 18.5) / 1.5 : 1; }
+  var skyDay = new THR.Color(0x9cc4e4), skyDusk = new THR.Color(0xe8a070), skyNight = new THR.Color(0x0d1428), tmpC = new THR.Color();
+  function light(G) {
+    var nk = nightK(G.clock), h = (G.clock / 60) % 24, dusk = Math.max(0, 1 - Math.abs(h - 19) / 1.3) + Math.max(0, 1 - Math.abs(h - 5.8) / 1.1);
+    tmpC.copy(skyDay).lerp(skyNight, nk).lerp(skyDusk, Math.min(.6, dusk * .6)); scene.background = tmpC.clone(); scene.fog.color.copy(tmpC);
+    hemi.intensity = .75 - nk * .5; sun.intensity = .95 * (1 - nk) + .05; sun.color.setHex(dusk > .2 ? 0xffc890 : 0xfff1d6);
+    var ang = ((h - 6) / 12) * Math.PI; sun.position.set(camLook.x + Math.cos(ang) * 120, 60 + Math.max(0, Math.sin(ang)) * 160, camLook.z - 80); sun.target.position.copy(camLook);
+    var e = nk * 1.1; Object.keys(mats).forEach(function (k) { var m = mats[k]; if (m && m.userData && m.userData.night) m.emissiveIntensity = e; }); mats.label.emissiveIntensity = .15 + nk * .8;
+    mats.lampHead.color.setHex(nk > .3 ? 0xfff0b8 : 0x8a8a80);
+  }
+
+  // ---------- the camera ----------
+  function solidAt(x, z, y) { var tx = Math.floor(x / M), ty = Math.floor(z / M), c = C.at(tx, ty); if (c !== T.BLD) return false; for (var i = 0; i < C.blds.length; i++) { var b = C.blds[i]; if (tx >= b.x && tx < b.x + b.w && ty >= b.y && ty < b.y + b.d) return y < (b.H || 10); } return false; }
+  function placeCam(G, dt) {
+    var p = G.car, X = p.x * M, Z = p.y * M, fx = Math.sin(p.ra), fz = -Math.cos(p.ra), k = first ? 1 : Math.min(1, dt * 5);
+    if (V.mode === 'cab') {   // the driver's seat: Korean cars are left-hand drive
+      cam.fov = 72; cam.position.set(X + fx * .1 - fz * -.38, 1.25, Z + fz * .1 + fx * -.38); cam.position.x = X + fx * .1 + fz * .38; cam.position.z = Z + fz * .1 - fx * .38;
+      camLook.set(X + fx * 20, 1.0, Z + fz * 20); cam.lookAt(camLook); cam.updateProjectionMatrix(); return;
+    }
+    cam.fov = 60; var dist = 8.5, hgt = 3.6, sp = Math.abs(p.v);
+    dist += sp * .35;
+    // pull in when a building stands between the taxi and the camera
+    for (var s = 1; s <= 10; s++) { var d = dist * s / 10; if (solidAt(X - fx * d, Z - fz * d, hgt * s / 10 + .5)) { dist = Math.max(3.5, d - 1); break; } }
+    tmpV.set(X - fx * dist, hgt, Z - fz * dist); camPos.lerp(tmpV, first ? 1 : k); tmpL.set(X + fx * 5, 1.4, Z + fz * 5); camLook.lerp(tmpL, first ? 1 : Math.min(1, dt * 8));
+    cam.position.copy(camPos); cam.lookAt(camLook); cam.updateProjectionMatrix();
+  }
+
+  // ---------- each frame: move the things that move, then draw ----------
+  var me = null, meOcc = null;
+  V.frame = function (G, dt) {
+    if (!renderer) return; markers(); var p = G.car, X = p.x * M, Z = p.y * M;
+    streamGround(X, Z); first = false;
+    if (!me) me = carMesh('taxi', '#e8913a'); me.position.set(X, 0, Z); me.rotation.y = -p.ra; me.visible = V.mode !== 'cab';
+    // traffic
+    var live = new Set(); G.npcs.forEach(function (n) { var m = objs.npc.get(n); if (!m) { m = carMesh(n.kind, n.col); objs.npc.set(n, m); } m.position.set(n.x * M, 0, n.y * M); m.rotation.y = -n.ra; live.add(n); });
+    objs.npc.forEach(function (m, n) { if (!live.has(n)) { scene.remove(m); objs.npc.delete(n); } });
+    // people
+    live = new Set(); G.peds.forEach(function (q) { var s = objs.ped.get(q); if (!s) { s = pedSprite(q.sp); objs.ped.set(q, s); } s.position.set(q.x * M, 0, q.y * M); var fr = q.sp[Math.floor(q.t * 4) & 1]; if (s.material.map !== spriteTex(fr)) s.material.map = spriteTex(fr); live.add(q); });
+    objs.ped.forEach(function (s, q) { if (!live.has(q)) { scene.remove(s); s.material.dispose(); objs.ped.delete(q); } });
+    // waiting fares: a waving person and a yellow badge above
+    live = new Set(); G.fares.forEach(function (f) { var o = objs.fare.get(f); if (!o) { o = { s: pedSprite(f.sp), b: new THR.Sprite(new THR.SpriteMaterial({ map: badge, depthTest: false, fog: false })) }; o.b.scale.set(1.6, 1.95, 1); o.b.renderOrder = 8; scene.add(o.b); objs.fare.set(f, o); }
+      o.s.position.set(f.x * M, 0, f.y * M); var fr = f.sp[Math.floor(f.t * 3) % 2 ? 2 : 0]; o.s.material.map = spriteTex(fr); o.b.position.set(f.x * M, 3.4 + Math.sin(f.t * 4) * .25, f.y * M); live.add(f); });
+    objs.fare.forEach(function (o, f) { if (!live.has(f)) { scene.remove(o.s); scene.remove(o.b); objs.fare.delete(f); } });
+    // the destination: a red column of light at the kerb
+    var o = p.occ; beacon.visible = !!o; if (o) { beacon.position.set(o.dk.x * M, 7, o.dk.y * M); beacon.material.opacity = .25 + Math.sin(performance.now() / 300) * .08; }
+    // a chevron over the taxi pointing at the fare or the destination (chase view)
+    var tgt = o ? o.dk : G.nearFare; arrowM.visible = !!tgt && V.mode === 'chase';
+    if (tgt) { var ax = tgt.x * M - X, az = tgt.y * M - Z; arrowM.position.set(X, 3.4, Z); arrowM.rotation.y = Math.atan2(-ax, -az); arrowM.material.color.setHex(o ? 0xff5a4a : 0xffd23a); }
+    mats.hLight.color.setHex(G.lightH ? 0x3cd070 : 0xe8423a); mats.vLight.color.setHex(G.lightV ? 0x3cd070 : 0xe8423a);
+    placeCam(G, dt); light(G); renderer.render(scene, cam);
+  };
+  V.px = function (k, x, y) { var c = chunks[k].material.map.image; return Array.from(c.getContext('2d').getImageData(x, y, 1, 1).data); };
+  V.shot = function (px, py, pz, lx, ly, lz) { var f = scene.fog; scene.fog = null; cam.position.set(px, py, pz); cam.lookAt(lx, ly, lz); cam.updateProjectionMatrix(); renderer.render(scene, cam); scene.fog = f; };   // tests: a picture from anywhere, no fog
+  V.debug = function () { return { chunks: Object.keys(chunks).map(function (k) { var m = chunks[k]; return k + ':' + (scene.children.indexOf(m) >= 0) + ':' + m.position.x + ',' + m.position.z + ':' + (m.material.map && m.material.map.image.width); }), n: scene.children.length }; };
+  V.screenOf = function (x, y) { tmpV.set(x * M, 1, y * M).project(cam); return { x: (tmpV.x + 1) / 2, y: (1 - tmpV.y) / 2, front: tmpV.z < 1 }; };
+  V.toggle = function () { V.mode = V.mode === 'chase' ? 'cab' : 'chase'; first = true; return V.mode; };
+  V.title = function (t) {   // the title screen: the camera circles the taxi at the depot
+    if (!renderer) return; markers(); var g = C.garage; if (!me) me = carMesh('taxi', '#e8913a'); me.visible = true; me.position.set(g.x * M, 0, g.y * M); me.rotation.y = t * .1;
+    streamGround(g.x * M, g.y * M); first = false; var a = t * .25; cam.fov = 45; cam.position.set(g.x * M + Math.cos(a) * 11, 3.2, g.y * M + Math.sin(a) * 11); camLook.set(g.x * M, 1.2, g.y * M); cam.lookAt(camLook); cam.updateProjectionMatrix();
+    light({ clock: 19.4 * 60 }); renderer.render(scene, cam);
+  };
+})();
