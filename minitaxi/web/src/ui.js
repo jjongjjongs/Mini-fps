@@ -14,6 +14,9 @@
   $('go-cont').addEventListener('click', function () { begin(saved); });
   $('b-pause').addEventListener('pointerdown', function () { save(); $('p-stat').textContent = '운행 ' + MT.G.trips + '회 · ' + MT.won(MT.G.money) + ' · ' + MT.G.km.toFixed(1) + ' km'; show('s-pause'); });
   $('p-go').addEventListener('click', function () { show(null); });
+  /* screen pixel size, kept between games */
+  var PIXL = { big: '크게', mid: '보통', small: '작게' }, PIXN = { big: 'mid', mid: 'small', small: 'big' }, pixLabel = function () { $('p-pix').textContent = '화면 픽셀 크기 · ' + PIXL[MT.view.pixMode]; };
+  $('p-pix').addEventListener('click', function () { MT.view.setPix(PIXN[MT.view.pixMode]); pixLabel(); }); pixLabel();
   $('p-title').addEventListener('click', function () { save(); saved = load(); $('go-cont').hidden = !saved; if (saved) $('go-cont').textContent = '이어서 운행 · ' + MT.won(saved.money || 0); show('s-title'); });
   SV.back = function () { if (cur === null) { $('b-pause').dispatchEvent(new Event('pointerdown')); return true; } if (cur === 's-pause' || cur === 's-upd') { show(started ? null : 's-title'); return true; } return false; };
   document.addEventListener('visibilitychange', function () { if (document.hidden) { save(); if (cur === null && started) SV.back(); } });
@@ -92,19 +95,20 @@
   // turns with the steering, the speed, and the taxi meter
   var cabC = $('cab'), cx = cabC.getContext('2d'), wheelA = 0;
   MT.ui.cab = function (G) {
-    var V = MT.view; if (V.mode !== 'cab' || cabC.hidden) return; var W = V.W, H = V.H; if (cabC.width !== W || cabC.height !== H) { cabC.width = W; cabC.height = H; cabC.style.width = innerWidth + 'px'; cabC.style.height = innerHeight + 'px'; }
+    var V = MT.view; if (V.mode !== 'cab' || cabC.hidden) return; var W = V.W, H = V.H; if (cabC.width !== W || cabC.height !== H) { cabC.width = W; cabC.height = H; var sc = $('scr').style; cabC.style.width = sc.width; cabC.style.height = sc.height; }
     cx.clearRect(0, 0, W, H); cx.imageSmoothingEnabled = false;
     cx.fillStyle = '#1b1d22'; cx.fillRect(0, 0, W, Math.round(H * .07)); cx.beginPath(); cx.moveTo(0, 0); cx.lineTo(W * .07, 0); cx.lineTo(W * .02, H * .75); cx.lineTo(0, H * .75); cx.fill(); cx.beginPath(); cx.moveTo(W, 0); cx.lineTo(W * .93, 0); cx.lineTo(W * .98, H * .75); cx.lineTo(W, H * .75); cx.fill();
     cx.fillStyle = '#2a2d33'; cx.fillRect(W * .44, H * .07, W * .12, H * .06); cx.fillStyle = '#6f8fa6'; cx.fillRect(W * .45, H * .08, W * .1, H * .04);   // mirror
     var dy = Math.round(H * .74); cx.fillStyle = '#23262c'; cx.beginPath(); cx.moveTo(0, H); cx.lineTo(0, dy + 6); cx.quadraticCurveTo(W * .5, dy - 10, W, dy + 6); cx.lineTo(W, H); cx.fill(); cx.fillStyle = '#30343b'; cx.fillRect(0, dy + 8, W, 2);
     var p = G.car, kmh = Math.round(Math.abs(p.v) * 5 * 3.6), o = p.occ;
     // taxi meter on the dash, right of centre
-    var mx = Math.round(W * .6), my = dy - 10; cx.fillStyle = '#0d0e10'; cx.fillRect(mx, my, 70, 18); cx.fillStyle = o ? '#3cc070' : '#d8342c'; cx.fillRect(mx + 2, my + 2, 16, 6); cx.drawImage(MT.pixText(o ? '주행' : '빈차', 6, '#ffffff', true), mx + 2, my + 1);
-    cx.drawImage(MT.pixText(o ? (Math.round(o.fare / 100) * 100).toLocaleString('ko-KR') : '-', 9, '#ff5a3a', true), mx + 22, my + 2);
+    var u = Math.max(1, Math.round(H / 200)), dr = function (im, x, y) { cx.drawImage(im, x, y, im.width * u, im.height * u); };   // whole-number scale for the finer pixel settings
+    var mx = Math.round(W * .6), my = dy - 10 * u; cx.fillStyle = '#0d0e10'; cx.fillRect(mx, my, 70 * u, 18 * u); cx.fillStyle = o ? '#3cc070' : '#d8342c'; cx.fillRect(mx + 2 * u, my + 2 * u, 16 * u, 6 * u); dr(MT.pixText(o ? '주행' : '빈차', 6, '#ffffff', true), mx + 2 * u, my + u);
+    dr(MT.pixText(o ? (Math.round(o.fare / 100) * 100).toLocaleString('ko-KR') : '-', 9, '#ff5a3a', true), mx + 22 * u, my + 2 * u);
     // the wheel: left-hand drive
     wheelA += ((MT.input.steer || 0) * 1.4 - wheelA) * .25; var wx = Math.round(W * .3), wy = Math.round(H * .98), r = Math.round(H * .26);
     cx.save(); cx.translate(wx, wy); cx.rotate(wheelA); cx.strokeStyle = '#121316'; cx.lineWidth = Math.max(4, r * .2); cx.beginPath(); cx.arc(0, 0, r, 0, Math.PI * 2); cx.stroke(); cx.fillStyle = '#121316'; cx.fillRect(-r, -3, r * 2, 6); cx.fillRect(-3, -2, 6, r); cx.fillStyle = '#2b2e34'; cx.beginPath(); cx.arc(0, 0, r * .28, 0, 6.3); cx.fill(); cx.restore();
-    cx.drawImage(MT.pixText(kmh + ' km/h', 7, '#9fe0ff', true), wx + r + 6, dy + 12);
+    dr(MT.pixText(kmh + ' km/h', 7, '#9fe0ff', true), wx + r + 6 * u, dy + 12 * u);
   };
   // the title: the camera circles the taxi waiting at the depot, at dusk
   MT.prepare(); var t0 = performance.now(); (function spin() { if (started) return; if (cur === 's-title' || cur === 's-upd') MT.view.title((performance.now() - t0) / 1000); requestAnimationFrame(spin); })();

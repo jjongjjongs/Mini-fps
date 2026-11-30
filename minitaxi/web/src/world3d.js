@@ -39,7 +39,11 @@
     var c = this.cv.x; c.fillStyle = bg; c.fillRect(this.x, this.y, w, h); c.fillStyle = MT.shade(bg, -.35); c.fillRect(this.x, this.y + h - 1, w, 1); c.drawImage(t, this.x + 3, this.y + 1);
     var r = { u0: this.x / 1024, v0: 1 - (this.y + h) / 1024, u1: (this.x + w) / 1024, v1: 1 - this.y / 1024, aspect: w / h }; this.x += w + 2; this.row = Math.max(this.row, h); return r;
   };
-  function tex(c) { var t = new THR.CanvasTexture(c); t.magFilter = THR.NearestFilter; t.minFilter = THR.NearestFilter; t.generateMipmaps = false; t.encoding = THR.sRGBEncoding; return t; }
+  function tex(c, mip) { var t = new THR.CanvasTexture(c); t.magFilter = THR.NearestFilter; t.minFilter = THR.NearestFilter; t.generateMipmaps = false; t.encoding = THR.sRGBEncoding; if (mip) smoothFar(t); return t; }
+  /* up close a texel stays a hard square; far off, mipmaps average it (as Minecraft's mipmap setting does) so road lines,
+     crosswalks and window grids do not shimmer and crawl while driving */
+  function smoothFar(t) { t.minFilter = THR.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy()); t.needsUpdate = true; return t; }
+  V.smoothFar = function (t) { return renderer ? smoothFar(t) : t; };
 
   V.init = function (city, canvas) {
     C = city; renderer = new THR.WebGLRenderer({ canvas: canvas, antialias: false, powerPreference: 'high-performance' });
@@ -50,10 +54,17 @@
     sun = new THR.DirectionalLight(0xfff1d6, .9); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); var sc = sun.shadow.camera; sc.left = sc.bottom = -70; sc.right = sc.top = 70; sc.near = 10; sc.far = 400; sun.shadow.bias = -.002; scene.add(sun); scene.add(sun.target);
     buildCity(); V.resize();
   };
+  /* how big a screen pixel is. Counted in the phone's own pixels so every block is a whole number of them (no uneven
+     columns), aiming at a number of rows: 'big' ~200 (the old chunky look), 'mid' ~270, 'small' ~360. Pixel-art games on
+     phones (and A Short Hike's pixelation option) let the player choose; finer pixels shimmer less when the camera moves. */
+  var ROWS = { big: 200, mid: 270, small: 360 };
+  V.pixMode = 'mid'; try { V.pixMode = localStorage.getItem('minitaxi.pix') || 'mid'; } catch (e) {} if (!ROWS[V.pixMode]) V.pixMode = 'mid';
+  V.setPix = function (m) { V.pixMode = m; try { localStorage.setItem('minitaxi.pix', m); } catch (e) {} V.resize(); };
   V.resize = function () {
-    if (!renderer) return; var cw = innerWidth, ch = innerHeight; PIX = Math.max(2, Math.floor(ch / 180));
-    renderer.setSize(Math.ceil(cw / PIX), Math.ceil(ch / PIX), false); renderer.domElement.style.width = cw + 'px'; renderer.domElement.style.height = ch + 'px';
-    cam.aspect = cw / ch; cam.updateProjectionMatrix(); V.W = Math.ceil(cw / PIX); V.H = Math.ceil(ch / PIX); V.PIX = PIX;
+    if (!renderer) return; var cw = innerWidth, ch = innerHeight, dpr = window.devicePixelRatio || 1, k = Math.max(1, Math.round(ch * dpr / ROWS[V.pixMode]));
+    var W = Math.ceil(cw * dpr / k), H = Math.ceil(ch * dpr / k); PIX = k / dpr;
+    renderer.setSize(W, H, false); renderer.domElement.style.width = (W * k / dpr) + 'px'; renderer.domElement.style.height = (H * k / dpr) + 'px';
+    cam.aspect = W / H; cam.updateProjectionMatrix(); V.W = W; V.H = H; V.PIX = PIX;
   };
 
   // ---------- the static city ----------
@@ -66,7 +77,7 @@
     'snew'.split('').forEach(function (f) { if (cnt(f) > 1) out += f; }); return out || 's';
   }
   function mat(key, make) { return mats[key] || (mats[key] = make()); }
-  function facadeMat(kind, col) { return mat('f' + kind + col, function () { var m = new THR.MeshLambertMaterial({ map: MT.facade(kind, col, false), emissiveMap: MT.facade(kind, col, true), emissive: new THR.Color(0xffffff), emissiveIntensity: 0 }); m.userData.night = true; return m; }); }
+  function facadeMat(kind, col) { return mat('f' + kind + col, function () { var m = new THR.MeshLambertMaterial({ map: V.smoothFar(MT.facade(kind, col, false)), emissiveMap: V.smoothFar(MT.facade(kind, col, true)), emissive: new THR.Color(0xffffff), emissiveIntensity: 0 }); m.userData.night = true; return m; }); }
   function buildCity() {
     labels = new Labels(); var parts = {}, misc = new GB(), roof = new GB(), lab = new GB();
     var part = function (key, m) { if (!parts[key]) parts[key] = { gb: new GB(), m: m }; return parts[key].gb; };
@@ -146,7 +157,7 @@
     Object.keys(parts).forEach(function (k) { var m = new THR.Mesh(parts[k].gb.geo(), parts[k].m); m.castShadow = m.receiveShadow = true; scene.add(m); });
     var mm = new THR.Mesh(misc.geo(), lm); mm.castShadow = mm.receiveShadow = true; scene.add(mm);
     var rt = MT.canvas(16, 16), R2 = MT.rng(5); rt.x.fillStyle = '#ffffff'; rt.x.fillRect(0, 0, 16, 16); rt.x.fillStyle = '#d8dadc'; for (var q = 0; q < 40; q++) rt.x.fillRect(R2.int(0, 15), R2.int(0, 15), 1, 1);
-    var rtex = tex(rt.c); rtex.wrapS = rtex.wrapT = THR.RepeatWrapping; var rm = new THR.Mesh(roof.geo(), new THR.MeshLambertMaterial({ map: rtex, vertexColors: true })); rm.receiveShadow = true; scene.add(rm);
+    var rtex = tex(rt.c, true); rtex.wrapS = rtex.wrapT = THR.RepeatWrapping; var rm = new THR.Mesh(roof.geo(), new THR.MeshLambertMaterial({ map: rtex, vertexColors: true })); rm.receiveShadow = true; scene.add(rm);
     labels.tex = tex(labels.cv.c); var lmat = new THR.MeshLambertMaterial({ map: labels.tex, emissive: 0xffffff, emissiveMap: labels.tex, emissiveIntensity: .15, polygonOffset: true, polygonOffsetFactor: -2 }); mats.label = lmat; scene.add(new THR.Mesh(lab.geo(), lmat));
     // trees: one instanced mesh (a trunk and two blocky crowns), lamps likewise; lamp heads glow at night
     var tg = new GB(); tg.box(-.25, 0, -.25, .25, 2.2, .25, rgb('#6b4a2f')); tg.box(-1.6, 2, -1.6, 1.6, 4.2, 1.6, rgb('#3f8a3a')); tg.box(-1.1, 4.2, -1.1, 1.1, 5.4, 1.1, rgb('#56a548'));
@@ -222,7 +233,7 @@
   function chunk(cx, cy) {
     var cv = MT.canvas(CH * 16, CH * 16), x, y;
     for (y = 0; y < CH; y++) for (x = 0; x < CH; x++) { var tx = cx * CH + x, ty = cy * CH + y; if (tx < C.N && ty < C.N) MT.drawGround(cv.x, C, tx, ty, x * 16, y * 16); }
-    var t = tex(cv.c), m = new THR.Mesh(new THR.PlaneGeometry(CH * M, CH * M), new THR.MeshLambertMaterial({ map: t }));
+    var t = tex(cv.c, true), m = new THR.Mesh(new THR.PlaneGeometry(CH * M, CH * M), new THR.MeshLambertMaterial({ map: t }));
     m.rotation.x = -Math.PI / 2; m.position.set((cx + .5) * CH * M, 0, (cy + .5) * CH * M); m.receiveShadow = true; scene.add(m); return m;
   }
   function streamGround(px, pz) {
