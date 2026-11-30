@@ -36,6 +36,8 @@
   #b-right { left: calc(104px + env(safe-area-inset-left)); bottom: 18px; width: 82px; height: 82px; font-size: 30px; }
   #b-gas { right: calc(14px + env(safe-area-inset-right)); bottom: 18px; width: 92px; height: 112px; border-color: rgba(60, 192, 112, .7); }
   #b-brake { right: calc(116px + env(safe-area-inset-right)); bottom: 18px; width: 82px; height: 82px; border-color: rgba(224, 80, 63, .7); }
+  #b-wheel { position: absolute; pointer-events: auto; touch-action: none; left: calc(8px + env(safe-area-inset-left)); bottom: 6px; width: 170px; height: 170px; opacity: .9; }
+  #b-wheel svg { width: 100%; height: 100%; display: block; } #b-wheel.on { opacity: 1; }
   #b-horn { left: calc(206px + env(safe-area-inset-left)); bottom: 30px; width: 58px; height: 58px; font-size: 18px; border-radius: 50%; border-color: rgba(242, 194, 48, .7); }
   #b-pause { right: calc(136px + env(safe-area-inset-right)); top: 10px; width: 42px; height: 38px; font-size: 16px; }
   #b-cam { right: calc(136px + env(safe-area-inset-right)); top: 54px; width: 42px; height: 38px; font-size: 11px; line-height: 1.05; flex-direction: column; }
@@ -80,6 +82,17 @@
   <canvas id="mini" width="128" height="128"></canvas>
   <div id="toast" class="chip px" style="opacity:0"></div>
   <div id="b-left" class="btn">◀</div><div id="b-right" class="btn">▶</div>
+  <div id="b-wheel" hidden><svg viewBox="-60 -60 120 120"><g id="wh-g">
+    <circle r="52" fill="none" stroke="rgba(0,0,0,.45)" stroke-width="14"/>
+    <circle r="51" fill="none" stroke="#2b2e36" stroke-width="12"/>
+    <circle r="51" fill="none" stroke="#454a56" stroke-width="12" stroke-dasharray="3 5"/>
+    <circle r="56.5" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="1.5"/>
+    <path d="M-45-3H-16M16-3H45M-7 12L-12 45M7 12L12 45" stroke="#2b2e36" stroke-width="11" stroke-linecap="square"/>
+    <path d="M-45-6H-16M16-6H45" stroke="#565c6a" stroke-width="3"/>
+    <circle r="19" fill="#20232a" stroke="#565c6a" stroke-width="3"/>
+    <rect x="-9" y="-6" width="18" height="10" fill="#f2c230"/><rect x="-9" y="-1" width="18" height="2" fill="#111"/>
+    <rect x="-4" y="-58" width="8" height="13" fill="#f2c230"/>
+  </g></svg></div>
   <div id="b-brake" class="btn">브레이크<br>/후진</div><div id="b-gas" class="btn">가속</div>
   <div id="b-horn" class="btn">빵</div>
   <div id="b-pause" class="btn">❚❚</div>
@@ -102,6 +115,7 @@
   <button id="p-go" class="mbtn">계속 운행</button>
   <button id="p-pix" class="mbtn alt">화면 픽셀 크기 · 보통</button>
   <button id="p-line" class="mbtn alt">테두리선 · 켬</button>
+  <button id="p-steer" class="mbtn alt">조향 · 핸들</button>
   <button id="p-snd" class="mbtn alt">소리 · 켬</button>
   <button id="p-title" class="mbtn alt">처음 화면</button>
 </div></section>

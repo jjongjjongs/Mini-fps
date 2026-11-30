@@ -46,7 +46,25 @@
   hornEl.addEventListener('pointerdown', hornSet(true)); ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) { hornEl.addEventListener(ev, hornSet(false)); });
   addEventListener('keydown', function (e) { if (e.key === 'h' && !e.repeat) MT.audio && MT.audio.horn(true); }); addEventListener('keyup', function (e) { if (e.key === 'h') MT.audio && MT.audio.horn(false); });
   var keys = {};
-  function apply() { var i = MT.input; i.steer = ((held['b-right'] != null || keys.right) ? 1 : 0) - ((held['b-left'] != null || keys.left) ? 1 : 0); i.gas = (held['b-gas'] != null || keys.up) ? 1 : 0; i.brake = (held['b-brake'] != null || keys.down) ? 1 : 0; }
+  /* the steering wheel: put a finger on the rim and turn it round the centre, as in Sega's fixed-wheel touch control and
+     Unity's virtual-wheel assets; let go and it springs back to centre like a real car's self-centring. A real sedan turns
+     about 1.5 turns each way (2.33 turns lock to lock in the Tesla Model S service manual, 2.9-3.1 for a 17:1 sedan) - far
+     too much for a thumb, so full lock here is 3/4 of a turn (270 degrees) each way */
+  var WMAX = 270, wRot = 0, wId = null, wLast = 0, wEl = $('b-wheel'), wG = $('wh-g'), steerMode = 'wheel';
+  try { steerMode = localStorage.getItem('minitaxi.steer') || 'wheel'; } catch (e) {}
+  function wAng(e) { var r = wEl.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2; return { a: Math.atan2(y, x) * 180 / Math.PI, d: Math.hypot(x, y) / (r.width / 2) }; }
+  wEl.addEventListener('pointerdown', function (e) { e.preventDefault(); if (wId != null) return; wId = e.pointerId; try { wEl.setPointerCapture(wId); } catch (er) {} wLast = wAng(e).a; wEl.classList.add('on'); });
+  wEl.addEventListener('pointermove', function (e) { if (e.pointerId !== wId) return; var p = wAng(e); if (p.d < .18) return;   // too near the hub to tell the angle
+    var d = p.a - wLast; if (d > 180) d -= 360; if (d < -180) d += 360; wLast = p.a; wRot = Math.max(-WMAX, Math.min(WMAX, wRot + d)); apply(); });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (ev) { wEl.addEventListener(ev, function (e) { if (e.pointerId === wId) { wId = null; wEl.classList.remove('on'); } }); });
+  var wT = 0; (function wLoop(t) { var dt = Math.min(.05, (t - wT) / 1000 || 0); wT = t;
+    if (wId == null && wRot) { var car = MT.G && MT.G.car, v = car ? Math.abs(car.v || 0) : 0, k = 300 + 500 * Math.min(1, v);   // returns faster when moving, as caster does
+      wRot = Math.abs(wRot) <= k * dt ? 0 : wRot - Math.sign(wRot) * k * dt; apply(); }
+    wG.setAttribute('transform', 'rotate(' + wRot.toFixed(1) + ')'); requestAnimationFrame(wLoop); })(0);
+  function steerUI() { var w = steerMode === 'wheel'; wEl.hidden = !w; $('b-left').hidden = $('b-right').hidden = w; $('b-horn').style.left = w ? 'calc(186px + env(safe-area-inset-left))' : ''; $('p-steer').textContent = '조향 · ' + (w ? '핸들' : '좌우 버튼'); if (!w) { wRot = 0; wId = null; } apply(); }
+  $('p-steer').addEventListener('click', function () { steerMode = steerMode === 'wheel' ? 'buttons' : 'wheel'; try { localStorage.setItem('minitaxi.steer', steerMode); } catch (e) {} steerUI(); });
+  function apply() { var i = MT.input, kb = (keys.right ? 1 : 0) - (keys.left ? 1 : 0); if (steerMode === 'wheel') { i.steer = wRot ? wRot / WMAX : kb; i.wheel = wRot ? wRot * Math.PI / 180 : null; } else { i.wheel = null; i.steer = ((held['b-right'] != null || keys.right) ? 1 : 0) - ((held['b-left'] != null || keys.left) ? 1 : 0); } i.gas = (held['b-gas'] != null || keys.up) ? 1 : 0; i.brake = (held['b-brake'] != null || keys.down) ? 1 : 0; }
+  setTimeout(steerUI, 0);
   var KM = { ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', ArrowUp: 'up', w: 'up', ArrowDown: 'down', s: 'down' };
   addEventListener('keydown', function (e) { if (KM[e.key]) { keys[KM[e.key]] = true; apply(); e.preventDefault(); } });
   addEventListener('keyup', function (e) { if (KM[e.key]) { keys[KM[e.key]] = false; apply(); } });
@@ -127,7 +145,7 @@
     var mw = (tag.width + fare.width + 14) * u, mh = 18 * u, mx = Math.round(W * .6), my = dy - mh + 2 * u; cx.fillStyle = '#0d0e10'; cx.fillRect(mx, my, mw, mh);
     cx.fillStyle = o ? '#3cc070' : '#d8342c'; cx.fillRect(mx + 2 * u, my + 2 * u, (tag.width + 2) * u, mh - 4 * u); dr(tag, mx + 3 * u, my + 2 * u); dr(fare, mx + (tag.width + 9) * u, my + 2 * u);
     // the wheel: left-hand drive
-    wheelA += ((MT.input.steer || 0) * 1.4 - wheelA) * .25; var wx = Math.round(W * .3), wy = Math.round(H * .98), r = Math.round(H * .26);
+    wheelA += ((MT.input.wheel != null ? MT.input.wheel : (MT.input.steer || 0) * 1.4) - wheelA) * .4; var wx = Math.round(W * .3), wy = Math.round(H * .98), r = Math.round(H * .26);
     cx.save(); cx.translate(wx, wy); cx.rotate(wheelA); cx.strokeStyle = (MT.cabWheelColor && MT.cabWheelColor()) || '#121316'; cx.lineWidth = Math.max(4, r * .2); cx.beginPath(); cx.arc(0, 0, r, 0, Math.PI * 2); cx.stroke(); cx.fillStyle = '#121316'; cx.fillRect(-r, -3, r * 2, 6); cx.fillRect(-3, -2, 6, r); cx.fillStyle = '#2b2e34'; cx.beginPath(); cx.arc(0, 0, r * .28, 0, 6.3); cx.fill(); cx.restore();
     dr(MT.pixText(kmh + ' km/h', 7, '#9fe0ff', true), wx + r + 6 * u, dy + 12 * u);
     if (MT.drawCabItems) MT.drawCabItems(cx, W, H, u, wheelA, dy);   // what the driver fitted (career.js)
