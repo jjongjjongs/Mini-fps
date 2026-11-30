@@ -420,7 +420,7 @@
   V.rebuildMe = function () { if (!me) return; var p = me.position.clone(), r = me.rotation.y; scene.remove(me); me = null; myLights = null; myTail = null; makeMe(); me.position.copy(p); me.rotation.y = r; };
   /* the garage: the camera circles the taxi slowly, from close, in daylight, the taxi a little right of centre (the panel is on the left) */
   V.showroom = function (t) {
-    if (!renderer) return; markers(); var g = C.garage; if (!me) makeMe(); me.visible = true; me.children.forEach(function (o) { o.visible = true; }); me.position.set(g.x * M, 0, g.y * M); me.rotation.y = -Math.PI / 2;
+    if (!renderer) return; markers(); var g = MT.career && MT.career.base ? MT.career.base() : C.garage; if (V._srG !== g) { V._srG = g; first = true; }   /* a new place (moved house): load all the ground round it at once */ if (!me) makeMe(); me.visible = true; me.children.forEach(function (o) { o.visible = true; }); me.position.set(g.x * M, 0, g.y * M); me.rotation.y = -(g.a || Math.PI / 2);
     streamGround(g.x * M, g.y * M); first = false; var a = t * .22 + .8; cam.fov = 40; cam.position.set(g.x * M + Math.cos(a) * 10.5, 3.2, g.y * M + Math.sin(a) * 10.5);
     tmpV.set(-Math.sin(a), 0, Math.cos(a)); camLook.set(g.x * M + tmpV.x * 2.6, .7, g.y * M + tmpV.z * 2.6); cam.lookAt(camLook); cam.updateProjectionMatrix();
     light({ clock: 13 * 60 }); draw();
@@ -471,7 +471,16 @@
     V.windT.value += dt; V.gust.value = Math.min(1, (G.rain || 0) + .15 * Math.sin(V.windT.value * .2)); if (waterTex) waterTex.offset.set((V.windT.value * .05) % 1, (V.windT.value * .012) % 1);
     placeCam(G, dt); light(G); updRain(G, dt); draw();
   };
-  V.add = function (o) { scene.add(o); return o; };   // tests: put a model in the scene
+  V.add = function (o) { scene.add(o); return o; };
+  /* home: a sign over the building you live in (career.js), and the spot in front where the taxi is parked */
+  var homeSign = null;
+  V.setHome = function (h) {
+    if (homeSign) { scene.remove(homeSign); homeSign = null; } if (!h) return;
+    var t = MT.pixText('우리 집 · ' + h.name, 12, '#ffffff', true), c = MT.canvas(t.width + 10, t.height + 12), x = c.x; x.fillStyle = '#2f7a4a'; x.fillRect(0, 0, c.c.width, c.c.height - 6); x.fillStyle = '#1d4a2e'; x.fillRect(0, c.c.height - 8, c.c.width, 2);
+    x.beginPath(); x.moveTo(c.c.width / 2 - 5, c.c.height - 6); x.lineTo(c.c.width / 2 + 5, c.c.height - 6); x.lineTo(c.c.width / 2, c.c.height); x.fillStyle = '#2f7a4a'; x.fill(); x.drawImage(t, 5, 3);
+    homeSign = new THR.Sprite(new THR.SpriteMaterial({ map: tex(c.c), depthTest: true, fog: false })); var sc = .09; homeSign.scale.set(c.c.width * sc, c.c.height * sc, 1);
+    homeSign.position.set(h.bx * M, (h.bh || 12) + 3, h.by * M); homeSign.renderOrder = 6; scene.add(homeSign);
+  };   // tests: put a model in the scene
   V.px = function (k, x, y) { var c = chunks[k].material.map.image; return Array.from(c.getContext('2d').getImageData(x, y, 1, 1).data); };
   V.shot = function (px, py, pz, lx, ly, lz) { var f = scene.fog; scene.fog = null; cam.position.set(px, py, pz); cam.lookAt(lx, ly, lz); cam.updateProjectionMatrix(); draw(); scene.fog = f; };   // tests: a picture from anywhere, no fog
   V.debug = function () { return { chunks: Object.keys(chunks).map(function (k) { var m = chunks[k]; return k + ':' + (scene.children.indexOf(m) >= 0) + ':' + m.position.x + ',' + m.position.z + ':' + (m.material.map && m.material.map.image.width); }), n: scene.children.length }; };

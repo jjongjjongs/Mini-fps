@@ -30,7 +30,7 @@
   };
   MT.stop = function () { running = false; };
   MT.save = function () { return { money: G.money, trips: G.trips, fuel: G.fuel, clock: G.clock, km: G.km, career: MT.career ? MT.career.save() : null, v: 2 }; };
-  MT.toGarage = function () { var p = G.car; p.x = C.garage.x; p.y = C.garage.y; p.a = p.ra = C.garage.a || 0; p.v = 0; G.fares = []; G.route = null; };
+  MT.toGarage = function () { var p = G.car, b = MT.career && MT.career.base ? MT.career.base() : C.garage; p.x = b.x; p.y = b.y; p.a = p.ra = b.a || 0; p.v = 0; G.fares = []; G.route = null; };   /* the depot, or home once you drive your own taxi */
 
   // the city and its 3D view are made once, for the title screen and the game alike
   MT.prepare = function () { if (!MT.city) { MT.city = MT.makeCity(7); MT.makeTiles(); MT.view.init(MT.city, document.getElementById('scr')); } return MT.city; };

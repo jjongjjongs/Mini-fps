@@ -77,6 +77,7 @@
       if (G.route) { mini.fillStyle = '#ffd23a'; G.route.forEach(function (ri, n) { if (n % 2) return; mini.fillRect(((ri % MT.N) - sx0) * k, (Math.floor(ri / MT.N) - sy0) * k, 2, 2); }); }
       G.fares.forEach(function (f) { mini.fillStyle = '#000'; mini.fillRect((f.x - sx0) * k - 3, (f.y - sy0) * k - 3, 6, 6); mini.fillStyle = '#ffd23a'; mini.fillRect((f.x - sx0) * k - 2, (f.y - sy0) * k - 2, 4, 4); });
       if (o) { var dx = MT.clamp((o.dk.x - sx0) * k, 3, 125), dy = MT.clamp((o.dk.y - sy0) * k, 3, 125); mini.fillStyle = '#000'; mini.fillRect(dx - 4, dy - 4, 8, 8); mini.fillStyle = '#ff4a3a'; mini.fillRect(dx - 3, dy - 3, 6, 6); }
+      var hm = MT.career && MT.career.homeSpot && MT.career.homeSpot(); if (hm) { var hx = MT.clamp((hm.x - sx0) * k, 4, 124), hy = MT.clamp((hm.y - sy0) * k, 4, 124); mini.fillStyle = '#000'; mini.fillRect(hx - 5, hy - 4, 10, 9); mini.fillStyle = '#3ac070'; mini.fillRect(hx - 4, hy - 1, 8, 5); mini.fillRect(hx - 3, hy - 3, 6, 2); mini.fillRect(hx - 1, hy - 4, 2, 1); }   // home
       mini.save(); mini.translate((p.x - sx0) * k, (p.y - sy0) * k); mini.rotate(p.a); mini.fillStyle = '#000'; mini.beginPath(); mini.moveTo(0, -7); mini.lineTo(5, 5); mini.lineTo(-5, 5); mini.fill(); mini.fillStyle = '#e8913a'; mini.beginPath(); mini.moveTo(0, -5); mini.lineTo(3.5, 3.5); mini.lineTo(-3.5, 3.5); mini.fill(); mini.restore();
     }
   };

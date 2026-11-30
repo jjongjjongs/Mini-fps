@@ -33,6 +33,18 @@
      takings are counted DAY_K times over. DAY_K = 15: Seoul's 2025 company-taxi wage model sets the monthly takings
      target at 4.6 million won (2025 labour-management model, as reported), about 7.7 times the game's 600,000, times the
      game's doubling of wages. Fuel bought as a private driver is counted the same way, at half price. */
+  /* Home. As a private driver you park in front of where you live and start each shift there. You start in a one-room
+     flat on monthly rent and may move up. Seoul prices: a one-room flat in a villa, 10 million deposit and 640,000 won a
+     month, or 211.94 million on jeonse (Dabang, December 2025); a standard (84 m2) apartment, 730 million on jeonse or
+     1.36 billion to buy (2026 second quarter, News1). In the game deposits and prices are a tenth (HOME_SCALE), rent half
+     (PRICE_SCALE). Moving gets the old deposit back; a flat bought is kept. Apartments have an underground car park with a
+     charger: an electric taxi starts each shift full. */
+  var HOME_SCALE = .1, HOMES = [
+    { id: 'h1', type: 'villa', name: '원룸 (월세)', dep: 10000000, rent: 640000, desc: '빌라 원룸 · 보증금 + 매달 월세' },
+    { id: 'h2', type: 'villa', name: '원룸 (전세)', dep: 211940000, rent: 0, desc: '빌라 원룸 · 월세 없음, 이사 때 보증금 돌려받음' },
+    { id: 'h3', type: 'apt', name: '아파트 (전세)', dep: 730000000, rent: 0, desc: '84㎡ · 지하주차장 전기차 충전기' },
+    { id: 'h4', type: 'apt', name: '아파트 (내 집)', dep: 1360000000, rent: 0, own: true, desc: '84㎡ 매매 · 지하주차장 전기차 충전기' }];
+  HOMES.forEach(function (h) { h.realDep = h.dep; h.dep = Math.round(h.dep * HOME_SCALE / 10000) * 10000; h.rent = Math.round(h.rent * .5 / 1000) * 1000; });
   var LICENSE = 115000000, EDU = 520000, FUND = 2500000, LOAN_SHARE = .8, RATE = .03, MONTHS = 60, INSURE = 80000, DAY_K = 15;
   var G = MT.G, $ = function (id) { return document.getElementById(id); };
   var ITEMS = [
@@ -64,13 +76,13 @@
      round figures: to 100 won under 100,000 won, to 10,000 won above */
   var PRICE_SCALE = .5;
   ITEMS.forEach(function (it) { it.real = it.price; var v = it.price * PRICE_SCALE; it.price = v < 100000 ? Math.round(v / 100) * 100 : Math.round(v / 10000) * 10000; });
-  var TABS = [['lic', '개인택시'], ['in', '실내 소품'], ['car', '차종·색'], ['out', '외관'], ['perf', '성능']];
+  var TABS = [['lic', '개인택시'], ['home', '집'], ['in', '소품'], ['car', '차종·색'], ['out', '외관'], ['perf', '성능']];
   var LICENSE_SCALE = .3;   /* the licence alone is cut harder than the shop: 30 % of the real price, it being a game */
   LICENSE *= LICENSE_SCALE; EDU *= PRICE_SCALE; FUND *= PRICE_SCALE;
   var DEFAULT_LOOK = { body: 'sedan', color: '#e8762c', stripe: null, lamp: 'std', wheel: 'steel', tint: false };   // the company's car: a Sonata in Seoul orange
   var S = null, preview = null;
 
-  function fresh() { return { stage: 'corp', month: 1, shift: 1, monthRev: 0, shiftRev: 0, shiftTrips: 0, shiftKm: 0, km0: 0, shiftFines: 0, rateSum: 0, rateN: 0, dayRate: [0, 0], owned: {}, equip: {}, slips: [], clean: 0, shiftKnocks: 0, shiftRed: 0, shiftRaw: 0, shiftFuel: 0, monthIncome: 0, loans: [] }; }
+  function fresh() { return { stage: 'corp', month: 1, shift: 1, monthRev: 0, shiftRev: 0, shiftTrips: 0, shiftKm: 0, km0: 0, shiftFines: 0, rateSum: 0, rateN: 0, dayRate: [0, 0], owned: {}, equip: {}, slips: [], clean: 0, shiftKnocks: 0, shiftRed: 0, shiftRaw: 0, shiftFuel: 0, monthIncome: 0, loans: [], home: 'h1' }; }
   function own(id) { return !!S.owned[id]; }
   function item(id) { for (var i = 0; i < ITEMS.length; i++) if (ITEMS[i].id === id) return ITEMS[i]; return null; }
   function canBuy(it) { return it.tab === 'in' || S.stage !== 'corp'; }
@@ -79,11 +91,42 @@
   function dateOf() { var d = new Date(2026, 2, 2); d.setDate(d.getDate() + (S.month - 1) * 30 + (S.shift - 1)); return (d.getMonth() + 1) + '월 ' + d.getDate() + '일'; }
   function rating() { return S.rateN ? S.rateSum / S.rateN : 4.5; }
 
+  /* find each home in the city: a named villa for the flats, an apartment block for the apartments, each with a parking
+     spot on a lot (or the footway) right in front of it, facing the nearest road */
+  var spots = null;
+  function homeSpots() {
+    if (spots) return spots; var C = MT.city, N = MT.N, T = MT.T, used = [], out = {};
+    function spotFor(b) {
+      var best = null, bd = 1e9, cx = b.x + b.w / 2, cy = b.y + b.d / 2;
+      for (var y = b.y - 3; y <= b.y + b.d + 3; y++) for (var x = b.x - 3; x <= b.x + b.w + 3; x++) { var c = C.at(x, y); if (c !== T.LOT && c !== T.WALK) continue; var d = Math.abs(x + .5 - cx) + Math.abs(y + .5 - cy) + (c === T.WALK ? 3 : 0); if (d < bd) { bd = d; best = [x, y]; } }
+      if (!best) return null; var a = 0, rd = 1e9, DXk = [0, 1, 0, -1], DYk = [-1, 0, 1, 0];
+      // face the nearest road, unless a building stands right behind (the chase camera would sit in its wall): then turn
+      var clearBehind = function (k) { for (var r = 1; r <= 4; r++) { var c2 = C.at(best[0] - DXk[k] * r, best[1] - DYk[k] * r); if (c2 === T.BLD || c2 < 0) return false; } return true; };
+      for (var k = 0; k < 4; k++) { if (!clearBehind(k)) continue; for (var r = 1; r < 10; r++) { var X = best[0] + DXk[k] * r, Y = best[1] + DYk[k] * r; if (C.at(X, Y) === T.ROAD) { if (r < rd) { rd = r; a = k * Math.PI / 2; } break; } } }
+      if (rd === 1e9) for (k = 0; k < 4; k++) if (clearBehind(k)) { a = k * Math.PI / 2; break; }
+      return { x: best[0] + .5, y: best[1] + .5, a: a, bx: b.x + b.w / 2, by: b.y + b.d / 2, bh: b.H || 12 };
+    }
+    var far = function (p) { return used.every(function (u) { return Math.hypot(u.x - p.x, u.y - p.y) > 30; }); };
+    HOMES.forEach(function (h) {
+      var cands = C.blds.filter(function (b) { return (h.type === 'villa' ? b.kind === 'villa' : b.kind === 'apt' && b.place) && b.x > 16 && b.y > 16 && b.x < N - 20 && b.y < N - 20; }).map(function (b) { return { b: b, name: b.place ? b.place.name : '골목 빌라' }; });   // not at the city's edge
+      var g = C.garage; cands.sort(function (a, b) { return Math.hypot(a.b.x - g.x, a.b.y - g.y) - Math.hypot(b.b.x - g.x, b.b.y - g.y); });   // the nearest to the depot first: the first flat is a short way from the company
+      for (var i = 0; i < cands.length; i++) { var sp = spotFor(cands[i].b); if (sp && far(sp)) { sp.name = cands[i].name; out[h.id] = sp; used.push(sp); break; } }
+    });
+    // no parked car on the spots
+    C.parked = C.parked.filter(function (q) { return !used.some(function (u) { return Math.hypot(u.x - q.x, u.y - q.y) < 1.5; }); });
+    spots = out; return spots;
+  }
+  function home() { for (var i = 0; i < HOMES.length; i++) if (HOMES[i].id === S.home) return HOMES[i]; return HOMES[0]; }
+  function homeSpot() { var hs = homeSpots(); return hs[S.home] || hs.h1 || null; }
+
   MT.career = {
+    base: function () { var h = S && S.stage !== 'corp' ? homeSpot() : null; return h || MT.city.garage; },   // where shifts start
+    homeSpot: function () { return S ? homeSpot() : null; },
     begin: function (saved) {
       S = saved && saved.stage ? saved : fresh(); preview = null; var f0 = fresh(); for (var k0 in f0) if (S[k0] == null) S[k0] = f0[k0];   // saves from before a field existed
       if (!saved || !saved.stage) { G.money = START_SAVINGS; G.clock = shiftStart(); }
-      S.km0 = G.km; S.ended = false; mountUI();
+      S.km0 = G.km; S.ended = false; mountUI(); var hs0 = homeSpot(); if (hs0) MT.view.setHome({ name: hs0.name, bx: hs0.bx, by: hs0.by, bh: hs0.bh });
+      if (S.stage !== 'corp' && MT.toGarage) MT.toGarage();
       MT.toast && setTimeout(function () { MT.toast(dateOf() + ' ' + (isNight() ? '야간' : '주간') + ' 근무 시작 · ' + (S.stage === 'private' ? '내 개인택시' : '미니택시 운수(주) 법인택시'), 4); }, 5200);
       if (MT.view.rebuildMe) MT.view.rebuildMe();
     },
@@ -107,7 +150,7 @@
     tick: function (dt) {
       if (!S || S.ended) return; var p = G.car;
       if (G.clock >= shiftStart() + 600) { if (p.occ) { if (!S.waitMsg) { S.waitMsg = true; MT.toast('근무 시간이 끝났어요 · 마지막 손님을 내려 드리면 퇴근해요', 4); } } else endShift(); }
-      var gb = $('b-gar'); if (gb) { var near = Math.hypot(p.x - MT.city.garage.x, p.y - MT.city.garage.y) < 5 && Math.abs(p.v) < .3; gb.hidden = !near; }
+      var gb = $('b-gar'); if (gb) { var bs = MT.career.base(), near = Math.hypot(p.x - bs.x, p.y - bs.y) < 5 && Math.abs(p.v) < .3; gb.hidden = !near; gb.textContent = S.stage === 'corp' ? '차고 들어가기' : '집 주차장'; }
     },
     owned: function () { return S ? S.owned : {}; }
   };
@@ -179,6 +222,7 @@
     c.appendChild(el('div', 'row', '<span>이번 달 수입 (이미 지갑에)</span><span>' + won(S.monthIncome) + '</span>'));
     S.loans.forEach(function (L) { if (L.left <= 0) return; c.appendChild(el('div', 'row', '<span>' + L.name + ' (' + (MONTHS - L.left + 1) + '/' + MONTHS + '회)</span><span>−' + won(L.pay) + '</span>')); out += L.pay; });
     c.appendChild(el('div', 'row', '<span>개인택시 공제 (월)</span><span>−' + won(INSURE) + '</span>')); out += INSURE;
+    if (home().rent) { c.appendChild(el('div', 'row', '<span>월세 · ' + home().name + '</span><span>−' + won(home().rent) + '</span>')); out += home().rent; }
     c.appendChild(el('div', 'row', '<span>이번 달 남는 돈</span><span class="big" style="color:' + (S.monthIncome - out >= 0 ? '#7fe08a' : '#ff7a6a') + '">' + won(S.monthIncome - out) + '</span>'));
     var left = 0; S.loans.forEach(function (L) { left += L.pay * Math.max(0, L.left - 1); }); c.appendChild(el('div', 'note', '남은 상환액 약 ' + won(left) + ' · 대출 비율·금리·공제료는 게임 값이에요.'));
     var ok = el('button', 'mbtn', '내기'); c.appendChild(ok);
@@ -194,11 +238,11 @@
     G.money -= st.down; S.stage = 'private';
     S.loans = [{ name: '면허 대출 ' + won(LICENSE * LOAN_SHARE), pay: pmt(LICENSE * LOAN_SHARE), left: MONTHS }, { name: car.name.split(' (')[0] + ' 할부', pay: pmt(car.price), left: MONTHS }];
     S.owned[carId] = true; S.equip = { body: car.look.body, color: '#eceae4', stripe: '#f0c419' }; preview = null;
-    MT.view.rebuildMe(); MT.sound && MT.sound('coin'); MT.toast('개인택시 면허를 샀어요 · 이제 요금은 전부 내 수입이에요', 4); drawGarage();
+    MT.view.rebuildMe(); MT.sound && MT.sound('coin'); MT.toast('개인택시 면허를 샀어요 · 이제 요금은 전부 내 수입이고, 집에서 출근해요', 4); drawGarage();
   }
   function nextShift() {
     S.shift++; S.shiftRev = 0; S.shiftTrips = 0; S.shiftFines = 0; S.shiftKnocks = 0; S.shiftRed = 0; S.shiftRaw = 0; S.shiftFuel = 0; S.km0 = G.km; S.ended = false; S.waitMsg = false;
-    G.clock = shiftStart(); if (S.stage === 'corp') G.fuel = 1; G.car.hp = 1;   /* the company fills the tank; your own you fill yourself */ MT.toGarage && MT.toGarage(); $('hud').hidden = false; MT.paused = false;
+    G.clock = shiftStart(); if (S.stage === 'corp' || (home().type === 'apt' && S.equip.body === 'ev')) G.fuel = 1; G.car.hp = 1;   /* the company fills the tank; your own you fill yourself */ MT.toGarage && MT.toGarage(); $('hud').hidden = false; MT.paused = false;
     MT.toast(dateOf() + ' ' + (isNight() ? '야간' : '주간') + ' 근무 시작 · ' + (isNight() ? '19:00 ~ 05:00' : '07:00 ~ 17:00'), 3.5);
   }
 
@@ -211,11 +255,12 @@
   function closeGarage() { garOpen = false; preview = null; MT.view.rebuildMe(); $('s-gar').hidden = true; if (onClose) onClose(); else { $('hud').hidden = false; MT.paused = false; $('cab').hidden = MT.view.mode !== 'cab'; } }
   function drawGarage() {
     var sc = $('s-gar'); sc.innerHTML = ''; var p = el('div', 'gp'); sc.appendChild(p);
-    p.appendChild(el('div', 'title px', '차고'));
+    p.appendChild(el('div', 'title px', S.stage === 'corp' ? '차고' : '집 주차장'));
     p.appendChild(el('div', 'note', (S.stage === 'corp' ? '미니택시 운수(주) · 법인택시 기사 (회사 차량)' : '내 개인택시') + '<br>내 지갑 <b style="color:#ffd27a;font-size:15px">' + won(G.money) + '</b>'));
     var tabs = el('div', 'tabs'); p.appendChild(tabs);
     TABS.forEach(function (t) { var b = el('button', t[0] === garTab ? 'on' : '', t[1]); b.addEventListener('click', function () { garTab = t[0]; preview = null; MT.view.rebuildMe(); drawGarage(); }); tabs.appendChild(b); });
     var list = el('div', 'list'); p.appendChild(list);
+    if (garTab === 'home') { drawHomes(list); var out1 = el('button', 'mbtn', '나가기'); out1.addEventListener('click', closeGarage); p.appendChild(out1); return; }
     if (garTab === 'lic') { drawLicence(list); var out0 = el('button', 'mbtn', '나가기'); out0.addEventListener('click', closeGarage); p.appendChild(out0); return; }
     if (garTab !== 'in' && S.stage === 'corp') list.appendChild(el('div', 'note', '회사 차라서 차종·색·외관·성능은 바꿀 수 없어요. 개인택시 면허를 사면(다음 단계) 바꿀 수 있어요. 눌러서 미리 볼 수 있어요.'));
     ITEMS.filter(function (it) { return it.tab === garTab; }).forEach(function (it) {
@@ -236,6 +281,26 @@
     var out = el('button', 'mbtn', '나가기'); out.addEventListener('click', closeGarage); p.appendChild(out);
   }
 
+  function drawHomes(list) {
+    var cur = home(), hs = homeSpots(), idx = HOMES.indexOf(cur);
+    list.appendChild(el('div', 'note', S.stage === 'corp' ? '지금은 ' + cur.name + '에 살면서 회사 차고지로 출퇴근해요. 개인택시가 되면 집 앞에 차를 세우고 집에서 출근해요.' : '집 앞에 차를 세우고 집에서 출근해요. 이사하면 살던 집 보증금은 돌려받아요.'));
+    HOMES.forEach(function (h, i) {
+      var sp = hs[h.id], row = el('div', 'it'), refund = cur.own ? 0 : cur.dep, need = h.dep - refund, b;
+      row.appendChild(el('div', 'nm', h.name + (sp ? ' · ' + sp.name : '') + '<div class="ds">' + (h.own ? '매매 ' : '보증금 ') + won(h.dep) + (h.rent ? ' + 월세 ' + won(h.rent) : '') + ' · ' + h.desc + '</div>'));
+      if (h === cur) b = el('button', 'own', '사는 곳');
+      else if (i < idx) b = el('button', 'lock', '—');
+      else if (S.stage === 'corp') b = el('button', 'lock', '개인택시 후');
+      else b = el('button', G.money >= need ? '' : 'lock', '이사 ' + won(need));
+      b.addEventListener('click', function () {
+        if (h === cur || i < idx) return; if (S.stage === 'corp') { MT.toast('개인택시가 되면 이사할 수 있어요', 2.5); return; }
+        if (G.money < need) { MT.toast('돈이 ' + won(need - G.money) + ' 모자라요', 2.5); return; }
+        G.money -= need; S.home = h.id; var s2 = homeSpot(); MT.view.setHome({ name: s2.name, bx: s2.bx, by: s2.by, bh: s2.bh }); MT.sound && MT.sound('coin');
+        MT.toast('이사했어요 · ' + h.name + ' (' + s2.name + ')', 3.5); drawGarage(); MT.view.showroom(0);
+      });
+      row.appendChild(b); list.appendChild(row);
+    });
+    list.appendChild(el('div', 'note', '실제 서울 시세(원룸 월세 보증금 1,000만·월 64만, 원룸 전세 2억 1,194만, 아파트 전세 7억 3천만·매매 13억 6천만)의 10%로, 월세는 50%로 셈해요.'));
+  }
   function drawLicence(list) {
     var add = function (h, cls) { list.appendChild(el('div', cls || 'row', h)); };
     if (S.stage !== 'corp') {
