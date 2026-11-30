@@ -30,8 +30,8 @@
     { id: 'doll', tab: 'in', name: '대시보드 인형', price: 15000, rate: .05, desc: '달릴 때 고개를 끄덕여요 · 평점 +0.05' },
     { id: 'wheelcov', tab: 'in', name: '가죽 핸들커버', price: 25000, desc: '운전대가 갈색 가죽으로 바뀌어요' },
     // the car and its colour (own taxi)
-    { id: 'car_sedan', tab: 'car', name: '쏘나타 택시 (LPG)', price: 25950000, look: { body: 'sedan' }, desc: '현대 2025년형 · 2,595만 원부터' },
-    { id: 'car_ev', tab: 'car', name: '전기 택시 (아이오닉 5 유형)', price: 37300000, look: { body: 'ev' }, desc: '서울 보조금 반영가 · 충전비가 LPG보다 싸요', fuel: .5 },
+    { id: 'car_sedan', tab: 'car', name: '쏘나타 택시 (LPG)', price: 25950000, look: { body: 'sedan' }, desc: '현대 2025년형 (실제 2,595만 원부터)' },
+    { id: 'car_ev', tab: 'car', name: '전기 택시 (아이오닉 5 유형)', price: 37300000, look: { body: 'ev' }, desc: '충전비가 LPG보다 싸요 (실제 서울 보조금 반영가 3,730만 원)', fuel: .5 },
     { id: 'col_orange', tab: 'car', name: '도색 · 꽃담황토 (서울 택시 주황)', price: 1500000, look: { color: '#e8762c', stripe: null }, desc: '서울시 브랜드 택시 색' },
     { id: 'col_white', tab: 'car', name: '도색 · 흰색 + 노란 띠', price: 1500000, look: { color: '#eceae4', stripe: '#f0c419' }, desc: '' },
     { id: 'col_silver', tab: 'car', name: '도색 · 은색', price: 1500000, look: { color: '#b9bec4', stripe: null }, desc: '' },
@@ -46,6 +46,10 @@
     { id: 'p_brake', tab: 'perf', name: '고성능 브레이크 패드', price: 120000, brake: 1.2, desc: '20% 더 빨리 서요' },
     { id: 'p_tyre', tab: 'perf', name: '사계절 타이어 4개', price: 600000, grip: .5, desc: '비 오는 날 미끄러짐이 절반으로' },
     { id: 'p_susp', tab: 'perf', name: '승차감 서스펜션', price: 800000, rate: .15, desc: '손님이 편해요 · 평점 +0.15' }];
+  /* every price in the garage is the real one times PRICE_SCALE (lowered for the game, as fines are at a tenth); kept to
+     round figures: to 100 won under 100,000 won, to 10,000 won above */
+  var PRICE_SCALE = .7;
+  ITEMS.forEach(function (it) { it.real = it.price; var v = it.price * PRICE_SCALE; it.price = v < 100000 ? Math.round(v / 100) * 100 : Math.round(v / 10000) * 10000; });
   var TABS = [['in', '실내 소품'], ['car', '차종·색'], ['out', '외관'], ['perf', '성능']];
   var DEFAULT_LOOK = { body: 'sedan', color: '#e8762c', stripe: null, lamp: 'std', wheel: 'steel', tint: false };   // the company's car: a Sonata in Seoul orange
   var S = null, preview = null;
