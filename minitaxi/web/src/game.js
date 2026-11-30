@@ -206,6 +206,7 @@
     var p = G.car, c = at(p.x, p.y), rough = c === T.GRASS || c === T.FIELD || c === T.PATH, walk = c === T.WALK, max = rough ? 1.4 : walk ? 2.2 : MAXV;
     if (G.fuel <= 0) input.gas = 0;
     if (input.gas) p.v += ACC * input.gas * dt * (p.v < 0 ? 3 : 1);
+    G.braking = !!input.brake && p.v > .05;
     if (input.brake) { if (p.v > .05) p.v -= BRK * (1 - (G.rain || 0) * .3) * dt; else p.v = Math.max(-1.5, p.v - 1.8 * dt); }
     if (!input.gas && !input.brake) p.v -= p.v * DRAG * dt + Math.sign(p.v) * Math.min(Math.abs(p.v), .6 * dt);
     if (p.v > max) p.v -= Math.min(p.v - max, 5 * dt);

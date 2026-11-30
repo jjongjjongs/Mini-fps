@@ -163,7 +163,7 @@
       [-1, 1].forEach(function (s) { m.box(.08, .5, .08, s * (W / 2 + .2), 2.4, -L / 2 + .15, '#22262b'); m.box(.12, .35, .1, s * (W / 2 + .26), 2.2, -L / 2 + .05, '#22262b'); });   // the mirrors on their arms
       cache.busDet = m.geo(); }
     grp.add(new THR.Mesh(cache.busDet, mats.det || (mats.det = new THR.MeshLambertMaterial({ vertexColors: true }))));
-    grp.add(MT.contactShadow(W, L)); grp.traverse(function (o) { if (o.isMesh) o.castShadow = true; }); grp.add(MT.headBeam(W, L)); return grp;
+    grp.add(MT.contactShadow(W, L)); grp.traverse(function (o) { if (o.isMesh) o.castShadow = true; }); grp.add(MT.headBeam(W, L, .75, 1.25)); return grp;
   }
   /* the one-ton truck seen on every Korean street (the Porter class: 5.1 x 1.74 m, a cab over the front wheels and a
      drop-side bed), blue or white */
@@ -191,7 +191,7 @@
       [-1, 1].forEach(function (s) { m.box(.06, .3, .12, s * (W / 2 + .12), 1.6, -L / 2 + .3, '#22262b'); });
       cache[dk] = m.geo(); }
     grp.add(new THR.Mesh(cache[dk], mats.det || (mats.det = new THR.MeshLambertMaterial({ vertexColors: true }))));
-    grp.add(MT.contactShadow(W, L)); grp.traverse(function (o) { if (o.isMesh) o.castShadow = true; }); grp.add(MT.headBeam(W, L)); return grp;
+    grp.add(MT.contactShadow(W, L)); grp.traverse(function (o) { if (o.isMesh) o.castShadow = true; }); grp.add(MT.headBeam(W, L, .8, .9)); return grp;
   }
 
   var LOOK = { taxi: { body: '#e8762c' }, otaxi: { body: '#eceae4', stripe: '#f0c419' } };   /* no lettering on the doors: one picture serves both sides, so words would read backwards on one */
@@ -213,22 +213,45 @@
       var fh = mats.forHire || (mats.forHire = new THR.MeshBasicMaterial({ map: forHireTex() })); grp.userData.forHire = box(.32, .12, .02, fh, .45, 1.0, -.86); grp.userData.forHire.rotation.x = -.55;
     }
     grp.traverse(function (o) { if (o.isMesh) o.castShadow = true; });
-    grp.add(MT.contactShadow(T.W, T.L)); if (kind !== 'parked') grp.add(MT.headBeam(T.W, T.L));
+    grp.add(MT.contactShadow(T.W, T.L)); grp.add(MT.headBeam(T.W, T.L, T.fl[0], T.rl[0]));
     return grp;
   };
   MT.carSize = function (kind, bodyType) { return kind === 'bus' ? { L: BUS.L, W: BUS.W } : kind === 'truck' ? { L: TRK.L, W: TRK.W } : TYPES[kind === 'taxi' ? 'sedan' : bodyType] || TYPES.sedan; };
   MT.carDims = { L: TYPES.sedan.L, W: TYPES.sedan.W };
-  /* headlights at night: a widening pool of light on the road ahead, added on top of the ground in pixel steps; one shared
-     material, faded in at dusk (world3d) */
-  MT.beamMat = null;
-  MT.headBeam = function (w, l) {
-    if (!MT.beamMat) { var c = MT.canvas(32, 64), x = c.x, img = x.createImageData(32, 64);
-      for (var y = 0; y < 64; y++) for (var i = 0; i < 32; i++) { var t = y / 63, half = 6 + t * 9, d = Math.abs(i + .5 - 16), side = Math.max(0, 1 - Math.max(0, d - half * .55) / (half * .45)), a = Math.pow(1 - t, 1.6) * side * Math.min(1, t * 6 + .3);
-        a = Math.round(a * 8) / 8; var o = (y * 32 + i) * 4; img.data[o] = img.data[o + 1] = img.data[o + 2] = Math.round(a * 255); img.data[o + 3] = 255; }
-      x.putImageData(img, 0, 0); var t2 = new THR.CanvasTexture(c.c); t2.magFilter = t2.minFilter = THR.NearestFilter; t2.generateMipmaps = false;
-      MT.beamMat = new THR.MeshBasicMaterial({ map: t2, color: 0xffe0a0, transparent: true, opacity: 0, blending: THR.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }); }
-    var len = 12, g = new THR.PlaneGeometry(w + 3, len); g.rotateX(-Math.PI / 2); g.translate(0, .06, -l / 2 - len / 2 + .3); var m = new THR.Mesh(g, MT.beamMat); m.renderOrder = 2; return m;
+  /* Lights at night, after how real dipped beams fall in right-hand traffic: the two lamps' pools overlap, brightest a few
+     metres ahead; on the oncoming (left) side the light stops at a short, straight cut-off so as not to dazzle, on the kerb
+     (right) side it reaches much further, rising at about 15 degrees (HELLA's notes on light distribution; the UK type-
+     approval guide's "kick-up"). Other cars draw this as a pool on the road (no real light: dozens would be too much for a
+     phone); the player's taxi has real spotlights (world3d). Lamps glow and, seen from in front, flare; tail lamps glow red.
+     All materials are shared and faded in at dusk by world3d. */
+  MT.beamMat = null; MT.glareMat = null; MT.tailMat = null;
+  function beamTex() {
+    var W = 64, H = 128, c = MT.canvas(W, H), x = c.x, img = x.createImageData(W, H);   // across: 9 m (car's right on the right); along: 30 m ahead (row 0 = far)
+    for (var y = 0; y < H; y++) for (var i = 0; i < W; i++) {
+      var f = 1 - (y + .5) / H, xn = (i + .5) / W * 2 - 1, reach = xn < .05 ? .45 : .45 + .55 * Math.min(1, (xn - .05) * 2.2);   // forward 0..1; the kick-up on the right
+      var spread = .18 + f * 1.1, lob = Math.exp(-Math.pow((xn + .16) / spread, 2) * 1.4) + Math.exp(-Math.pow((xn - .16) / spread, 2) * 1.4), near = Math.min(1, f / .07);
+      var fall = f > reach ? 0 : Math.pow(1 - f / reach, .9) * (f < .1 ? .55 + 4.5 * f : 1), edge = f > reach - .04 ? (reach - f) / .04 : 1;   // a crisp cut-off line
+      var a = Math.min(1, lob * .55 * fall * near * Math.max(0, edge)), o = (y * W + i) * 4; img.data[o] = img.data[o + 1] = img.data[o + 2] = Math.round(a * 255); img.data[o + 3] = 255; }
+    x.putImageData(img, 0, 0); var t = new THR.CanvasTexture(c.c); t.magFilter = t.minFilter = THR.LinearFilter; t.generateMipmaps = false; return t;
+  }
+  function flareTex(two) {   // a hot core in a soft halo, once or twice side by side
+    var W = two ? 64 : 32, H = 32, c = MT.canvas(W, H), x = c.x, img = x.createImageData(W, H), cs = two ? [[11, 16], [53, 16]] : [[16, 16]];
+    for (var y = 0; y < H; y++) for (var i = 0; i < W; i++) { var a = 0; cs.forEach(function (q) { var d = Math.hypot(i + .5 - q[0], (y + .5 - q[1]) * 1.6); a += d < 2.5 ? 1 : Math.exp(-d * d / 60) * .75; }); a = Math.min(1, a); var o = (y * W + i) * 4; img.data[o] = img.data[o + 1] = img.data[o + 2] = Math.round(a * 255); img.data[o + 3] = 255; }
+    x.putImageData(img, 0, 0); var t = new THR.CanvasTexture(c.c); t.magFilter = t.minFilter = THR.LinearFilter; t.generateMipmaps = false; return t;
+  }
+  function lightMats() {
+    if (MT.beamMat) return; var add = function (map, col) { return new THR.MeshBasicMaterial({ map: map, color: col, transparent: true, opacity: 0, blending: THR.AdditiveBlending, depthWrite: false }); };
+    MT.beamMat = add(beamTex(), 0xfff4e0); MT.beamMat.polygonOffset = true; MT.beamMat.polygonOffsetFactor = -3; MT.glareMat = add(flareTex(true), 0xfff8ec); MT.tailMat = add(flareTex(true), 0xff2a1a);
+  }
+  /* w, l: the car's width and length; fy, ry: the heights of its head and tail lamps */
+  MT.headBeam = function (w, l, fy, ry) {
+    lightMats(); var g = new THR.Group(); g.userData.lights = true;
+    var bg = new THR.PlaneGeometry(9, 30); bg.rotateX(-Math.PI / 2); bg.translate(0, .06, -l / 2 - 15 + .2); var beam = new THR.Mesh(bg, MT.beamMat); beam.renderOrder = 2; g.add(beam); g.userData.beam = beam;
+    var fg = new THR.PlaneGeometry(w + 1.4, 1.1); fg.rotateY(Math.PI); fg.translate(0, fy || .7, -l / 2 - .06); var fl = new THR.Mesh(fg, MT.glareMat); fl.renderOrder = 3; g.add(fl);   // facing forward
+    var rg = new THR.PlaneGeometry(w + .9, .8); rg.translate(0, ry || .85, l / 2 + .06); var tl = new THR.Mesh(rg, MT.tailMat); tl.renderOrder = 3; g.add(tl); g.userData.tail = tl;
+    return g;
   };
+
   /* the dark patch right under a car, where the sky cannot reach (ambient occlusion): without it the body seems to hover,
      because the sun's shadow falls off to one side. Drawn as a pixel blob, darkest in the middle, stepped at the edges. */
   var blobMat = null;

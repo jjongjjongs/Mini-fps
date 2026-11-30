@@ -340,7 +340,8 @@
     if (rn > 0) { scene.background.lerp(grey, rn * .65); scene.fog.color.lerp(grey, rn * .65); skyDome(scene.fog.color, Math.max(nk, rn * .5)); sun.intensity *= 1 - rn * .65; hemi.intensity *= 1 - rn * .2; }
     scene.fog.near = 90 - rn * 55; scene.fog.far = 260 - rn * 120;
     var wet = 1 - rn * .38; Object.keys(chunks).forEach(function (k) { chunks[k].material.color.setRGB(wet, wet, wet * (1 + rn * .06)); });
-    var glow = Math.max(0, (nk - .25) / .75); mats.pool.opacity = glow * (.55 + rn * .45); if (MT.beamMat) MT.beamMat.opacity = glow * (.38 + rn * .3);
+    var glow = Math.max(0, (nk - .25) / .75); mats.pool.opacity = glow * (.55 + rn * .45); if (MT.beamMat) { MT.beamMat.opacity = glow * (.5 + rn * .3); MT.glareMat.opacity = glow * .95; MT.tailMat.opacity = glow * .75; }
+    if (myLights) { myLights.forEach(function (L) { L.intensity = glow * (L.userData.far ? 2.2 : 1.6) * (1 + rn * .25); }); if (myTail) myTail.material.opacity = Math.min(1, glow * .75 + (G.braking ? .55 : 0)); }
     if (mats.water) mats.water.color.setRGB(1 - nk * .7, 1 - nk * .7, 1 - nk * .6);
   }
   /* falling rain: streaks in a box that follows the camera, wrapped round as they fall out of it */
@@ -404,12 +405,21 @@
     renderer.setRenderTarget(post.rt); renderer.render(scene, cam); renderer.setRenderTarget(null); renderer.render(post.scene, post.cam);
   }
 
+  /* the player's headlights are real lights: two spots from the lamp positions, the left one dipped short (the oncoming
+     side's cut-off), the right one reaching further along the kerb; they light the road, cars, people and walls ahead, in the
+     chase view and from the driver's seat alike. The painted pool is dropped for this car; its tail lamps brighten on braking. */
+  var myLights = null, myTail = null;
+  function fitMyLights(g) {
+    var lg = null; g.children.forEach(function (o) { if (o.userData.lights) lg = o; }); if (lg) { lg.userData.beam.visible = false; myTail = lg.userData.tail; myTail.material = MT.tailMat.clone(); }
+    myLights = [[-.62, -11, -1.2, false], [.62, -24, 1.6, true]].map(function (q, i) { var L = new THR.SpotLight(0xfff2dc, 0, q[3] ? 58 : 34, q[3] ? .36 : .5, .55, 1.1); L.position.set(q[0], .72, -2.35); L.target.position.set(q[2], 0, q[1]); L.userData.far = q[3]; g.add(L); g.add(L.target); g.userData['lt' + i] = L.target; return L; });
+  }
+
   // ---------- each frame: move the things that move, then draw ----------
   var me = null, meOcc = null;
   V.frame = function (G, dt) {
     if (!renderer) return; dynRes(dt); markers(); var p = G.car, X = p.x * M, Z = p.y * M;
     streamGround(X, Z); first = false;
-    if (!me) me = carMesh('taxi', '#e8913a'); me.position.set(X, 0, Z); me.rotation.y = -p.ra; me.children.forEach(function (o) { o.visible = V.mode !== 'cab' || o.material === MT.beamMat; });   /* from the driver's seat only the headlights' pool shows */
+    if (!me) { me = carMesh('taxi', '#e8913a'); fitMyLights(me); } me.position.set(X, 0, Z); me.rotation.y = -p.ra; me.children.forEach(function (o) { o.visible = V.mode !== 'cab' || !!o.userData.lights || o.isLight || o === me.userData.lt0 || o === me.userData.lt1; });   /* from the driver's seat only the headlights' pool shows */
     if (me.userData.forHire) me.userData.forHire.visible = !p.occ && V.mode !== 'cab';
     // traffic
     var live = new Set(); G.npcs.forEach(function (n) { var m = objs.npc.get(n); if (!m) { m = carMesh(n.kind, n.col, n.body); objs.npc.set(n, m); } m.position.set(n.x * M, 0, n.y * M); m.rotation.y = -n.ra; live.add(n); });
@@ -426,7 +436,7 @@
     // parked cars near the taxi (the city has a few thousand; only those within ~120 m are built)
     if (!V.parkT || performance.now() - V.parkT > 400) { V.parkT = performance.now(); objs.park = objs.park || new Map();
       C.parked.forEach(function (q) { var near = Math.abs(q.x - p.x) < 24 && Math.abs(q.y - p.y) < 24, m = objs.park.get(q);
-        if (near && !m) { m = MT.carModel('car', q.col, bodyOf(q, q.x * 7 + q.y * 13)); m.traverse(function (o) { if (o.material === MT.beamMat) o.visible = false; });   /* parked: lights off */ m.position.set(q.x * M, 0, q.y * M); m.rotation.y = q.a; scene.add(m); objs.park.set(q, m); }
+        if (near && !m) { m = MT.carModel('car', q.col, bodyOf(q, q.x * 7 + q.y * 13)); m.children.forEach(function (o) { if (o.userData.lights) o.visible = false; });   /* parked: lights off */ m.position.set(q.x * M, 0, q.y * M); m.rotation.y = q.a; scene.add(m); objs.park.set(q, m); }
         else if (!near && m) { scene.remove(m); objs.park.delete(q); } }); }
     // waiting fares: a waving person and a yellow badge above
     live = new Set(); G.fares.forEach(function (f) { var o = objs.fare.get(f); if (!o) { o = { s: pedSprite(f.sp), b: new THR.Sprite(new THR.SpriteMaterial({ map: badge, depthTest: false, fog: false })) }; o.b.scale.set(1.6, 1.95, 1); o.b.renderOrder = 8; scene.add(o.b); objs.fare.set(f, o); }
@@ -448,7 +458,7 @@
   V.screenOf = function (x, y) { tmpV.set(x * M, 1, y * M).project(cam); return { x: (tmpV.x + 1) / 2, y: (1 - tmpV.y) / 2, front: tmpV.z < 1 }; };
   V.toggle = function () { V.mode = V.mode === 'chase' ? 'cab' : 'chase'; first = true; return V.mode; };
   V.title = function (t) {   // the title screen: the camera circles the taxi at the depot
-    if (!renderer) return; markers(); var g = C.garage; if (!me) me = carMesh('taxi', '#e8913a'); me.visible = true; me.position.set(g.x * M, 0, g.y * M); me.rotation.y = t * .1;
+    if (!renderer) return; markers(); var g = C.garage; if (!me) { me = carMesh('taxi', '#e8913a'); fitMyLights(me); } me.visible = true; me.position.set(g.x * M, 0, g.y * M); me.rotation.y = t * .1;
     streamGround(g.x * M, g.y * M); first = false; var a = t * .25; cam.fov = 45; cam.position.set(g.x * M + Math.cos(a) * 11, 3.2, g.y * M + Math.sin(a) * 11); camLook.set(g.x * M, 1.2, g.y * M); cam.lookAt(camLook); cam.updateProjectionMatrix();
     light({ clock: 19.4 * 60 }); draw();
   };
