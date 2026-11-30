@@ -54,7 +54,7 @@
     scene = new THR.Scene(); scene.fog = new THR.Fog(0x9cc4e4, 90, 260);
     cam = new THR.PerspectiveCamera(60, 2, .2, 600);
     hemi = new THR.HemisphereLight(0xd8e8ff, 0x6b6a58, .75); scene.add(hemi);
-    sun = new THR.DirectionalLight(0xfff1d6, .9); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); var sc = sun.shadow.camera; sc.left = sc.bottom = -70; sc.right = sc.top = 70; sc.near = 10; sc.far = 400; sun.shadow.bias = -.002; scene.add(sun); scene.add(sun.target);
+    sun = new THR.DirectionalLight(0xfff1d6, .9); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); var sc = sun.shadow.camera; sc.left = sc.bottom = -55; sc.right = sc.top = 55; sc.near = 10; sc.far = 400; sun.shadow.bias = -.002; scene.add(sun); scene.add(sun.target);
     buildCity(); V.resize();
   };
   /* how big a screen pixel is. Counted in the phone's own pixels so every block is a whole number of them (no uneven
@@ -266,7 +266,7 @@
     [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (s) { var wx = s[0] * (w - .05), wz = s[1] * (l - (kind === 'bus' ? 1.2 : .7)); g.box(wx - .18, 0, wz - .38, wx + .18, .72, wz + .38, dk); });
     carGeo[key] = { geo: g.geo(), len: l * 2, wid: w * 2 }; return carGeo[key];
   };
-  function carMesh(kind, col) { if (kind === 'taxi' || kind === 'car') { var g = MT.carModel(kind, col); scene.add(g); return g; } var cg = V.carGeo(kind, col), m = new THR.Mesh(cg.geo, mats.misc); m.castShadow = true; scene.add(m); return m; }   /* sedans: the painted model (cars.js); buses and trucks: box models */
+  function carMesh(kind, col) { if (kind === 'taxi' || kind === 'car') { var g = MT.carModel(kind, col); scene.add(g); return g; } var cg = V.carGeo(kind, col), m = new THR.Mesh(cg.geo, mats.misc); m.castShadow = true; m.add(kind === 'bus' ? MT.contactShadow(2.5, 11) : MT.contactShadow(1.9, 5.2)); scene.add(m); return m; }   /* sedans: the painted model (cars.js); buses and trucks: box models */
   V.carLen = function (kind) { return kind === 'bus' ? 11 : kind === 'truck' ? 5.2 : 4.9; };
 
   // ---------- people and markers: pixel sprites that always face the camera ----------

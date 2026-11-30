@@ -20,7 +20,7 @@
 
   MT.start = function (save) {
     C = MT.prepare(); makeSprites();
-    var p = G.car = { x: C.garage.x, y: C.garage.y, a: 0, v: 0, ra: 0, occ: null, hp: 1 };
+    var p = G.car = { x: C.garage.x, y: C.garage.y, a: C.garage.a || 0, v: 0, ra: C.garage.a || 0, occ: null, hp: 1 };
     if (save) { G.money = save.money || 0; G.trips = save.trips || 0; G.fuel = save.fuel == null ? 1 : save.fuel; G.clock = save.clock || 7 * 60; G.km = save.km || 0; }
     G.npcs = []; G.peds = []; G.fares = []; G.drop = null; G.route = null; G.routeT = 0;
     for (var i = 0; i < 70; i++) spawnNpc(true); for (i = 0; i < PEDS; i++) spawnPed(true);

@@ -101,7 +101,19 @@
       var fh = mats.forHire || (mats.forHire = new THR.MeshBasicMaterial({ map: forHireTex() })); grp.userData.forHire = box(.32, .12, .02, fh, .45, 1.0, -.86); grp.userData.forHire.rotation.x = -.55;
     }
     grp.traverse(function (o) { if (o.isMesh) o.castShadow = true; });
+    grp.add(MT.contactShadow(W, L));
     return grp;
   };
   MT.carDims = { L: L, W: W };
+  /* the dark patch right under a car, where the sky cannot reach (ambient occlusion): without it the body seems to hover,
+     because the sun's shadow falls off to one side. Drawn as a pixel blob, darkest in the middle, stepped at the edges. */
+  var blobMat = null;
+  MT.contactShadow = function (w, l) {
+    if (!blobMat) { var c = document.createElement('canvas'); c.width = 12; c.height = 24; var x = c.getContext('2d');
+      [[0, 0, 12, 24, .25], [1, 1, 10, 22, .5], [2, 2, 8, 20, .75], [3, 3, 6, 18, 1]].forEach(function (r) { x.fillStyle = 'rgba(0,0,0,' + r[4] + ')'; x.clearRect(r[0], r[1], r[2], r[3]); x.fillRect(r[0], r[1], r[2], r[3]); });
+      x.clearRect(0, 0, 1, 1); x.clearRect(11, 0, 1, 1); x.clearRect(0, 23, 1, 1); x.clearRect(11, 23, 1, 1);
+      var t = new THR.CanvasTexture(c); t.magFilter = t.minFilter = THR.NearestFilter; t.generateMipmaps = false;
+      blobMat = new THR.MeshBasicMaterial({ map: t, color: 0x0b0c10, transparent: true, opacity: .72, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }); }
+    var g = new THR.PlaneGeometry(w + .5, l + .5); g.rotateX(-Math.PI / 2); var m = new THR.Mesh(g, blobMat); m.position.y = .04; m.renderOrder = -1; return m;
+  };
 })();

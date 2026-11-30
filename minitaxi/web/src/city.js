@@ -112,7 +112,8 @@
     function clearArea(x0, y0, x1, y1) { for (var y = y0; y <= y1; y++) for (var x = x0; x <= x1; x++) { var c = at(x, y); if (c === T.GRASS || c === T.LOT || c === T.PATH) set(x, y, T.GRASS); } C.blds = C.blds.filter(function (b) { var out = b.x + b.w <= x0 || b.x > x1 || b.y + b.d <= y0 || b.y > y1; if (!out) rect(b.x, b.y, b.x + b.w - 1, b.y + b.d - 1, T.GRASS); return out; }); C.places = C.places.filter(function (p) { return C.blds.indexOf(p.b) >= 0 || p.kind === 'park'; }); }
     clearArea(96, 30, 118, 50); var ch = bld(99, 31, 16, 8, 58, 'cityhall', { col: '#dcd6c8' }); place('시청', ch, 'hall'); rect(99, 40, 114, 49, T.PATH);
     clearArea(160, 96, 182, 110); var hs = bld(162, 97, 14, 7, 70, 'hospital', { col: '#f1f1ee' }); place('중앙병원', hs, 'hospital');
-    clearArea(96, 176, 116, 190); var gar = bld(98, 177, 10, 5, 22, 'garage', { col: '#c9cdd2' }); rect(98, 182, 115, 189, T.LOT); place('미니택시 차고지', gar, 'garage'); C.garage = { x: 106, y: 185 };
+    clearArea(96, 176, 116, 190); var gar = bld(98, 177, 10, 5, 22, 'garage', { col: '#c9cdd2' }); rect(98, 182, 115, 189, T.LOT); rect(116, 184, 118, 186, T.LOT);   /* the driveway out to the street east of the lot, across the footway */
+    place('미니택시 차고지', gar, 'garage'); C.garage = { x: 106, y: 185, a: Math.PI / 2 };   // parked facing the way out
     var lpg = bld(110, 177, 5, 3, 16, 'lpg', { col: '#e8e8e8' }); if (lpg) place('LPG 충전소', lpg, 'lpg');
     clearArea(160, 176, 178, 186); var mart = bld(161, 177, 15, 7, 34, 'mart', { col: '#e5e1d6', sign: '대형마트', signC: '#e0663a' }); if (mart) place('대형마트', mart, 'shop');
 
