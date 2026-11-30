@@ -14,6 +14,8 @@ head = (here / 'src' / 'head.html').read_text(encoding='utf-8')
 js = '\n'.join('<script>\n// ---- %s ----\n%s\n</script>' % (n, (here / 'src' / n).read_text(encoding='utf-8')) for n in ORDER)
 art = '--artifact' in sys.argv
 three = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js' if art else 'three.min.js'
+font = 'https://cdn.jsdelivr.net/npm/galmuri@2.40.3/dist/Galmuri11-Bold.woff2' if art else 'Galmuri11-Bold.woff2'
+head = head.replace('Galmuri11-Bold.woff2', font)
 html = head.replace('<!--SCRIPTS-->', '<script src="%s"></script>\n' % three + js)
 if art:
     out = here / 'out' / 'mini-taxi.html'
@@ -22,5 +24,6 @@ else:
 out.parent.mkdir(parents=True, exist_ok=True)
 if not art:
     shutil.copyfile(here / 'vendor' / 'three.min.js', out.parent / 'three.min.js')
+    shutil.copyfile(here / 'vendor' / 'Galmuri11-Bold.woff2', out.parent / 'Galmuri11-Bold.woff2')   # the pixel font (SIL OFL 1.1, vendor/Galmuri-OFL.md)
 out.write_text(html, encoding='utf-8')
 print('wrote', out, len(html.encode('utf-8')), 'bytes')

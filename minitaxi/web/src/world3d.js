@@ -32,12 +32,12 @@
   function rgb(hex) { var c = new THR.Color(hex); c.convertSRGBToLinear(); return [c.r, c.g, c.b]; }
 
   // ---------- one sheet of labels (shop signs, apartment numbers, station names) ----------
-  function Labels() { this.cv = MT.canvas(1024, 1024); this.x = 2; this.y = 2; this.row = 0; this.tex = null; }
+  function Labels() { this.cv = MT.canvas(2048, 2048); this.x = 2; this.y = 2; this.row = 0; this.tex = null; }
   Labels.prototype.add = function (text, fg, bg, px) {
     var t = MT.pixText(text, px || 8, fg, true), w = t.width + 6, h = t.height + 2;
-    if (this.x + w > 1022) { this.x = 2; this.y += this.row + 2; this.row = 0; } if (this.y + h > 1022) return null;
+    if (this.x + w > 2046) { this.x = 2; this.y += this.row + 2; this.row = 0; } if (this.y + h > 2046) return null;
     var c = this.cv.x; c.fillStyle = bg; c.fillRect(this.x, this.y, w, h); c.fillStyle = MT.shade(bg, -.35); c.fillRect(this.x, this.y + h - 1, w, 1); c.drawImage(t, this.x + 3, this.y + 1);
-    var r = { u0: this.x / 1024, v0: 1 - (this.y + h) / 1024, u1: (this.x + w) / 1024, v1: 1 - this.y / 1024, aspect: w / h }; this.x += w + 2; this.row = Math.max(this.row, h); return r;
+    var r = { u0: this.x / 2048, v0: 1 - (this.y + h) / 2048, u1: (this.x + w) / 2048, v1: 1 - this.y / 2048, aspect: w / h }; this.x += w + 2; this.row = Math.max(this.row, h); return r;
   };
   function tex(c, mip) { var t = new THR.CanvasTexture(c); t.magFilter = THR.NearestFilter; t.minFilter = THR.NearestFilter; t.generateMipmaps = false; t.encoding = THR.sRGBEncoding; if (mip) smoothFar(t); return t; }
   /* up close a texel stays a hard square; far off, mipmaps average it (as Minecraft's mipmap setting does) so road lines,
@@ -49,8 +49,8 @@
   function sharpFar(t) { t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.needsUpdate = true; return t; }
 
   V.init = function (city, canvas) {
-    C = city; renderer = new THR.WebGLRenderer({ canvas: canvas, antialias: false, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(1); renderer.outputEncoding = THR.sRGBEncoding; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THR.BasicShadowMap;
+    C = city; renderer = new THR.WebGLRenderer({ canvas: canvas, antialias: true, powerPreference: 'high-performance' });   // edges smoothed in the sharp mode; the pixel modes draw through a target, where it costs nothing
+    renderer.setPixelRatio(1); renderer.outputEncoding = THR.sRGBEncoding; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THR.PCFShadowMap;   // filtered edges: no stair-steps at full resolution
     scene = new THR.Scene(); scene.fog = new THR.Fog(0x9cc4e4, 90, 260);
     cam = new THR.PerspectiveCamera(60, 2, .2, 600);
     hemi = new THR.HemisphereLight(0xd8e8ff, 0x6b6a58, .75); scene.add(hemi);
@@ -60,12 +60,20 @@
   /* how big a screen pixel is. Counted in the phone's own pixels so every block is a whole number of them (no uneven
      columns), aiming at a number of rows: 'big' ~200 (the old chunky look), 'mid' ~270, 'small' ~360. Pixel-art games on
      phones (and A Short Hike's pixelation option) let the player choose; finer pixels shimmer less when the camera moves. */
-  var ROWS = { big: 200, mid: 270, small: 360 };
-  V.pixMode = 'mid'; try { V.pixMode = localStorage.getItem('minitaxi.pix') || 'mid'; } catch (e) {} if (!ROWS[V.pixMode]) V.pixMode = 'mid';
-  V.setPix = function (m) { V.pixMode = m; try { localStorage.setItem('minitaxi.pix', m); } catch (e) {} V.resize(); };
+  /* 'hd' (the default): the picture at the screen's own resolution (up to 2 pixels per CSS pixel), edges smoothed, while every
+     texture keeps its hard pixels: the way current pixel-art games in 3D (the HD-2D look) stay sharp on a phone */
+  var ROWS = { hd: 0, big: 200, mid: 270, small: 360 };
+  V.pixMode = 'hd'; try { V.pixMode = localStorage.getItem('minitaxi.pix2') || 'hd'; } catch (e) {} if (ROWS[V.pixMode] == null) V.pixMode = 'hd';
+  /* dynamic resolution in the sharp mode: if the phone cannot keep about 40 frames a second, draw a little smaller (down to
+     60%), and go back up when it has room again, as current console and phone games do */
+  V.dyn = 1; var ftAvg = 1 / 60, ftT = 0;
+  function dynRes(dt) { if (V.pixMode !== 'hd' || !(dt > 0) || dt > .5) return; ftAvg += (dt - ftAvg) * .05; ftT += dt; if (ftT < 2) return;
+    if (ftAvg > 1 / 38 && V.dyn > .6) { V.dyn = Math.max(.6, V.dyn - .1); ftT = 0; V.resize(); } else if (ftAvg < 1 / 55 && V.dyn < 1) { V.dyn = Math.min(1, V.dyn + .1); ftT = 0; V.resize(); } }
+  V.setPix = function (m) { V.pixMode = m; try { localStorage.setItem('minitaxi.pix2', m); } catch (e) {} V.resize(); };
   V.resize = function () {
-    if (!renderer) return; var cw = innerWidth, ch = innerHeight, dpr = window.devicePixelRatio || 1, k = Math.max(1, Math.round(ch * dpr / ROWS[V.pixMode]));
-    var W = Math.ceil(cw * dpr / k), H = Math.ceil(ch * dpr / k); PIX = k / dpr;
+    if (!renderer) return; var cw = innerWidth, ch = innerHeight, dpr = window.devicePixelRatio || 1, k, W, H;
+    if (V.pixMode === 'hd') { var r = Math.min(dpr, 2) * V.dyn; if (cw * ch * r * r > 2.6e6) r = Math.sqrt(2.6e6 / (cw * ch)); W = Math.round(cw * r); H = Math.round(ch * r); k = dpr / r; PIX = 1 / r; }
+    else { k = Math.max(1, Math.round(ch * dpr / ROWS[V.pixMode])); W = Math.ceil(cw * dpr / k); H = Math.ceil(ch * dpr / k); PIX = k / dpr; }
     renderer.setSize(W, H, false); renderer.domElement.style.width = (W * k / dpr) + 'px'; renderer.domElement.style.height = (H * k / dpr) + 'px';
     cam.aspect = W / H; cam.updateProjectionMatrix(); V.W = W; V.H = H; V.PIX = PIX;
   };
@@ -344,7 +352,7 @@
   V.outline = true; try { V.outline = localStorage.getItem('minitaxi.outline') !== '0'; } catch (e) {}
   function draw() {
     if (!post) { try { post = makePost(); } catch (e) { post = false; } }
-    if (!post) { renderer.render(scene, cam); return; }
+    if (!post || V.pixMode === 'hd') { renderer.setRenderTarget(null); renderer.render(scene, cam); return; }   // the sharp mode draws straight to the screen, smoothed
     var W = V.W, H = V.H; if (post.rt.width !== W || post.rt.height !== H) post.rt.setSize(W, H);
     post.mat.uniforms.px.value.set(1 / W, 1 / H); post.mat.uniforms.nf.value.set(cam.near, cam.far); post.mat.uniforms.on.value = V.outline ? 1 : 0;
     renderer.setRenderTarget(post.rt); renderer.render(scene, cam); renderer.setRenderTarget(null); renderer.render(post.scene, post.cam);
@@ -353,7 +361,7 @@
   // ---------- each frame: move the things that move, then draw ----------
   var me = null, meOcc = null;
   V.frame = function (G, dt) {
-    if (!renderer) return; markers(); var p = G.car, X = p.x * M, Z = p.y * M;
+    if (!renderer) return; dynRes(dt); markers(); var p = G.car, X = p.x * M, Z = p.y * M;
     streamGround(X, Z); first = false;
     if (!me) me = carMesh('taxi', '#e8913a'); me.position.set(X, 0, Z); me.rotation.y = -p.ra; me.visible = V.mode !== 'cab';
     if (me.userData.forHire) me.userData.forHire.visible = !p.occ;

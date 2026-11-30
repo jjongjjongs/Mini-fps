@@ -24,16 +24,15 @@ MT.shade = function (hex, k) {
 // Text drawn at a small size comes out blurry on a low-resolution canvas. It is drawn large, shrunk with no smoothing and
 // then every pixel is made either fully on or fully off, so signs read as pixel lettering.
 var textCache = {};
+/* text in the Galmuri pixel font at its native 12 px (24 px for big text): drawn once, then every pixel made either fully
+   inked or empty, so letters stay crisp at any scale. px asks for a size: up to 13 -> 12 px, larger -> 24 px. */
 MT.pixText = function (txt, px, color, bold) {
-  var key = txt + '|' + px + '|' + color + '|' + bold; if (textCache[key]) return textCache[key];
-  var S = 4, font = (bold ? 'bold ' : '') + (px * S) + 'px "Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif';
-  var m = MT.canvas(8, 8); m.x.font = font; var w = Math.ceil(m.x.measureText(txt).width / S) + 2, h = px + 3;
-  var big = MT.canvas(w * S, h * S); big.x.font = font; big.x.fillStyle = '#fff'; big.x.textBaseline = 'middle'; big.x.fillText(txt, S, h * S / 2 + S * .3);
-  var out = MT.canvas(w, h), src = big.x.getImageData(0, 0, w * S, h * S).data, img = out.x.createImageData(w, h), n = parseInt(color.slice(1), 16);
-  for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) {
-    var sum = 0; for (var yy = 0; yy < S; yy++) for (var xx = 0; xx < S; xx++) sum += src[((y * S + yy) * w * S + x * S + xx) * 4 + 3];
-    if (sum / (S * S) > 100) { var o = (y * w + x) * 4; img.data[o] = n >> 16; img.data[o + 1] = (n >> 8) & 255; img.data[o + 2] = n & 255; img.data[o + 3] = 255; }
-  }
+  var key = txt + '|' + px + '|' + color; if (textCache[key]) return textCache[key];
+  var sz = px > 13 ? 24 : 12, font = sz + 'px "Galmuri11", "Noto Sans KR", sans-serif';
+  var m = MT.canvas(8, 8); m.x.font = font; var w = Math.ceil(m.x.measureText(txt).width) + 2, h = sz + 2;
+  var out = MT.canvas(w, h); out.x.font = font; out.x.fillStyle = '#fff'; out.x.textBaseline = 'top'; out.x.fillText(txt, 1, 1);
+  var img = out.x.getImageData(0, 0, w, h), d = img.data, n = parseInt(color.slice(1), 16);
+  for (var i = 0; i < d.length; i += 4) { if (d[i + 3] > 110) { d[i] = n >> 16; d[i + 1] = (n >> 8) & 255; d[i + 2] = n & 255; d[i + 3] = 255; } else d[i + 3] = 0; }
   out.x.putImageData(img, 0, 0); textCache[key] = out.c; return out.c;
 };
 

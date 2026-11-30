@@ -76,9 +76,9 @@
     return c.c;
   }
   // ---- small textures: number plate, roof lamp, light bars ----
-  function plateTex() { var c = MT.canvas(36, 9), x = c.x; x.fillStyle = '#e8c21e'; x.fillRect(0, 0, 36, 9); x.fillStyle = '#2a2a2a'; x.fillRect(0, 0, 36, 1); x.fillRect(0, 8, 36, 1); x.fillRect(0, 0, 1, 9); x.fillRect(35, 0, 1, 9); var t = MT.pixText('33자 1004', 6, '#1a1a1a', true); x.drawImage(t, Math.round((36 - t.width) / 2), 0); return tex(c.c); }
-  function lampTex() { var c = MT.canvas(24, 8), x = c.x; x.fillStyle = '#f7f3e6'; x.fillRect(0, 0, 24, 8); x.fillStyle = '#e8b030'; x.fillRect(0, 6, 24, 2); var t = MT.pixText('TAXI', 6, '#d23a2a', true); x.drawImage(t, Math.round((24 - t.width) / 2), -1); return tex(c.c); }
-  function forHireTex() { var c = MT.canvas(16, 6), x = c.x; x.fillStyle = '#1a0606'; x.fillRect(0, 0, 16, 6); var t = MT.pixText('빈차', 6, '#ff3a2a', true); x.drawImage(t, 1, -1); return tex(c.c); }
+  function plateTex() { var c = MT.canvas(72, 18), x = c.x; x.fillStyle = '#e8c21e'; x.fillRect(0, 0, 72, 18); x.fillStyle = '#2a2a2a'; x.fillRect(0, 0, 72, 2); x.fillRect(0, 16, 72, 2); x.fillRect(0, 0, 2, 18); x.fillRect(70, 0, 2, 18); var t = MT.pixText('33자 1004', 12, '#1a1a1a', true); x.drawImage(t, Math.round((72 - t.width) / 2), 1); return tex(c.c); }
+  function lampTex() { var c = MT.canvas(48, 16), x = c.x; x.fillStyle = '#f7f3e6'; x.fillRect(0, 0, 48, 16); x.fillStyle = '#e8b030'; x.fillRect(0, 13, 48, 3); var t = MT.pixText('TAXI', 12, '#d23a2a', true); x.drawImage(t, Math.round((48 - t.width) / 2), -1); return tex(c.c); }
+  function forHireTex() { var c = MT.canvas(32, 14), x = c.x; x.fillStyle = '#1a0606'; x.fillRect(0, 0, 32, 14); var t = MT.pixText('빈차', 12, '#ff3a2a', true); x.drawImage(t, Math.round((32 - t.width) / 2), 0); return tex(c.c); }
 
   function bodyGeo(name) {
     var k = 'body' + name; if (cache[k]) return cache[k]; var T = TYPES[name], F = fit(T);
@@ -119,35 +119,35 @@
   /* The Seoul city bus: a low-floor single-decker 11 x 2.5 x 3.4 m (Hyundai's figures for its city bus), doors on the
      right (kerb) side ahead of each axle, the destination board in amber LEDs over the windscreen. Colours by service since
      the 2004 reform: blue trunk (간선) and green branch (지선) lines, as the stop signs and the city's notices give them. */
-  var BUS = { L: 11, W: 2.5, H: 3.1, px: 12 }, TRK = { L: 5.1, W: 1.74 };
+  var BUS = { L: 11, W: 2.5, H: 3.1, px: 40 }, TRK = { L: 5.1, W: 1.74 };
   function busSide(col, right, num) {
     var L = BUS.L, P = BUS.px, w = L * P, h = Math.round((BUS.H - .3) * P), c = MT.canvas(w, h), x = c.x, i;
     var X = function (z) { return Math.round((right ? L / 2 - z : z + L / 2) * P); }, Y = function (y) { return Math.round((BUS.H - y) * P); };   // the picture as seen from that side
     x.fillStyle = col; x.fillRect(0, 0, w, h);
     x.fillStyle = '#e9ecee'; x.fillRect(0, Y(.78), w, Y(.3) - Y(.78)); x.fillStyle = MT.shade(col, -.2); x.fillRect(0, Y(.86), w, Y(.78) - Y(.86));   // the light skirt and a dark line over it
-    x.fillStyle = MT.shade(col, .15); x.fillRect(0, Y(3.1), w, 2);
+    x.fillStyle = MT.shade(col, .15); x.fillRect(0, Y(3.1), w, 4);
     x.fillStyle = '#1b2128'; x.fillRect(0, Y(2.78), w, Y(1.22) - Y(2.78));   // the window band
-    x.fillStyle = '#5f84a0'; x.fillRect(0, Y(2.78), w, Y(2.45) - Y(2.78)); x.fillStyle = '#86aac2'; for (i = 3; i < w; i += 17) x.fillRect(i, Y(2.7), 7, 1);
-    x.fillStyle = MT.shade(col, -.1); for (var z = -4.2; z < 5.3; z += 1.32) x.fillRect(X(z), Y(2.78), 2, Y(1.22) - Y(2.78));   // window posts
-    var door = function (z0, z1) { x.fillStyle = '#2b3138'; x.fillRect(Math.min(X(z0), X(z1)), Y(2.85), Math.abs(X(z1) - X(z0)), Y(.3) - Y(2.85)); x.fillStyle = '#5f84a0'; x.fillRect(Math.min(X(z0), X(z1)) + 2, Y(2.75), Math.abs(X(z1) - X(z0)) - 4, Y(.9) - Y(2.75)); x.fillStyle = '#1b2128'; x.fillRect(Math.round((X(z0) + X(z1)) / 2), Y(2.85), 1, Y(.3) - Y(2.85)); };
-    if (right) { door(-5.3, -4.25); door(.7, 1.9); var t = MT.pixText(num, 9, '#ffb020', true); x.fillStyle = '#121418'; x.fillRect(X(-3.4) - 1, Y(3.02), t.width + 4, 11); x.drawImage(t, X(-3.4) + 1, Y(3.02) + 1); }
+    x.fillStyle = '#5f84a0'; x.fillRect(0, Y(2.78), w, Y(2.45) - Y(2.78)); x.fillStyle = '#86aac2'; for (i = 8; i < w; i += 52) x.fillRect(i, Y(2.7), 20, 2);
+    x.fillStyle = MT.shade(col, -.1); for (var z = -4.2; z < 5.3; z += 1.32) x.fillRect(X(z) - 3, Y(2.78), 6, Y(1.22) - Y(2.78));   // window posts
+    var door = function (z0, z1) { x.fillStyle = '#2b3138'; x.fillRect(Math.min(X(z0), X(z1)), Y(2.85), Math.abs(X(z1) - X(z0)), Y(.3) - Y(2.85)); x.fillStyle = '#5f84a0'; x.fillRect(Math.min(X(z0), X(z1)) + 5, Y(2.75), Math.abs(X(z1) - X(z0)) - 10, Y(.9) - Y(2.75)); x.fillStyle = '#1b2128'; x.fillRect(Math.round((X(z0) + X(z1)) / 2) - 2, Y(2.85), 4, Y(.3) - Y(2.85)); };
+    if (right) { door(-5.3, -4.25); door(.7, 1.9); var t = MT.pixText(num, 12, '#ffb020', true); x.fillStyle = '#121418'; x.fillRect(X(-3.4) - 2, Y(3.05), t.width + 4, t.height + 1); x.drawImage(t, X(-3.4), Y(3.05)); }
     else { x.fillStyle = '#2b3138'; x.fillRect(X(-5.4), Y(2.6), X(-4.3) - X(-5.4), Y(1.3) - Y(2.6)); }   // the driver's window
     [-2.9, 2.7].forEach(function (z) { x.fillStyle = '#121418'; x.beginPath(); x.arc(X(z), Y(.5), .62 * P, Math.PI, 0); x.fill(); x.fillRect(X(z) - .62 * P, Y(.5), 1.24 * P, Y(.3) - Y(.5) + 1); });
-    x.fillStyle = '#f0a030'; x.fillRect(X(-5.2), Y(1.0), 2, 1); x.fillRect(X(5.2), Y(1.0), 2, 1);
+    x.fillStyle = '#f0a030'; x.fillRect(X(-5.2) - 3, Y(1.0), 6, 3); x.fillRect(X(5.2) - 3, Y(1.0), 6, 3);
     return c.c;
   }
   function busEnd(col, front, num) {
     var P = BUS.px, w = Math.round(BUS.W * P), h = Math.round((BUS.H - .3) * P), c = MT.canvas(w, h), x = c.x, Y = function (y) { return Math.round((BUS.H - y) * P); };
     x.fillStyle = col; x.fillRect(0, 0, w, h); x.fillStyle = '#e9ecee'; x.fillRect(0, Y(.78), w, Y(.3) - Y(.78));
     if (front) {
-      x.fillStyle = '#121418'; x.fillRect(1, Y(3.05), w - 2, Y(2.72) - Y(3.05)); var t = MT.pixText(num, 9, '#ffb020', true); x.drawImage(t, Math.round((w - t.width) / 2), Y(3.02));   // the destination board
-      x.fillStyle = '#1b2128'; x.fillRect(1, Y(2.68), w - 2, Y(1.0) - Y(2.68)); x.fillStyle = '#5f84a0'; x.fillRect(2, Y(2.66), w - 4, Y(2.2) - Y(2.66)); x.fillStyle = '#86aac2'; x.fillRect(3, Y(2.6), w - 8, 1);
-      x.fillStyle = '#2b3138'; x.fillRect(Math.round(w / 2), Y(2.68), 1, Y(1.0) - Y(2.68));
-      x.fillStyle = '#f4f6ff'; x.fillRect(2, Y(.75), 5, 2); x.fillRect(w - 7, Y(.75), 5, 2); x.fillStyle = '#f0a030'; x.fillRect(2, Y(.62), 3, 1); x.fillRect(w - 5, Y(.62), 3, 1);
+      x.fillStyle = '#121418'; x.fillRect(3, Y(3.08), w - 6, Y(2.7) - Y(3.08)); var t = MT.pixText(num + ' 시청', 12, '#ffb020', true); x.drawImage(t, Math.round((w - t.width) / 2), Y(3.07));   // the destination board: route and where it goes
+      x.fillStyle = '#1b2128'; x.fillRect(1, Y(2.68), w - 2, Y(1.0) - Y(2.68)); x.fillStyle = '#5f84a0'; x.fillRect(5, Y(2.66), w - 10, Y(2.2) - Y(2.66)); x.fillStyle = '#86aac2'; x.fillRect(8, Y(2.6), w - 20, 2);
+      x.fillStyle = '#2b3138'; x.fillRect(Math.round(w / 2) - 2, Y(2.68), 4, Y(1.0) - Y(2.68));
+      x.fillStyle = '#f4f6ff'; x.fillRect(6, Y(.78), 16, 6); x.fillRect(w - 22, Y(.78), 16, 6); x.fillStyle = '#f0a030'; x.fillRect(6, Y(.6), 8, 3); x.fillRect(w - 14, Y(.6), 8, 3);
     } else {
-      x.fillStyle = '#1b2128'; x.fillRect(3, Y(2.9), w - 6, Y(2.2) - Y(2.9)); var t2 = MT.pixText(num, 6, '#ffb020', true); x.fillStyle = '#121418'; x.fillRect(Math.round((w - t2.width) / 2) - 2, Y(2.15) - 1, t2.width + 4, t2.height + 1); x.drawImage(t2, Math.round((w - t2.width) / 2), Y(2.15));
-      x.fillStyle = MT.shade(col, -.25); for (var i = 0; i < 5; i++) x.fillRect(5, Y(1.8) + i * 3, w - 10, 1);   // the engine grille
-      x.fillStyle = '#e8342c'; x.fillRect(1, Y(1.3), 3, 6); x.fillRect(w - 4, Y(1.3), 3, 6);
+      x.fillStyle = '#1b2128'; x.fillRect(8, Y(2.9), w - 16, Y(2.35) - Y(2.9)); var t2 = MT.pixText(num, 12, '#ffb020', true); x.fillStyle = '#121418'; x.fillRect(Math.round((w - t2.width) / 2) - 3, Y(2.3) - 2, t2.width + 6, t2.height + 3); x.drawImage(t2, Math.round((w - t2.width) / 2), Y(2.3));
+      x.fillStyle = MT.shade(col, -.25); for (var i = 0; i < 6; i++) x.fillRect(14, Y(1.7) + i * 7, w - 28, 3);   // the engine grille
+      x.fillStyle = '#e8342c'; x.fillRect(3, Y(1.35), 9, 18); x.fillRect(w - 12, Y(1.35), 9, 18);
     }
     return c.c;
   }
