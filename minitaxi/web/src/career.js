@@ -65,7 +65,8 @@
   var PRICE_SCALE = .5;
   ITEMS.forEach(function (it) { it.real = it.price; var v = it.price * PRICE_SCALE; it.price = v < 100000 ? Math.round(v / 100) * 100 : Math.round(v / 10000) * 10000; });
   var TABS = [['lic', '개인택시'], ['in', '실내 소품'], ['car', '차종·색'], ['out', '외관'], ['perf', '성능']];
-  LICENSE *= PRICE_SCALE; EDU *= PRICE_SCALE; FUND *= PRICE_SCALE;
+  var LICENSE_SCALE = .3;   /* the licence alone is cut harder than the shop: 30 % of the real price, it being a game */
+  LICENSE *= LICENSE_SCALE; EDU *= PRICE_SCALE; FUND *= PRICE_SCALE;
   var DEFAULT_LOOK = { body: 'sedan', color: '#e8762c', stripe: null, lamp: 'std', wheel: 'steel', tint: false };   // the company's car: a Sonata in Seoul orange
   var S = null, preview = null;
 
@@ -247,7 +248,7 @@
     add('개인택시 면허를 사서 독립해요. 요금이 전부 내 수입이 되고, 연료비·대출·할부·공제료는 직접 내요.', 'note');
     add('<span>' + mark(st.paid) + ' 법인 경력 1개월 (월급 받기)</span><span>' + (S.slips.length ? '완료' : S.shift + '/' + SHIFTS + '회') + '</span>');
     add('<span>' + mark(st.clean) + ' 무사고 연속 근무 10회</span><span>' + Math.min(S.clean, 10) + '/10</span>');
-    add('<span>면허 양수 (실제 약 1억 1,500만 원의 50%)</span><span>' + won(LICENSE) + '</span>');
+    add('<span>면허 양수 (실제 약 1억 1,500만 원의 ' + Math.round(LICENSE_SCALE * 100) + '%)</span><span>' + won(LICENSE) + '</span>');
     add('<span>  └ 대출 ' + Math.round(LOAN_SHARE * 100) + '% (연 ' + Math.round(RATE * 100) + '%, ' + MONTHS + '개월)</span><span>월 ' + won(pmt(LICENSE * LOAN_SHARE)) + '</span>');
     add('<span>양수교육 · 조합 출자금</span><span>' + won(EDU) + ' · ' + won(FUND) + '</span>');
     add('<span>' + mark(G.money >= st.down) + ' 지금 필요한 돈 (계약금 20% + 교육 + 출자)</span><span>' + won(st.down) + '</span>');
