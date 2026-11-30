@@ -152,11 +152,31 @@
       case T.PATH: return t.path[h & 1]; case T.FIELD: return t.field[h & 1]; case T.BANK: return t.bank; case T.BRIDGE: return t.bridge; case T.WATER: return t.water[h]; case T.BLD: return t.lot[0]; }
     return t.grass[0];
   };
+  /* lane arrows painted behind the stop line (노면표시, as on Korean roads): at an avenue crossing the first lane, by the
+     centre line, is left-turn only; elsewhere it is left-or-straight; the kerb lane straight-or-right. Drawn pointing up in
+     a 16 px tile and turned to the way the lane runs */
+  var LDX = [0, 1, 0, -1], LDY = [-1, 0, 1, 0];
+  function laneSame(C, x, y, d) { var N = C.N; if (x < 0 || y < 0 || x >= N || y >= N) return false; var i = y * N + x, h = C.hdir[i], v = C.vdir[i]; return (d === 1 && h > 0) || (d === 3 && h < 0) || (d === 0 && v < 0) || (d === 2 && v > 0); }
+  function laneArrow(sx, C, x, y, X, Y, d) {
+    var N = C.N, k, J = null;   // k: 3 = the tile behind the stop line (the arrow's head), 4 = the one behind it (its tail)
+    for (k = 3; k <= 4 && !J; k++) { var bx = x + LDX[d] * k, by = y + LDY[d] * k, b1x = x + LDX[d] * (k - 1), b1y = y + LDY[d] * (k - 1);
+      if (bx < 0 || by < 0 || bx >= N || by >= N || !C.jid) return; if (C.jid[by * N + bx] >= 0 && C.jid[b1y * N + b1x] < 0) { J = C.junc[C.jid[by * N + bx]]; break; } }
+    if (!J || !J.sig) return;
+    for (var q = 1; q < k; q++) if (C.mark[(y + LDY[d] * q) * N + x + LDX[d] * q]) return;
+    var l = (d + 3) % 4, r = (d + 1) % 4, Ls = laneSame(C, x + LDX[l], y + LDY[l], d), Rs = laneSame(C, x + LDX[r], y + LDY[r], d); if (Ls === Rs) return;   // one-lane roads (and middle lanes): none
+    var kinds = !Ls ? (J.kind === 'AA' ? 'L' : 'SL') : 'SR';
+    sx.save(); sx.beginPath(); sx.rect(X, Y, 16, 16); sx.clip(); sx.translate(X + 8, Y + 8); sx.rotate(d * Math.PI / 2); if (kinds === 'SR') sx.scale(-1, 1); sx.translate(-8, -8 - (k - 3) * 16); sx.fillStyle = PAL.white;
+    var R = function (a, b, w, h) { sx.fillRect(a, b, w, h); };   // drawn in a 16 x 32 strip, forward up
+    if (kinds === 'L') { R(9, 10, 3, 20); R(5, 10, 7, 3); R(3, 6, 2, 11); R(1, 8, 2, 7); R(0, 10, 1, 3); }
+    else { R(9, 6, 3, 24); R(6, 5, 9, 2); R(7, 3, 7, 2); R(8, 1, 5, 2); R(9, 0, 3, 1); R(5, 16, 4, 3); R(3, 12, 2, 11); R(1, 14, 2, 7); R(0, 16, 1, 3); }   // straight, with a branch to the left (mirrored for right)
+    sx.restore();
+  }
   MT.drawGround = function (sx, C, x, y, X, Y) {
     var N = C.N, i = y * N + x, c = C.t[i], hd = C.hdir[i], vd = C.vdir[i], j = C.mark[i], k;
     sx.drawImage(MT.tileImg(C, x, y), X, Y);
     if (c === T.ROAD || c === T.BRIDGE) {
       if (!j) {
+        if (hd) laneArrow(sx, C, x, y, X, Y, hd > 0 ? 1 : 3); if (vd) laneArrow(sx, C, x, y, X, Y, vd < 0 ? 0 : 2);
         if (hd) { var below = C.hdir[i + N], above = C.hdir[i - N];
           if (hd < 0 && below > 0) { sx.fillStyle = PAL.yellow; sx.fillRect(X, Y + 13, 16, 1); sx.fillRect(X, Y + 15, 16, 1); }
           if (hd > 0 && above < 0) { sx.fillStyle = PAL.yellow; sx.fillRect(X, Y, 16, 1); }

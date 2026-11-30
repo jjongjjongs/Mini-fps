@@ -102,6 +102,20 @@
     for (var i = 0; i < G.npcs.length; i++) { var o = G.npcs[i]; if (o === n || o.d !== od || o.turn === -1) continue; if (near(o.x, o.y, o.v)) return true; }
     var p = G.car, pd = ((Math.round(p.a / (Math.PI / 2)) % 4) + 4) % 4; return pd === od && near(p.x, p.y, Math.abs(p.v));
   }
+  /* which lane a car is in, by its neighbours: 'inner' by the centre line, 'outer' by the kerb, 'only' on a one-lane road */
+  function sameDir(x, y, d) { if (x < 0 || y < 0 || x >= N || y >= N) return false; var i = y * N + x, h = C.hdir[i], v = C.vdir[i]; return (d === 1 && h > 0) || (d === 3 && h < 0) || (d === 0 && v < 0) || (d === 2 && v > 0); }
+  function laneRole(x, y, d) { x = Math.floor(x); y = Math.floor(y); var l = (d + 3) % 4, r = (d + 1) % 4, L = sameDir(x + DX[l], y + DY[l], d), R = sameDir(x + DX[r], y + DY[r], d); return !L && !R ? 'only' : !L ? 'inner' : !R ? 'outer' : 'mid'; }
+  MT.laneRole = laneRole;
+  /* where a car goes at the next junction, by its lane (도로교통법 제25조: a left turn from by the centre line, a right turn
+     from the kerb): at an avenue crossing the first lane is for turning left only (좌회전 전용, the painted arrow says so),
+     elsewhere it is shared, left or straight; the outer lane goes straight or right; a one-lane street, any way */
+  function pickTurn(n, J) {
+    var role = laneRole(n.x, n.y, n.d), r = Math.random();
+    if (role === 'only') return r < .6 ? 0 : r < .8 ? 1 : -1;
+    if (role === 'inner') return J && J.kind === 'AA' ? -1 : r < .35 ? -1 : 0;
+    if (role === 'outer') return r < .7 ? 0 : 1;
+    return 0;
+  }
   function mayGo(n, J, stopAt, dt) {
     if (!boxClear(n, J)) return false;
     if (!J.sig) return true;
@@ -122,6 +136,7 @@
     /* any car whose body lies across the path just ahead (turning cars in a junction, a car nosing out): wait for it. When
        two would each wait for the other, the older one goes. The taxi is always waited for. */
     for (i = 0; i < G.npcs.length; i++) { o = G.npcs[i]; if (o === n || Math.abs(o.x - n.x) > 3.5 || Math.abs(o.y - n.y) > 3.5) continue;
+      if (n.turn === -1 && o.turn === -1 && n.cmt != null && n.cmt === o.cmt && (n.jd0 + 2) % 4 === o.jd0) continue;   /* opposite left turns on the same arrow: each into the lane by the centre line, they pass clear of each other */
       for (var st = .2; st <= 1.01; st += .4) if (boxHit(n, st, o, .06)) { if (!(boxHit(o, .6, n, .06) && n.id < o.id)) ahead = Math.min(ahead, st - .2); break; } } if (ahead < _w) { _w = ahead; n.why = 'box'; }
     var tb = { x: p.x, y: p.y, d: Math.abs(Math.sin(p.a)) > .7 ? 1 : 0, len: TAXI_L, hw: TAXI_W / 2 };
     if (!G.ghost) for (var st2 = .2; st2 <= 1.01; st2 += .4) if (boxHit(n, st2, tb, .1)) { ahead = Math.min(ahead, st2 - .2); break; } if (ahead < _w) { _w = ahead; n.why = 'taxiBox'; }
@@ -132,10 +147,10 @@
     if (!inJ0) for (k2 = 1; k2 <= 3 && !J; k2++) { var jx = cx + fx * k2, jy = cy + fy * k2; if (jx >= 0 && jy >= 0 && jx < N && jy < N && C.jid[jy * N + jx] >= 0) J = C.junc[C.jid[jy * N + jx]]; }
     if (J) {
       var edge = n.d === 0 ? n.y - (J.y1 + 1) : n.d === 2 ? J.y0 - n.y : n.d === 1 ? J.x0 - n.x : n.x - (J.x1 + 1), stopAt = edge - 1 - n.len / 2 - .15;
-      if (n.turn == null) { var rr = Math.random(); n.turn = rr < .6 ? 0 : rr < .8 ? 1 : -1; }   // straight, right, left
+      if (n.turn == null) n.turn = pickTurn(n, J);
       if (n.cmt !== J.id) {   /* not yet let through at this junction's stop line: ask the signal; once let through, it goes */
         if (!mayGo(n, J, stopAt, dt)) { ahead = Math.min(ahead, Math.max(stopAt, 0)); n.atJ = J.id; if (ahead < _w) { _w = ahead; n.why = 'signal'; } }
-        else if ((n.atJ = null) || stopAt < .3) { n.cmt = J.id; n.cmtSt = J.sig ? sigOf(J)[n.d % 2 ? 'ew' : 'ns'] : '-'; if (!J.sig) { (J.hold = J.hold || []).push({ c: n, t: G.sigT || 0 }); } }
+        else if ((n.atJ = null) || stopAt < .3) { n.cmt = J.id; n.jd0 = n.d; n.cmtSt = J.sig ? sigOf(J)[n.d % 2 ? 'ew' : 'ns'] : '-'; if (!J.sig) { (J.hold = J.hold || []).push({ c: n, t: G.sigT || 0 }); } }
       }
       if (!J.sig) ahead = Math.min(ahead, Math.max(.6, stopAt + 1.2));   /* a street corner with no signal: slow right down */ if (ahead < _w) { _w = ahead; n.why = 'corner'; }
     }
@@ -147,15 +162,16 @@
     n.x += fx * step; n.y += fy * step; var after = n.d % 2 ? n.x : n.y;
     if ((before - ctr) * sgn < 0 && (after - ctr) * sgn >= 0) {   // crossed the centre of tile (cx, cy)
       var nd = n.d, inJ = C.jid[cy * N + cx] >= 0 || C.mark[cy * N + cx], here = laneDir(cx, cy);
-      if (inJ && n.turn == null) n.turn = Math.random() < .55 ? 0 : Math.random() < .6 ? 1 : -1;   // straight, right, left
-      if (inJ && n.turn === 1 && here.indexOf((n.d + 1) % 4) >= 0) nd = (n.d + 1) % 4;
-      if (inJ && n.turn === -1 && here.indexOf((n.d + 3) % 4) >= 0 && laneDir(cx + DX[(n.d + 3) % 4], cy + DY[(n.d + 3) % 4]).indexOf((n.d + 3) % 4) >= 0 && !okIn(cx + fx, cy + fy, n.d)) nd = (n.d + 3) % 4;
+      if (inJ && n.turn == null) n.turn = pickTurn(n, C.junc[C.jid[cy * N + cx]]);
+      if (inJ && n.turn === 1 && !n.turned && here.indexOf((n.d + 1) % 4) >= 0) nd = (n.d + 1) % 4;
+      /* a left turn: on through the box to the first lane going left - the one by the centre line - and into it */
+      if (inJ && n.turn === -1 && !n.turned && here.indexOf((n.d + 3) % 4) >= 0 && laneDir(cx + DX[(n.d + 3) % 4], cy + DY[(n.d + 3) % 4]).indexOf((n.d + 3) % 4) >= 0) nd = (n.d + 3) % 4;
       if (nd === n.d && !okIn(cx + fx, cy + fy, n.d)) {   // the lane ends: turn the way the next road flows, or any way this tile allows
         var nxt = laneDir(cx + fx, cy + fy).filter(function (q) { return q !== (n.d + 2) % 4; }), alt = here.filter(function (q) { return q !== n.d && q !== (n.d + 2) % 4; });
         if (nxt.length) nd = nxt[0]; else if (alt.length) nd = alt[0]; else n.dead = true;
       }
-      if (nd !== n.d) { n.x = cx + .5; n.y = cy + .5; n.d = nd; }
-      if (!inJ && n.wasJ) { n.turn = null; n.cmt = null; } n.wasJ = inJ;   /* the turn chosen on the approach is kept until the junction is crossed */
+      if (nd !== n.d) { n.x = cx + .5; n.y = cy + .5; n.d = nd; if (inJ) n.turned = true; }   /* one turn per junction (a second would be a U-turn) */
+      if (!inJ && n.wasJ) { n.turn = null; n.cmt = null; n.turned = false; } n.wasJ = inJ;   /* the turn chosen on the approach is kept until the junction is crossed */
     }
     var ta = n.d * Math.PI / 2, da = ((ta - n.ra + Math.PI * 3) % (Math.PI * 2)) - Math.PI; n.ra += da * Math.min(1, dt * 9);
     if (Math.hypot(n.x - p.x, n.y - p.y) > 32) n.dead = true;
