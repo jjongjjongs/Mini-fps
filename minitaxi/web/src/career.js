@@ -201,7 +201,8 @@
       if (S.shiftFuel) c.appendChild(el('div', 'row', '<span>연료비</span><span>−' + won(S.shiftFuel) + '</span>'));
       if (S.stage === 'company') { var co = companyShift(); G.money += co.profit; S.coMonth += co.profit;
         c.appendChild(el('div', 'row', '<span>회사 · 운행 ' + co.run + '/' + S.fleet.length + '대 · 수입 ' + won(co.inc) + ' − 비용 ' + won(co.cost) + '</span><span style="color:' + (co.profit >= 0 ? '#7fe08a' : '#ff7a6a') + '">' + (co.profit >= 0 ? '+' : '') + won(co.profit) + '</span>'));
-        if (co.best) c.appendChild(el('div', 'note', '오늘 가장 많이 번 기사: ' + co.best.name + ' (' + won(co.best.inc) + ')')); }
+        if (co.best) c.appendChild(el('div', 'note', '오늘 가장 많이 번 기사: ' + co.best.name + ' (' + won(co.best.inc) + ')'));
+        co.events.slice(0, 3).forEach(function (e) { c.appendChild(el('div', 'note', '<span style="color:#ffd27a">' + e + '</span>')); }); }
       c.appendChild(el('div', 'row', '<span>이번 달 수입 누적</span><span>' + won(S.monthIncome) + '</span>'));
       c.appendChild(el('div', 'note', '게임 근무 10분이 실제 10시간이라 손님 수가 실제 하루보다 훨씬 적어요. 그래서 받은 요금을 ' + DAY_K + '배로 셈해요.'));
     } else {
@@ -299,30 +300,65 @@
   }
 
   // ---- the company ----
-  function driver() { var used = S.fleet.map(function (c) { return c.d && c.d.name; }); var pool = NAMES.filter(function (n) { return used.indexOf(n) < 0; }); var r = Math.random();
-    return { name: pool[(Math.random() * pool.length) | 0] || '김기사', rate: Math.round((3.6 + Math.random() * 1.3) * 10) / 10, yrs: 1 + ((Math.random() * 20) | 0) }; }
-  /* the firm's shift, planned at its start and paid out as it goes: each car with a driver gets a day's takings (the
-     per-shift figure moved by the driver's rating and the day) split into five to nine fares at random moments; idle cars
-     only cost. The cars' takings show as they come in (both views); the firm's profit reaches the wallet at the end. */
+  /* Running the firm. Two decisions for the whole firm, and each car and each driver to look after.
+     Pay: how much of what a driver takes above the monthly target goes to them. Seoul's 2025 wage model splits it half and
+     half (target 4.6 million won a month); here the boss picks 30, 50 or 70 %. A bigger share costs the firm that much of
+     each car's takings and keeps drivers content.
+     Shifts: one driver to a car (1인 1차: a long day, less rest) or two in turn (2인 1차: the car runs about twice the
+     hours). Studies of Seoul's firms find the one-driver system means days two or three hours longer for the driver; in
+     two-driver form Seoul's 2016 costing counts a car's day as two shifts. In the game a car with two drivers takes 1.8
+     shifts' takings, costs 1.55 shifts and wears twice as fast; content drivers work better, unhappy ones (under 30 of 100)
+     may quit. Experience: every 20 shifts a driver's rating goes up a little (to 4.9). Training costs money, raises the
+     rating and the mood, once a month per driver.
+     Cars: their state falls with use; under 40 % they may break down and stand until repaired (the repair costs more the
+     worse they are). A company taxi under 2,400 cc may be used four years (Passenger Transport Act enforcement decree,
+     table 2; a city may add up to two); in the game every month on the calendar ages a car six months, so a car lasts eight
+     months unless replaced. An old car is off the road by law until it is replaced. These rates and prices are the game's. */
+  var SHARES = [[.3, '박하게 30%'], [.5, '보통 50%'], [.7, '후하게 70%']], LIFE_M = 48, AGE_PER_SHIFT = 6 / SHIFTS, EDU_COST = 150000, REPLACE = 12980000;
+  function co() { if (!S.co) S.co = { share: .5, two: false }; return S.co; }
+  function driver() { var used = []; S.fleet.forEach(function (c) { if (c.d) used.push(c.d.name); if (c.d2) used.push(c.d2.name); }); var pool = NAMES.filter(function (n) { return used.indexOf(n) < 0; });
+    return { name: pool[(Math.random() * pool.length) | 0] || '김기사', rate: Math.round((3.6 + Math.random() * 1.3) * 10) / 10, yrs: 1 + ((Math.random() * 20) | 0), sat: 60 + ((Math.random() * 25) | 0), days: 0, edu: 0 }; }
+  function fixCar(c) { if (c.cond == null) c.cond = 70 + ((Math.random() * 30) | 0); if (c.ageM == null) c.ageM = (Math.random() * 24) | 0; return c; }
+  function canRun(c) { return c.d && !c.broken && c.ageM < LIFE_M; }
+  /* the firm's shift, planned at its start and paid out as it goes: each car on the road gets a day's takings (the per-shift
+     figure moved by its drivers' rating and mood and by the day) split into fares at random moments; cars off the road only
+     cost. The takings show as they come in (both views); the firm's profit reaches the wallet at the end. */
   function planDay() {
-    S.coDay = S.fleet.map(function (car) {
-      if (!car.d) return { no: car.no, idle: true, cost: Math.round(DAY_COST * IDLE_K * COST_K), got: 0, fares: [] };
-      var k = (.8 + (car.d.rate - 3.5) * .25) * (.85 + Math.random() * .3), inc = Math.round(DAY_IN * k / 100) * 100, n = 5 + ((Math.random() * 5) | 0), fares = [], left = inc;
+    var C0 = co(); S.coDay = S.fleet.map(function (car) { fixCar(car);
+      if (!canRun(car)) return { no: car.no, idle: true, why: !car.d ? '기사 없음' : car.broken ? '고장 · 정비 필요' : '차령 만료 · 교체 필요', cost: Math.round(DAY_COST * IDLE_K * COST_K), got: 0, fares: [] };
+      var two = C0.two && car.d2, ds = two ? [car.d, car.d2] : [car.d], r = ds.reduce(function (a, d) { return a + d.rate; }, 0) / ds.length, sat = ds.reduce(function (a, d) { return a + d.sat; }, 0) / ds.length;
+      var k = (.8 + (r - 3.5) * .25) * (.9 + sat / 500) * (.85 + Math.random() * .3) * (two ? 1.8 : 1), inc = Math.round(DAY_IN * k / 100) * 100, n = (two ? 8 : 5) + ((Math.random() * 5) | 0), fares = [], left = inc;
       for (var i = 0; i < n; i++) { var v = i === n - 1 ? left : Math.round(inc / n * (.6 + Math.random() * .8) / 100) * 100; v = Math.min(v, left); left -= v; fares.push({ at: (i + Math.random()) / n, v: v }); }
-      return { no: car.no, name: car.d.name, inc: inc, cost: Math.round(DAY_COST * COST_K), got: 0, fares: fares, ride: false };
+      var cost = Math.round(DAY_COST * COST_K * (two ? 1.55 : 1) + inc * (C0.share - .5) * .3);   // pay above or below the half-and-half norm
+      return { no: car.no, name: car.d.name + (two ? '·' + car.d2.name : ''), inc: inc, cost: cost, got: 0, fares: fares, ride: false, two: two };
     });
   }
   var feed = [];
+  function note(s2) { feed.unshift({ t: performance.now(), s: s2 }); if (feed.length > 6) feed.pop(); }
   function companyTick() {
     if (S.stage !== 'company') return; if (!S.coDay || S.coDay.length !== S.fleet.length) planDay();
     var pr = Math.max(0, Math.min(1, (G.clock - shiftStart()) / 600));
     S.coDay.forEach(function (d) { if (d.idle) return; d.ride = false;
-      d.fares.forEach(function (f) { if (!f.done && pr >= f.at) { f.done = true; d.got += f.v; feed.unshift({ t: performance.now(), s: d.no + '호차 ' + d.name + ' · 손님 하차 +' + won(f.v) }); if (feed.length > 5) feed.pop(); }
+      d.fares.forEach(function (f) { if (!f.done && pr >= f.at) { f.done = true; d.got += f.v; note(d.no + '호차 ' + d.name + ' · 손님 하차 +' + won(f.v)); }
         if (!f.done && pr > f.at - .06) d.ride = true; }); });   // carrying someone just before a fare is paid
   }
+  // the end of a shift: pay, wear, age, moods, experience, breakdowns and people leaving
   function companyShift() {
-    if (!S.coDay) planDay(); var out = { inc: 0, cost: 0, profit: 0, run: 0, best: null };
+    if (!S.coDay) planDay(); var out = { inc: 0, cost: 0, profit: 0, run: 0, best: null, events: [] }, C0 = co();
     S.coDay.forEach(function (d) { out.cost += d.cost; if (d.idle) return; out.run++; out.inc += d.inc; if (!out.best || d.inc > out.best.inc) out.best = { name: d.no + '호차 ' + d.name, inc: d.inc }; });
+    S.fleet.forEach(function (car) { fixCar(car); var day = S.coDay.filter(function (x) { return x.no === car.no; })[0], ran = day && !day.idle;
+      car.ageM += AGE_PER_SHIFT;
+      if (ran) { car.cond = Math.max(0, car.cond - (1.6 + Math.random() * 1.2) * (day.two ? 2 : 1));
+        if (car.cond < 40 && Math.random() < (car.cond < 20 ? .4 : .15)) { car.broken = true; out.events.push(car.no + '호차가 고장 났어요 (상태 ' + Math.round(car.cond) + '%) · 정비가 필요해요'); } }
+      if (car.ageM >= LIFE_M && !car.expired) { car.expired = true; out.events.push(car.no + '호차 차령이 다 됐어요 · 새 차로 바꿔야 운행해요'); }
+      [['d', car.d], ['d2', car.d2]].forEach(function (q) { var dr = q[1]; if (!dr) return;
+        /* mood drifts a tenth of the way each shift toward what the job is worth to them: the pay share, the hours (one
+           driver to a car means long days), the car's state and any training this month */
+        var aim = 65 + (C0.share - .5) * 100 - (C0.two && car.d2 ? 0 : 10) - (car.cond < 40 ? 15 : 0) - (car.broken ? 10 : 0) + (dr.edu === S.month ? 8 : 0);
+        dr.sat = Math.max(0, Math.min(100, dr.sat + (aim - dr.sat) * .1 + (Math.random() * 4 - 2)));
+        if (ran) { dr.days++; if (dr.days % 20 === 0 && dr.rate < 4.9) { dr.rate = Math.round(Math.min(4.9, dr.rate + .1) * 10) / 10; out.events.push(dr.name + ' 기사님 경력이 쌓였어요 · ★' + dr.rate.toFixed(1)); } }
+        if (dr.sat < 30 && Math.random() < .1) { car[q[0]] = null; out.events.push(dr.name + ' 기사님이 그만뒀어요 (만족도 ' + Math.round(dr.sat) + ')'); } });
+      if (!car.d && car.d2) { car.d = car.d2; car.d2 = null; } });
     out.profit = out.inc - out.cost; S.coDay = null; return out;
   }
   function coToday() { var g = 0, c = 0, run = 0; (S.coDay || []).forEach(function (d) { g += d.got; if (!d.idle) run++; }); var pr = Math.max(0, Math.min(1, (G.clock - shiftStart()) / 600)); (S.coDay || []).forEach(function (d) { c += d.cost * pr; }); return { got: g, net: g - c, run: run }; }
@@ -331,7 +367,7 @@
   function buyCompany() {
     var st = companyState(); if (!st.ok) return; G.money -= st.down; S.stage = 'company';
     S.loans.push({ name: '회사 인수 대출 ' + won(CO_PRICE * LOAN_SHARE), pay: pmt(CO_PRICE * LOAN_SHARE), left: MONTHS });
-    S.fleet = []; for (var i = 0; i < CO_CARS; i++) S.fleet.push({ no: i + 1, d: i < CO_CARS - 1 ? driver() : null });   // one car stands without a driver: hire one
+    S.fleet = []; for (var i = 0; i < CO_CARS; i++) S.fleet.push(fixCar({ no: i + 1, d: i < CO_CARS - 1 ? driver() : null }));   // one car stands without a driver: hire one
     planDay();
     MT.sound && MT.sound('coin'); MT.toast('미니택시 운수(주)를 인수했어요 · 이제 사장이에요', 4); drawGarage();
   }
@@ -350,24 +386,41 @@
       b.addEventListener('click', function () { if (!st.ok) { MT.toast(!st.months ? '개인택시 월말 정산을 2번 해야 해요' : !st.rate ? '손님 평점이 4.3은 넘어야 해요' : '돈이 ' + won(st.down - G.money) + ' 모자라요', 3); return; } buyCompany(); });
       add('회사 값·차 추가 값·비용 할인(실제의 75%)은 게임 값이에요. 수입·비용은 서울시 2016년 분석(차 한 대 하루 수입 32만 6,900원·비용 29만 11원)에서 왔어요.', 'note'); return;
     }
-    var run = S.fleet.filter(function (c) { return c.d; }).length, day = run * (DAY_IN - DAY_COST * COST_K) - (S.fleet.length - run) * DAY_COST * IDLE_K * COST_K;
-    add('<span>미니택시 운수(주) · 차 ' + S.fleet.length + '대 · 운행 ' + run + '대</span><span>근무당 약 ' + (day >= 0 ? '+' : '') + won(day) + '</span>');
-    add('<span>이번 달 회사 이익</span><span>' + won(S.coMonth) + '</span>');
-    S.fleet.forEach(function (car) {
-      var row = el('div', 'it'), nm, b, b2 = null;
-      if (car.d) { nm = car.no + '호차 · ' + car.d.name + ' ★' + car.d.rate.toFixed(1) + '<div class="ds">경력 ' + car.d.yrs + '년 · 평점이 높을수록 많이 벌어요</div>'; b = el('button', 'lock', '내보내기'); b.addEventListener('click', function () { MT.toast(car.no + '호차 ' + car.d.name + ' 기사님이 떠났어요', 2.5); car.d = null; car.cand = null; drawGarage(); }); }
-      else { if (!car.cand) car.cand = driver(); nm = car.no + '호차 · <span style="color:#ff9a6a">기사 없음 (쉬는 차)</span><div class="ds">지원자: ' + car.cand.name + ' ★' + car.cand.rate.toFixed(1) + ' · 경력 ' + car.cand.yrs + '년</div>';
-        b = el('button', '', '채용'); b.addEventListener('click', function () { car.d = car.cand; car.cand = null; S.coDay = null; MT.toast(car.no + '호차에 ' + car.d.name + ' 기사님을 뽑았어요', 2.5); drawGarage(); });
-        b2 = el('button', 'lock', '다른 지원자'); b2.addEventListener('click', function () { car.cand = driver(); drawGarage(); }); }
-      row.appendChild(el('div', 'nm', nm)); if (b2) row.appendChild(b2); row.appendChild(b); list.appendChild(row);
+    var C0 = co(), run = S.fleet.filter(canRun).length;
+    add('<span>미니택시 운수(주) · 차 ' + S.fleet.length + '대 · 운행 가능 ' + run + '대</span><span>이번 달 이익 ' + won(S.coMonth) + '</span>');
+    var bar = function (v, good) { var c = v >= 60 ? '#7fe08a' : v >= 35 ? '#f2c230' : '#ff7a6a'; return '<span style="display:inline-block;width:46px;height:6px;background:#2a2f38;vertical-align:middle;margin:0 3px"><b style="display:block;height:100%;width:' + Math.round(v) + '%;background:' + c + '"></b></span>'; };
+    var opt = function (label, items, cur, set) { var row = el('div', 'it'); row.appendChild(el('div', 'nm', label)); items.forEach(function (q) { var b = el('button', q[0] === cur ? '' : 'lock', q[1]); b.style.minWidth = '64px'; b.addEventListener('click', function () { set(q[0]); S.coDay = null; drawGarage(); }); row.appendChild(b); }); list.appendChild(row); };
+    add('회사 운영 원칙', 'note');
+    opt('기사 성과급<div class="ds">기준금을 넘은 수입 가운데 기사 몫 · 많이 줄수록 만족도↑ 회사 몫↓ · 만족도 30 아래면 그만둘 수 있어요</div>', SHARES, C0.share, function (v) { C0.share = v; });
+    opt('근무 형태<div class="ds">1인 1차는 근무가 길어 만족도↓ · 2인 1차는 기사 둘이 교대해 수입↑ 차가 두 배로 닳아요</div>', [[false, '1인 1차'], [true, '2인 1차']], C0.two, function (v) { C0.two = v; });
+    add('차와 기사 (눌러서 관리)', 'note');
+    S.fleet.forEach(function (car) { fixCar(car);
+      var life = Math.max(0, LIFE_M - car.ageM), st = car.ageM >= LIFE_M ? '<span style="color:#ff7a6a">차령 만료</span>' : car.broken ? '<span style="color:#ff7a6a">고장</span>' : !car.d ? '<span style="color:#ff9a6a">기사 없음</span>' : '<span style="color:#7fe08a">운행</span>';
+      var head = el('div', 'it'); head.appendChild(el('div', 'nm', '<b>' + car.no + '호차</b> · ' + st + '<div class="ds">상태' + bar(car.cond) + Math.round(car.cond) + '% · 차령 ' + Math.floor(car.ageM / 12) + '년 ' + Math.floor(car.ageM % 12) + '개월 (남은 ' + Math.floor(life / 12) + '년 ' + Math.floor(life % 12) + '개월)</div>'));
+      if (car.ageM >= LIFE_M || car.ageM >= LIFE_M - 6) { var rb = el('button', G.money >= REPLACE ? '' : 'lock', '새 차 ' + won(REPLACE)); rb.addEventListener('click', function () { if (G.money < REPLACE) { MT.toast('돈이 ' + won(REPLACE - G.money) + ' 모자라요', 2.5); return; } G.money -= REPLACE; car.ageM = 0; car.cond = 100; car.broken = false; car.expired = false; S.coDay = null; MT.toast(car.no + '호차를 새 차로 바꿨어요', 2.5); drawGarage(); }); head.appendChild(rb); }
+      var fix = Math.round((100 - car.cond) * 6000 / 1000) * 1000 + (car.broken ? 200000 : 0);
+      if (car.cond < 95 || car.broken) { var fb = el('button', G.money >= fix ? '' : 'lock', '정비 ' + won(fix)); fb.addEventListener('click', function () { if (G.money < fix) { MT.toast('돈이 ' + won(fix - G.money) + ' 모자라요', 2.5); return; } G.money -= fix; car.cond = 100; car.broken = false; S.coDay = null; MT.toast(car.no + '호차 정비를 마쳤어요', 2.5); drawGarage(); }); head.appendChild(fb); }
+      list.appendChild(head);
+      var slots = C0.two ? ['d', 'd2'] : ['d'];
+      slots.forEach(function (k) { var dr = car[k], row = el('div', 'it'); row.style.paddingLeft = '16px';
+        if (dr) { row.appendChild(el('div', 'nm', (k === 'd2' ? '교대 · ' : '') + dr.name + ' ★' + dr.rate.toFixed(1) + '<div class="ds">만족도' + bar(dr.sat) + Math.round(dr.sat) + ' · 경력 ' + dr.yrs + '년 · 근무 ' + dr.days + '회</div>'));
+          var eb = el('button', dr.edu === S.month || G.money < EDU_COST ? 'lock' : '', dr.edu === S.month ? '교육 완료' : '교육 ' + won(EDU_COST)); eb.addEventListener('click', function () { if (dr.edu === S.month) return; if (G.money < EDU_COST) { MT.toast('돈이 모자라요', 2); return; } G.money -= EDU_COST; dr.edu = S.month; dr.rate = Math.round(Math.min(4.9, dr.rate + .2) * 10) / 10; dr.sat = Math.min(100, dr.sat + 8); S.coDay = null; MT.toast(dr.name + ' 기사님 친절 교육 · ★' + dr.rate.toFixed(1), 2.5); drawGarage(); });
+          var xb = el('button', 'lock', '내보내기'); xb.addEventListener('click', function () { MT.toast(car.no + '호차 ' + dr.name + ' 기사님이 떠났어요', 2.5); car[k] = null; if (!car.d && car.d2) { car.d = car.d2; car.d2 = null; } S.coDay = null; drawGarage(); });
+          row.appendChild(eb); row.appendChild(xb); }
+        else { var ck = 'cand' + k; if (!car[ck]) car[ck] = driver(); var cd = car[ck];
+          row.appendChild(el('div', 'nm', '<span style="color:#ff9a6a">' + (k === 'd2' ? '교대 기사 없음' : '기사 없음') + '</span><div class="ds">지원자 ' + cd.name + ' ★' + cd.rate.toFixed(1) + ' · 경력 ' + cd.yrs + '년</div>'));
+          var nb = el('button', 'lock', '다른 지원자'); nb.addEventListener('click', function () { car[ck] = driver(); drawGarage(); });
+          var hb = el('button', '', '채용'); hb.addEventListener('click', function () { car[k] = cd; car[ck] = null; S.coDay = null; MT.toast(car.no + '호차에 ' + cd.name + ' 기사님을 뽑았어요', 2.5); drawGarage(); });
+          row.appendChild(nb); row.appendChild(hb); }
+        list.appendChild(row); });
     });
-    var row2 = el('div', 'it'), bb = el('button', G.money >= CAR_SLOT ? '' : 'lock', '차 늘리기'); row2.appendChild(el('div', 'nm', '차 한 대 더 (법인 면허 + 쏘나타 택시)<div class="ds">' + won(CAR_SLOT) + ' · 기사는 따로 뽑아요</div>')); row2.appendChild(bb); list.appendChild(row2);
-    bb.addEventListener('click', function () { if (G.money < CAR_SLOT) { MT.toast('돈이 ' + won(CAR_SLOT - G.money) + ' 모자라요', 2.5); return; } G.money -= CAR_SLOT; S.fleet.push({ no: S.fleet.length + 1, d: null }); MT.sound && MT.sound('coin'); drawGarage(); });
+    var row2 = el('div', 'it'), bb = el('button', G.money >= CAR_SLOT ? '' : 'lock', '차 늘리기'); row2.appendChild(el('div', 'nm', '차 한 대 더 (법인 면허 + 새 쏘나타 택시)<div class="ds">' + won(CAR_SLOT) + ' · 기사는 따로 뽑아요</div>')); row2.appendChild(bb); list.appendChild(row2);
+    bb.addEventListener('click', function () { if (G.money < CAR_SLOT) { MT.toast('돈이 ' + won(CAR_SLOT - G.money) + ' 모자라요', 2.5); return; } G.money -= CAR_SLOT; S.fleet.push({ no: S.fleet.length + 1, d: null, cond: 100, ageM: 0 }); S.coDay = null; MT.sound && MT.sound('coin'); drawGarage(); });
     add('회사 택시는 도시를 달리는 주황 택시 가운데 섞여 있어요.', 'note');
     var mrow = el('div', 'it'), mb = el('button', '', S.mode === 'tycoon' ? '직접 운전으로' : '사장실로'); mrow.appendChild(el('div', 'nm', '운영 방식 · ' + (S.mode === 'tycoon' ? '사장실 (타이쿤)' : '직접 운전 + 경영') + '<div class="ds">' + (S.mode === 'tycoon' ? '운전하지 않고 위에서 회사 차들을 지켜봐요 · 시간을 빠르게' : '내 택시를 몰면서 회사도 굴려요') + '</div>')); mrow.appendChild(mb); list.appendChild(mrow);
     mb.addEventListener('click', function () { var m = S.mode === 'tycoon' ? 'drive' : 'tycoon'; onClose = null; S.mode = m; closeGarage(); setMode(m); });
   }
-  MT.career.fleetShare = function () { if (!S || S.stage !== 'company') return 0; var run = S.fleet.filter(function (c) { return c.d; }).length; return Math.min(.75, run / 12); };
+  MT.career.fleetShare = function () { if (!S || S.stage !== 'company') return 0; var run = S.fleet.filter(canRun).length; return Math.min(.75, run / 12); };
   // ---- the two ways to run the firm ----
   var coChip = null;
   function drawCoChip() {
@@ -413,7 +466,7 @@
     $('ty-title').textContent = '사장실 · ' + MT.career.label(); $('ty-money').textContent = won(G.money);
     var t = coToday(), side = $('ty-side'), html = '<h3>미니택시 운수(주)</h3><div style="font-size:12px;margin-bottom:6px">오늘 ' + t.run + '/' + S.fleet.length + '대 운행 · 수입 ' + won(t.got) + ' · <b style="color:' + (t.net >= 0 ? '#7fe08a' : '#ff8a7a') + '">' + (t.net >= 0 ? '+' : '') + won(t.net) + '</b></div>';
     day.forEach(function (d) { var pct = d.idle ? 0 : Math.round(d.got / Math.max(1, d.inc) * 100);
-      html += '<div class="car' + (follow === d.no ? ' on' : '') + '" data-no="' + d.no + '"><b>' + d.no + '호차</b> ' + (d.idle ? '<span style="color:#ff9a6a">기사 없음</span>' : d.name + ' · ' + won(d.got)) + '<div class="st">' + (d.idle ? '쉬는 차 · 회사 관리에서 기사를 뽑아요' : (d.ride ? '손님 태우고 운행 중' : '빈차로 손님 찾는 중') + (follow === d.no ? ' · 따라가는 중' : ' · 눌러서 따라가기')) + '</div>' + (d.idle ? '' : '<div class="bar"><b style="width:' + pct + '%"></b></div>') + '</div>'; });
+      html += '<div class="car' + (follow === d.no ? ' on' : '') + '" data-no="' + d.no + '"><b>' + d.no + '호차</b> ' + (d.idle ? '<span style="color:#ff9a6a">' + d.why + '</span>' : d.name + ' · ' + won(d.got)) + '<div class="st">' + (d.idle ? '쉬는 차 · 회사 관리에서 처리해요' : (d.ride ? '손님 태우고 운행 중' : '빈차로 손님 찾는 중') + (follow === d.no ? ' · 따라가는 중' : ' · 눌러서 따라가기')) + '</div>' + (d.idle ? '' : '<div class="bar"><b style="width:' + pct + '%"></b></div>') + '</div>'; });
     if (side._h !== html) { side._h = html; side.innerHTML = html; side.querySelectorAll('.car').forEach(function (r) { r.addEventListener('click', function () { var no = +r.dataset.no; follow = follow === no ? 0 : no; }); }); }
     $('ty-feed').innerHTML = feed.slice(0, 4).map(function (e, i) { return '<div style="opacity:' + (1 - i * .2) + '">' + e.s + '</div>'; }).join('');
     $('ty-bot').querySelectorAll('button[data-sp]').forEach(function (b) { b.className = +b.dataset.sp === tycSpeed ? 'on' : ''; });
