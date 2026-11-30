@@ -365,6 +365,17 @@
 
   // ---------- the camera ----------
   function solidAt(x, z, y) { var tx = Math.floor(x / M), ty = Math.floor(z / M), c = C.at(tx, ty); if (c !== T.BLD) return false; for (var i = 0; i < C.blds.length; i++) { var b = C.blds[i]; if (tx >= b.x && tx < b.x + b.w && ty >= b.y && ty < b.y + b.d) return y < (b.H || 10); } return false; }
+  /* the tycoon view: high over the street, looking down at an angle on the point it follows (a fleet car or the depot) */
+  var tycT = new THR.Vector3(), tycP = new THR.Vector3();
+  function tycCam(G, dt) {
+    var f = V.tyc, x = f.x * M, z = f.y * M, h = f.h || 70, k = first ? 1 : Math.min(1, dt * 2.5); first = false;
+    tycT.set(x, 0, z); tycP.set(x - h * .35, h, z + h * .75); camLook.lerp(tycT, k); camPos.lerp(tycP, k); cam.position.copy(camPos); cam.fov = 42; cam.lookAt(camLook); cam.updateProjectionMatrix();
+  }
+  function fleetLabel(fl) {
+    var t = MT.pixText(fl.no + '호차 ' + fl.name, 12, '#ffffff', true), c = MT.canvas(t.width + 8, t.height + 9), x = c.x; x.fillStyle = '#e8762c'; x.fillRect(0, 0, c.c.width, c.c.height - 5); x.fillStyle = '#7a3a12'; x.fillRect(0, c.c.height - 6, c.c.width, 1);
+    x.beginPath(); x.moveTo(c.c.width / 2 - 4, c.c.height - 5); x.lineTo(c.c.width / 2 + 4, c.c.height - 5); x.lineTo(c.c.width / 2, c.c.height); x.fillStyle = '#e8762c'; x.fill(); x.drawImage(t, 4, 2);
+    var sp = new THR.Sprite(new THR.SpriteMaterial({ map: tex(c.c), depthTest: false, fog: false })); sp.scale.set(c.c.width * .085, c.c.height * .085, 1); sp.center.set(.5, 0); sp.renderOrder = 9; return sp;
+  }
   function placeCam(G, dt) {
     var p = G.car, X = p.x * M, Z = p.y * M, fx = Math.sin(p.ra), fz = -Math.cos(p.ra), k = first ? 1 : Math.min(1, dt * 5);
     if (V.mode === 'cab') {   // the driver's seat: Korean cars are left-hand drive
@@ -435,11 +446,13 @@
   V.frame = function (G, dt) {
     if (!renderer) return; dynRes(dt); markers(); var p = G.car, X = p.x * M, Z = p.y * M;
     streamGround(X, Z); first = false;
-    if (!me) makeMe(); me.position.set(X, 0, Z); me.rotation.y = -p.ra; me.children.forEach(function (o) { o.visible = V.mode !== 'cab' || !!o.userData.lights || o.isLight || o === me.userData.lt0 || o === me.userData.lt1; });   /* from the driver's seat only the headlights' pool shows */
+    if (!me) makeMe(); me.visible = !G.ghost; me.position.set(X, 0, Z); me.rotation.y = -p.ra; me.children.forEach(function (o) { o.visible = V.mode !== 'cab' || !!o.userData.lights || o.isLight || o === me.userData.lt0 || o === me.userData.lt1; });   /* from the driver's seat only the headlights' pool shows */
     if (me.userData.forHire) me.userData.forHire.visible = !p.occ && V.mode !== 'cab';
     // traffic
-    var live = new Set(); G.npcs.forEach(function (n) { var m = objs.npc.get(n); if (!m) { m = carMesh(n.kind, n.col, n.body); objs.npc.set(n, m); } m.position.set(n.x * M, 0, n.y * M); m.rotation.y = -n.ra; live.add(n); });
-    objs.npc.forEach(function (m, n) { if (!live.has(n)) { scene.remove(m); objs.npc.delete(n); } });
+    var live = new Set(); G.npcs.forEach(function (n) { var m = objs.npc.get(n); if (m && m.userData.col !== n.col) { scene.remove(m); objs.npc.delete(n); if (n._lab) { scene.remove(n._lab); n._lab = null; } m = null; }   // repainted (a car taken into your fleet)
+      if (!m) { m = carMesh(n.kind, n.col, n.body); m.userData.col = n.col; objs.npc.set(n, m); } m.position.set(n.x * M, 0, n.y * M); m.rotation.y = -n.ra; live.add(n);
+      if (n.fleet && V.tyc) { if (!n._lab) { n._lab = fleetLabel(n.fleet); scene.add(n._lab); } n._lab.visible = true; n._lab.position.set(n.x * M, 4.6, n.y * M); } else if (n._lab) n._lab.visible = false; });
+    objs.npc.forEach(function (m, n) { if (!live.has(n)) { scene.remove(m); objs.npc.delete(n); if (n._lab) { scene.remove(n._lab); n._lab = null; } } });
     // people
     live = new Set(); G.peds.forEach(function (q) { var s = objs.ped.get(q); if (!s) { s = pedSprite(q.sp); objs.ped.set(q, s); } s.position.set(q.x * M, 0, q.y * M);
       /* which way the person faces, from how they move (or their heading standing still), against where the camera sees
@@ -469,7 +482,7 @@
       arrowM.material.color.setHex(o ? 0xff7a3a : 0xffd23a); arrowM.material.opacity = .72 + Math.sin(performance.now() / 260) * .14; }
     paintSignals();
     V.windT.value += dt; V.gust.value = Math.min(1, (G.rain || 0) + .15 * Math.sin(V.windT.value * .2)); if (waterTex) waterTex.offset.set((V.windT.value * .05) % 1, (V.windT.value * .012) % 1);
-    placeCam(G, dt); light(G); updRain(G, dt); draw();
+    if (V.tyc) tycCam(G, dt); else placeCam(G, dt); light(G); updRain(G, dt); draw();
   };
   V.add = function (o) { scene.add(o); return o; };
   /* home: a sign over the building you live in (career.js), and the spot in front where the taxi is parked */

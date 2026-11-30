@@ -110,13 +110,13 @@
     // anything in front of it, in its lane, within 1.6 tiles: other cars, the taxi, a person crossing
     var fx = DX[n.d], fy = DY[n.d];
     for (i = 0; i < G.npcs.length; i++) { o = G.npcs[i]; if (o === n || o.d !== n.d) continue; var ax = o.x - n.x, ay = o.y - n.y, along = ax * fx + ay * fy, side = Math.abs(ax * fy - ay * fx); if (along > 0 && along < ahead && side < .6) ahead = along - (o.len + n.len) / 2; } if (ahead < _w) { _w = ahead; n.why = 'lane'; }
-    var p = G.car, px = p.x - n.x, py = p.y - n.y, pal = px * fx + py * fy; if (pal > 0 && Math.abs(px * fy - py * fx) < .7) ahead = Math.min(ahead, pal - n.len / 2 - .6); if (ahead < _w) { _w = ahead; n.why = 'taxiLane'; }
+    var p = G.car, px = p.x - n.x, py = p.y - n.y, pal = px * fx + py * fy; if (!G.ghost && pal > 0 && Math.abs(px * fy - py * fx) < .7) ahead = Math.min(ahead, pal - n.len / 2 - .6); if (ahead < _w) { _w = ahead; n.why = 'taxiLane'; }
     /* any car whose body lies across the path just ahead (turning cars in a junction, a car nosing out): wait for it. When
        two would each wait for the other, the older one goes. The taxi is always waited for. */
     for (i = 0; i < G.npcs.length; i++) { o = G.npcs[i]; if (o === n || Math.abs(o.x - n.x) > 3.5 || Math.abs(o.y - n.y) > 3.5) continue;
       for (var st = .2; st <= 1.01; st += .4) if (boxHit(n, st, o, .06)) { if (!(boxHit(o, .6, n, .06) && n.id < o.id)) ahead = Math.min(ahead, st - .2); break; } } if (ahead < _w) { _w = ahead; n.why = 'box'; }
     var tb = { x: p.x, y: p.y, d: Math.abs(Math.sin(p.a)) > .7 ? 1 : 0, len: TAXI_L, hw: TAXI_W / 2 };
-    for (var st2 = .2; st2 <= 1.01; st2 += .4) if (boxHit(n, st2, tb, .1)) { ahead = Math.min(ahead, st2 - .2); break; } if (ahead < _w) { _w = ahead; n.why = 'taxiBox'; }
+    if (!G.ghost) for (var st2 = .2; st2 <= 1.01; st2 += .4) if (boxHit(n, st2, tb, .1)) { ahead = Math.min(ahead, st2 - .2); break; } if (ahead < _w) { _w = ahead; n.why = 'taxiBox'; }
     // people on a crosswalk in front: wait for them
     for (i = 0; i < G.peds.length; i++) { o = G.peds[i]; if (o.st !== 'cross') continue; var qx = o.x - n.x, qy = o.y - n.y, qa = qx * fx + qy * fy; if (qa > 0 && qa < 3 && Math.abs(qx * fy - qy * fx) < .9) ahead = Math.min(ahead, qa - n.len / 2 - .5); } if (ahead < _w) { _w = ahead; n.why = 'ped'; }
     // the junction ahead: stop behind its crosswalk unless the signal (or, at an unsignalled one, the traffic) lets it go
@@ -256,13 +256,13 @@
     if (MT.career) MT.career.tick(dt);
     weather(dt);
     G.sigT = (G.sigT || 0) + dt; sigStep++; G.nearFare = nearestFare();
-    var p = G.car, moved = updCar(dt), i;
-    redLight(p);
+    var p = G.car, moved = G.ghost ? 0 : updCar(dt), i;   /* G.ghost: the tycoon view, where nobody drives the player's taxi */
+    if (!G.ghost) redLight(p);
     G.npcs.forEach(function (n) { updNpc(n, dt); }); G.npcs = G.npcs.filter(function (n) { return !n.dead; }); for (var sn = 0; G.npcs.length < 70 && sn < 3; sn++) spawnNpc(G.npcs.length < 42);   /* a few tries a step: where there is no room the count may stay short, never a hang */
     G.peds.forEach(function (q) { updPed(q, dt); }); G.peds = G.peds.filter(function (q) { return !q.dead; }); for (sn = 0; G.peds.length < PEDS && sn < 3; sn++) spawnPed(G.peds.length < PEDS * .6);   /* thinned out (a jump across the map): fill in close by too */
     // fares wait a couple of minutes, then give up
     G.fares.forEach(function (f) { f.t += dt; f.life -= dt; }); G.fares = G.fares.filter(function (f) { return f.life > 0 && Math.hypot(f.x - p.x, f.y - p.y) < 60; });
-    if (!p.occ && G.fares.length < 5 && Math.random() < dt * .5 * (MT.career ? MT.career.dispatch() : 1)) spawnFare();   /* a well-rated driver gets more calls */
+    if (!G.ghost && !p.occ && G.fares.length < 5 && Math.random() < dt * .5 * (MT.career ? MT.career.dispatch() : 1)) spawnFare();   /* a well-rated driver gets more calls */
     var spd = Math.abs(p.v);
     if (!p.occ) {
       var near = null; G.fares.forEach(function (f) { if (Math.hypot(f.x - p.x, f.y - p.y) < 1.9) near = f; });

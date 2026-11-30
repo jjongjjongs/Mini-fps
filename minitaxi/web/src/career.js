@@ -92,7 +92,7 @@
   var DEFAULT_LOOK = { body: 'sedan', color: '#e8762c', stripe: null, lamp: 'std', wheel: 'steel', tint: false };   // the company's car: a Sonata in Seoul orange
   var S = null, preview = null;
 
-  function fresh() { return { stage: 'corp', month: 1, shift: 1, monthRev: 0, shiftRev: 0, shiftTrips: 0, shiftKm: 0, km0: 0, shiftFines: 0, rateSum: 0, rateN: 0, dayRate: [0, 0], owned: {}, equip: {}, slips: [], clean: 0, shiftKnocks: 0, shiftRed: 0, shiftRaw: 0, shiftFuel: 0, monthIncome: 0, loans: [], home: 'h1', fleet: [], coMonth: 0, coShift: 0 }; }
+  function fresh() { return { stage: 'corp', month: 1, shift: 1, monthRev: 0, shiftRev: 0, shiftTrips: 0, shiftKm: 0, km0: 0, shiftFines: 0, rateSum: 0, rateN: 0, dayRate: [0, 0], owned: {}, equip: {}, slips: [], clean: 0, shiftKnocks: 0, shiftRed: 0, shiftRaw: 0, shiftFuel: 0, monthIncome: 0, loans: [], home: 'h1', fleet: [], coMonth: 0, coShift: 0, coDay: null, mode: 'drive' }; }
   function own(id) { return !!S.owned[id]; }
   function item(id) { for (var i = 0; i < ITEMS.length; i++) if (ITEMS[i].id === id) return ITEMS[i]; return null; }
   function canBuy(it) { return it.tab === 'in' || S.stage !== 'corp'; }
@@ -138,12 +138,12 @@
       S = saved && saved.stage ? saved : fresh(); preview = null; var f0 = fresh(); for (var k0 in f0) if (S[k0] == null) S[k0] = f0[k0];   // saves from before a field existed
       if (!saved || !saved.stage) { G.money = START_SAVINGS; G.clock = shiftStart(); }
       S.km0 = G.km; S.ended = false; mountUI(); var hs0 = homeSpot(); if (hs0) MT.view.setHome({ name: hs0.name, bx: hs0.bx, by: hs0.by, bh: hs0.bh });
-      if (S.stage !== 'corp' && MT.toGarage) MT.toGarage();
+      if (S.stage !== 'corp' && MT.toGarage) MT.toGarage(); if (S.stage === 'company' && S.mode === 'tycoon') setTimeout(function () { setMode('tycoon'); }, 0);
       MT.toast && setTimeout(function () { MT.toast(dateOf() + ' ' + (isNight() ? '야간' : '주간') + ' 근무 시작 · ' + (S.stage === 'company' ? '미니택시 운수(주) 사장' : S.stage === 'private' ? '내 개인택시' : '미니택시 운수(주) 법인택시'), 4); }, 5200);
       if (MT.view.rebuildMe) MT.view.rebuildMe();
     },
     save: function () { return S; },
-    rate: function () { return 1; },   // game minutes per real second: ten hours in ten minutes
+    rate: function () { return S && S.stage === 'company' && S.mode === 'tycoon' ? tycSpeed : 1; },   // game minutes per real second: ten hours in ten minutes (faster in the tycoon view)
     companyPaysFuel: function () { return S && S.stage === 'corp'; },
     fuelCost: function (c) { var v = Math.round(c * DAY_K * PRICE_SCALE / 10) * 10; if (S) S.shiftFuel += v; return v; },   // a private driver pays, counted like the takings
     knock: function () { if (S) S.shiftKnocks++; },
@@ -160,7 +160,7 @@
     },
     label: function () { if (!S) return ''; return (S.stage === 'company' ? '사장 · ' : S.stage === 'private' ? '개인 · ' : '') + dateOf() + ' ' + (isNight() ? '야간' : '주간') + ' ' + S.shift + '/' + SHIFTS + ' · ★' + rating().toFixed(1); },
     tick: function (dt) {
-      if (!S || S.ended) return; var p = G.car;
+      if (!S || S.ended) return; var p = G.car; companyTick(); drawCoChip(); if (S.mode === 'tycoon') tycTick(dt);
       if (G.clock >= shiftStart() + 600) { if (p.occ) { if (!S.waitMsg) { S.waitMsg = true; MT.toast('근무 시간이 끝났어요 · 마지막 손님을 내려 드리면 퇴근해요', 4); } } else endShift(); }
       var gb = $('b-gar'); if (gb) { var bs = MT.career.base(), near = Math.hypot(p.x - bs.x, p.y - bs.y) < 5 && Math.abs(p.v) < .3; gb.hidden = !near; gb.textContent = S.stage === 'corp' ? '차고 들어가기' : '집 주차장'; }
     },
@@ -189,7 +189,7 @@
   function won(v) { return MT.won(Math.round(v)); }
 
   function endShift() {
-    S.ended = true; MT.paused = true; var km = G.km - S.km0, day = S.shiftRev, prog = Math.min(1, S.monthRev / TARGET);
+    S.ended = true; MT.paused = true; if (tyc) tyc.hidden = true; var km = G.km - S.km0, day = S.shiftRev, prog = Math.min(1, S.monthRev / TARGET);
     if (!S.shiftKnocks && !S.shiftRed) S.clean++; else S.clean = 0;   // shifts running without a knock or a red light
     var sc = $('s-shift'); sc.innerHTML = ''; var c = el('div', 'card'); sc.appendChild(c);
     c.appendChild(el('div', 'title px', '퇴근 · ' + dateOf() + ' ' + (isNight() ? '야간' : '주간')));
@@ -258,7 +258,7 @@
   }
   function nextShift() {
     S.shift++; S.shiftRev = 0; S.shiftTrips = 0; S.shiftFines = 0; S.shiftKnocks = 0; S.shiftRed = 0; S.shiftRaw = 0; S.shiftFuel = 0; S.km0 = G.km; S.ended = false; S.waitMsg = false;
-    G.clock = shiftStart(); if (S.stage === 'corp' || (home().type === 'apt' && S.equip.body === 'ev')) G.fuel = 1; G.car.hp = 1;   /* the company fills the tank; your own you fill yourself */ MT.toGarage && MT.toGarage(); $('hud').hidden = false; MT.paused = false;
+    G.clock = shiftStart(); if (S.stage === 'corp' || (home().type === 'apt' && S.equip.body === 'ev')) G.fuel = 1; G.car.hp = 1; feed = []; if (S.stage === 'company') planDay();   /* the company fills the tank; your own you fill yourself */ MT.toGarage && MT.toGarage(); $('hud').hidden = false; MT.paused = false; if (S.stage === 'company' && S.mode === 'tycoon') { setMode('tycoon'); }
     MT.toast(dateOf() + ' ' + (isNight() ? '야간' : '주간') + ' 근무 시작 · ' + (isNight() ? '19:00 ~ 05:00' : '07:00 ~ 17:00'), 3.5);
   }
 
@@ -268,7 +268,7 @@
     onClose = after || null; garOpen = true; MT.paused = true; $('hud').hidden = true; $('cab').hidden = true; preview = null; drawGarage(); $('s-gar').hidden = false; garT0 = performance.now();
     (function spin() { if (!garOpen) return; MT.view.showroom((performance.now() - garT0) / 1000); requestAnimationFrame(spin); })();
   }
-  function closeGarage() { garOpen = false; preview = null; MT.view.rebuildMe(); $('s-gar').hidden = true; if (onClose) onClose(); else { $('hud').hidden = false; MT.paused = false; $('cab').hidden = MT.view.mode !== 'cab'; } }
+  function closeGarage() { garOpen = false; preview = null; MT.view.rebuildMe(); $('s-gar').hidden = true; if (onClose) onClose(); else if (S.stage === 'company' && S.mode === 'tycoon') { MT.paused = false; if (tyc) tyc.hidden = false; $('hud').hidden = true; } else { $('hud').hidden = false; MT.paused = false; $('cab').hidden = MT.view.mode !== 'cab'; } }
   function drawGarage() {
     var sc = $('s-gar'); sc.innerHTML = ''; var p = el('div', 'gp'); sc.appendChild(p);
     p.appendChild(el('div', 'title px', S.stage === 'corp' ? '차고' : '집 주차장'));
@@ -301,21 +301,38 @@
   // ---- the company ----
   function driver() { var used = S.fleet.map(function (c) { return c.d && c.d.name; }); var pool = NAMES.filter(function (n) { return used.indexOf(n) < 0; }); var r = Math.random();
     return { name: pool[(Math.random() * pool.length) | 0] || '김기사', rate: Math.round((3.6 + Math.random() * 1.3) * 10) / 10, yrs: 1 + ((Math.random() * 20) | 0) }; }
-  function companyShift() {
-    var out = { inc: 0, cost: 0, profit: 0, run: 0, best: null };
-    S.fleet.forEach(function (car) {
-      if (!car.d) { out.cost += Math.round(DAY_COST * IDLE_K * COST_K); return; }
-      var k = (.8 + (car.d.rate - 3.5) * .25) * (.85 + Math.random() * .3), inc = Math.round(DAY_IN * k / 100) * 100; out.run++; out.inc += inc; out.cost += Math.round(DAY_COST * COST_K);
-      if (!out.best || inc > out.best.inc) out.best = { name: car.no + '호차 ' + car.d.name, inc: inc };
+  /* the firm's shift, planned at its start and paid out as it goes: each car with a driver gets a day's takings (the
+     per-shift figure moved by the driver's rating and the day) split into five to nine fares at random moments; idle cars
+     only cost. The cars' takings show as they come in (both views); the firm's profit reaches the wallet at the end. */
+  function planDay() {
+    S.coDay = S.fleet.map(function (car) {
+      if (!car.d) return { no: car.no, idle: true, cost: Math.round(DAY_COST * IDLE_K * COST_K), got: 0, fares: [] };
+      var k = (.8 + (car.d.rate - 3.5) * .25) * (.85 + Math.random() * .3), inc = Math.round(DAY_IN * k / 100) * 100, n = 5 + ((Math.random() * 5) | 0), fares = [], left = inc;
+      for (var i = 0; i < n; i++) { var v = i === n - 1 ? left : Math.round(inc / n * (.6 + Math.random() * .8) / 100) * 100; v = Math.min(v, left); left -= v; fares.push({ at: (i + Math.random()) / n, v: v }); }
+      return { no: car.no, name: car.d.name, inc: inc, cost: Math.round(DAY_COST * COST_K), got: 0, fares: fares, ride: false };
     });
-    out.profit = out.inc - out.cost; return out;
   }
+  var feed = [];
+  function companyTick() {
+    if (S.stage !== 'company') return; if (!S.coDay || S.coDay.length !== S.fleet.length) planDay();
+    var pr = Math.max(0, Math.min(1, (G.clock - shiftStart()) / 600));
+    S.coDay.forEach(function (d) { if (d.idle) return; d.ride = false;
+      d.fares.forEach(function (f) { if (!f.done && pr >= f.at) { f.done = true; d.got += f.v; feed.unshift({ t: performance.now(), s: d.no + '호차 ' + d.name + ' · 손님 하차 +' + won(f.v) }); if (feed.length > 5) feed.pop(); }
+        if (!f.done && pr > f.at - .06) d.ride = true; }); });   // carrying someone just before a fare is paid
+  }
+  function companyShift() {
+    if (!S.coDay) planDay(); var out = { inc: 0, cost: 0, profit: 0, run: 0, best: null };
+    S.coDay.forEach(function (d) { out.cost += d.cost; if (d.idle) return; out.run++; out.inc += d.inc; if (!out.best || d.inc > out.best.inc) out.best = { name: d.no + '호차 ' + d.name, inc: d.inc }; });
+    out.profit = out.inc - out.cost; S.coDay = null; return out;
+  }
+  function coToday() { var g = 0, c = 0, run = 0; (S.coDay || []).forEach(function (d) { g += d.got; if (!d.idle) run++; }); var pr = Math.max(0, Math.min(1, (G.clock - shiftStart()) / 600)); (S.coDay || []).forEach(function (d) { c += d.cost * pr; }); return { got: g, net: g - c, run: run }; }
   function companyState() { var stmts = S.slips.filter(function (x) { return x.income != null; }).length, down = Math.round(CO_PRICE * (1 - LOAN_SHARE));
     return { months: stmts >= 2, rate: rating() >= 4.3, down: down, ok: stmts >= 2 && rating() >= 4.3 && G.money >= down, stmts: stmts }; }
   function buyCompany() {
     var st = companyState(); if (!st.ok) return; G.money -= st.down; S.stage = 'company';
     S.loans.push({ name: '회사 인수 대출 ' + won(CO_PRICE * LOAN_SHARE), pay: pmt(CO_PRICE * LOAN_SHARE), left: MONTHS });
     S.fleet = []; for (var i = 0; i < CO_CARS; i++) S.fleet.push({ no: i + 1, d: i < CO_CARS - 1 ? driver() : null });   // one car stands without a driver: hire one
+    planDay();
     MT.sound && MT.sound('coin'); MT.toast('미니택시 운수(주)를 인수했어요 · 이제 사장이에요', 4); drawGarage();
   }
   function drawCompany(list) {
@@ -340,15 +357,68 @@
       var row = el('div', 'it'), nm, b, b2 = null;
       if (car.d) { nm = car.no + '호차 · ' + car.d.name + ' ★' + car.d.rate.toFixed(1) + '<div class="ds">경력 ' + car.d.yrs + '년 · 평점이 높을수록 많이 벌어요</div>'; b = el('button', 'lock', '내보내기'); b.addEventListener('click', function () { MT.toast(car.no + '호차 ' + car.d.name + ' 기사님이 떠났어요', 2.5); car.d = null; car.cand = null; drawGarage(); }); }
       else { if (!car.cand) car.cand = driver(); nm = car.no + '호차 · <span style="color:#ff9a6a">기사 없음 (쉬는 차)</span><div class="ds">지원자: ' + car.cand.name + ' ★' + car.cand.rate.toFixed(1) + ' · 경력 ' + car.cand.yrs + '년</div>';
-        b = el('button', '', '채용'); b.addEventListener('click', function () { car.d = car.cand; car.cand = null; MT.toast(car.no + '호차에 ' + car.d.name + ' 기사님을 뽑았어요', 2.5); drawGarage(); });
+        b = el('button', '', '채용'); b.addEventListener('click', function () { car.d = car.cand; car.cand = null; S.coDay = null; MT.toast(car.no + '호차에 ' + car.d.name + ' 기사님을 뽑았어요', 2.5); drawGarage(); });
         b2 = el('button', 'lock', '다른 지원자'); b2.addEventListener('click', function () { car.cand = driver(); drawGarage(); }); }
       row.appendChild(el('div', 'nm', nm)); if (b2) row.appendChild(b2); row.appendChild(b); list.appendChild(row);
     });
     var row2 = el('div', 'it'), bb = el('button', G.money >= CAR_SLOT ? '' : 'lock', '차 늘리기'); row2.appendChild(el('div', 'nm', '차 한 대 더 (법인 면허 + 쏘나타 택시)<div class="ds">' + won(CAR_SLOT) + ' · 기사는 따로 뽑아요</div>')); row2.appendChild(bb); list.appendChild(row2);
     bb.addEventListener('click', function () { if (G.money < CAR_SLOT) { MT.toast('돈이 ' + won(CAR_SLOT - G.money) + ' 모자라요', 2.5); return; } G.money -= CAR_SLOT; S.fleet.push({ no: S.fleet.length + 1, d: null }); MT.sound && MT.sound('coin'); drawGarage(); });
     add('회사 택시는 도시를 달리는 주황 택시 가운데 섞여 있어요.', 'note');
+    var mrow = el('div', 'it'), mb = el('button', '', S.mode === 'tycoon' ? '직접 운전으로' : '사장실로'); mrow.appendChild(el('div', 'nm', '운영 방식 · ' + (S.mode === 'tycoon' ? '사장실 (타이쿤)' : '직접 운전 + 경영') + '<div class="ds">' + (S.mode === 'tycoon' ? '운전하지 않고 위에서 회사 차들을 지켜봐요 · 시간을 빠르게' : '내 택시를 몰면서 회사도 굴려요') + '</div>')); mrow.appendChild(mb); list.appendChild(mrow);
+    mb.addEventListener('click', function () { var m = S.mode === 'tycoon' ? 'drive' : 'tycoon'; onClose = null; S.mode = m; closeGarage(); setMode(m); });
   }
   MT.career.fleetShare = function () { if (!S || S.stage !== 'company') return 0; var run = S.fleet.filter(function (c) { return c.d; }).length; return Math.min(.75, run / 12); };
+  // ---- the two ways to run the firm ----
+  var coChip = null;
+  function drawCoChip() {
+    if (!coChip) { coChip = el('div', 'chip px'); coChip.id = 'co-chip'; coChip.style.cssText = 'left:calc(10px + env(safe-area-inset-left));top:162px;font-size:12px;padding:4px 8px;line-height:1.45;max-width:320px;white-space:nowrap'; $('hud').appendChild(coChip); }
+    if (S.stage !== 'company' || S.mode === 'tycoon') { coChip.hidden = true; return; }
+    var t = coToday(), last = feed[0] && performance.now() - feed[0].t < 4000 ? feed[0].s : '';
+    coChip.hidden = false; coChip.innerHTML = '<b style="color:#f2a531">회사</b> ' + t.run + '/' + S.fleet.length + '대 운행 · 오늘 <b style="color:' + (t.net >= 0 ? '#7fe08a' : '#ff8a7a') + '">' + (t.net >= 0 ? '+' : '') + won(t.net) + '</b>' + (last ? '<br><span style="color:#ffd27a">' + last + '</span>' : '');
+  }
+  var tyc = null, tycSpeed = 1, follow = 0, tycRows = {};
+  function setMode(m) {
+    S.mode = m; G.ghost = m === 'tycoon'; MT.view.tyc = null;
+    if (m === 'tycoon') { var g = MT.city.garage; G.car.v = 0; G.car.occ = null; G.route = null; G.fares = []; G.car.x = g.x; G.car.y = g.y; follow = 0; tycSpeed = 1; MT.view.tyc = { x: g.x, y: g.y, h: 70 }; mountTyc(); tyc.hidden = false; $('hud').hidden = true; $('cab').hidden = true; MT.view.mode = 'chase'; }
+    else { if (tyc) tyc.hidden = true; G.ghost = false; MT.toGarage && MT.toGarage(); $('hud').hidden = false; G.npcs.forEach(function (n) { n.fleet = null; }); }
+  }
+  function mountTyc() {
+    if (tyc) return; var st = el('style'); st.textContent = [
+      '#tyc { position: fixed; inset: 0; pointer-events: none; font-family: inherit; } #tyc > * { pointer-events: auto; }',
+      '#tyc .top { position: absolute; left: 10px; top: 8px; display: flex; gap: 8px; align-items: center; } #tyc .top .chip { position: static; }',
+      '#tyc .side { position: absolute; right: 8px; top: 8px; bottom: 8px; width: min(270px, 38vw); background: rgba(16,19,25,.9); border: 3px solid #000; border-radius: 6px; padding: 8px; overflow-y: auto; }',
+      '#tyc .side h3 { margin: 0 0 4px; font-size: 15px; color: #f2a531; } #tyc .car { padding: 6px; border-bottom: 1px solid #2a2f38; font-size: 13px; cursor: pointer; } #tyc .car.on { background: #2b2414; }',
+      '#tyc .car .st { font-size: 11px; color: #9aa3ad; } #tyc .car .bar { height: 5px; background: #2a2f38; margin-top: 3px; } #tyc .car .bar b { display: block; height: 100%; background: #7fe08a; }',
+      '#tyc .feed { position: absolute; left: 10px; bottom: 64px; font-size: 12px; line-height: 1.6; color: #ffd27a; text-shadow: 1px 1px 0 #000; max-width: 52vw; }',
+      '#tyc .bot { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 6px; } #tyc .bot button { font: inherit; font-size: 13px; padding: 8px 10px; border: 2px solid #000; border-radius: 5px; background: #2a2f38; color: #eee; } #tyc .bot button.on { background: #f2a531; color: #111; }'].join('\n');
+    document.head.appendChild(st);
+    tyc = el('div'); tyc.id = 'tyc'; tyc.hidden = true; document.body.appendChild(tyc);
+    tyc.innerHTML = '<div class="top"><div class="chip px" id="ty-title" style="font-size:13px"></div><div class="chip px" id="ty-money"></div></div><div class="side" id="ty-side"></div><div class="feed" id="ty-feed"></div><div class="bot" id="ty-bot"></div>';
+    var bot = $('ty-bot'); [[1, '▶ ×1'], [3, '▶▶ ×3'], [6, '▶▶▶ ×6']].forEach(function (q) { var b = el('button', '', q[1]); b.dataset.sp = q[0]; b.addEventListener('click', function () { tycSpeed = q[0]; }); bot.appendChild(b); });
+    var mg = el('button', '', '회사 관리'); mg.addEventListener('click', function () { garTab = 'co'; tyc.hidden = true; openGarage(); }); bot.appendChild(mg);
+    var dv = el('button', '', '직접 운전'); dv.addEventListener('click', function () { setMode('drive'); }); bot.appendChild(dv);
+    if (MT.uiScale) tyc.style.zoom = MT.uiScale;
+  }
+  /* keep a car in the street for each of your running cars near the view: taken from the taxis and cars about, repainted */
+  function tycTick(dt) {
+    if (!tyc || tyc.hidden) return; var day = S.coDay || [], want = day.filter(function (d) { return !d.idle; });
+    want.forEach(function (d) { var n = null; for (var i = 0; i < G.npcs.length; i++) if (G.npcs[i].fleet && G.npcs[i].fleet.no === d.no) { n = G.npcs[i]; break; }
+      if (!n) { var cands = G.npcs.filter(function (o) { return !o.fleet && (o.kind === 'taxi' || o.kind === 'car') && Math.hypot(o.x - G.car.x, o.y - G.car.y) < 24; }); if (cands.length) { n = cands[(Math.random() * cands.length) | 0]; n.kind = 'taxi'; n.col = '#e8762c'; n.body = null; n.hw = null; n.fleet = { no: d.no, name: d.name }; } }
+      d.npc = n; });
+    // follow the chosen car, or watch the depot
+    var f = follow && day.filter(function (d) { return d.no === follow; })[0], fn = f && f.npc;
+    if (fn) { MT.view.tyc = { x: fn.x, y: fn.y, h: 42 }; G.car.x = fn.x; G.car.y = fn.y + 6; } else { var g = MT.city.garage; MT.view.tyc = { x: g.x + 6, y: g.y - 10, h: 80 }; G.car.x = g.x; G.car.y = g.y - 10; }
+    G.car.v = 0;
+    // the panel
+    $('ty-title').textContent = '사장실 · ' + MT.career.label(); $('ty-money').textContent = won(G.money);
+    var t = coToday(), side = $('ty-side'), html = '<h3>미니택시 운수(주)</h3><div style="font-size:12px;margin-bottom:6px">오늘 ' + t.run + '/' + S.fleet.length + '대 운행 · 수입 ' + won(t.got) + ' · <b style="color:' + (t.net >= 0 ? '#7fe08a' : '#ff8a7a') + '">' + (t.net >= 0 ? '+' : '') + won(t.net) + '</b></div>';
+    day.forEach(function (d) { var pct = d.idle ? 0 : Math.round(d.got / Math.max(1, d.inc) * 100);
+      html += '<div class="car' + (follow === d.no ? ' on' : '') + '" data-no="' + d.no + '"><b>' + d.no + '호차</b> ' + (d.idle ? '<span style="color:#ff9a6a">기사 없음</span>' : d.name + ' · ' + won(d.got)) + '<div class="st">' + (d.idle ? '쉬는 차 · 회사 관리에서 기사를 뽑아요' : (d.ride ? '손님 태우고 운행 중' : '빈차로 손님 찾는 중') + (follow === d.no ? ' · 따라가는 중' : ' · 눌러서 따라가기')) + '</div>' + (d.idle ? '' : '<div class="bar"><b style="width:' + pct + '%"></b></div>') + '</div>'; });
+    if (side._h !== html) { side._h = html; side.innerHTML = html; side.querySelectorAll('.car').forEach(function (r) { r.addEventListener('click', function () { var no = +r.dataset.no; follow = follow === no ? 0 : no; }); }); }
+    $('ty-feed').innerHTML = feed.slice(0, 4).map(function (e, i) { return '<div style="opacity:' + (1 - i * .2) + '">' + e.s + '</div>'; }).join('');
+    $('ty-bot').querySelectorAll('button[data-sp]').forEach(function (b) { b.className = +b.dataset.sp === tycSpeed ? 'on' : ''; });
+  }
+  MT.career.mode = function () { return S ? S.mode : 'drive'; };
   function drawHomes(list) {
     var cur = home(), hs = homeSpots(), idx = HOMES.indexOf(cur);
     list.appendChild(el('div', 'note', S.stage === 'corp' ? '지금은 ' + cur.name + '에 살면서 회사 차고지로 출퇴근해요. 개인택시가 되면 집 앞에 차를 세우고 집에서 출근해요.' : '집 앞에 차를 세우고 집에서 출근해요. 이사하면 살던 집 보증금은 돌려받아요.'));
