@@ -392,11 +392,16 @@
       cam.fov = 72; cam.position.set(X + fx * .1 - fz * -.38, 1.85, Z + fz * .1 + fx * -.38); cam.position.x = X + fx * .1 + fz * .38; cam.position.z = Z + fz * .1 - fx * .38;
       camLook.set(X + fx * 20, .7, Z + fz * 20);   /* eye raised (was 1.25 m) and tipped down a little, so the road ahead shows over the dash */ cam.lookAt(camLook); cam.updateProjectionMatrix(); return;
     }
-    cam.fov = 60; var dist = 8.5, hgt = 3.6, sp = Math.abs(p.v);
-    dist += sp * .35;
+    cam.fov = 60; var dist = 8.5, hgt = 3.6, sp = Math.abs(p.v), O = V.orbit;
+    /* looking around: a finger dragged over the open screen swings the camera round the taxi (yaw) and up or down (pitch);
+       let go and after a moment it drifts back behind the car, as third-person driving games do */
+    if (!O.held) { O.idle += dt; if (O.idle > 1.2) { var kb = Math.min(1, dt * 2.2); O.yaw -= O.yaw * kb; O.pitch -= O.pitch * kb; if (Math.abs(O.yaw) < .002) O.yaw = 0; if (Math.abs(O.pitch) < .002) O.pitch = 0; } }
+    var cy0 = Math.cos(O.yaw), sy0 = Math.sin(O.yaw), rx = fx * cy0 - fz * sy0, rz = fx * sy0 + fz * cy0;
+    hgt = Math.max(1.3, Math.min(14, hgt + O.pitch * 9)); dist += sp * .35 * Math.max(0, cy0); if (O.pitch > 0) dist += O.pitch * 3;
     // pull in when a building stands between the taxi and the camera
-    for (var s = 1; s <= 10; s++) { var d = dist * s / 10; if (solidAt(X - fx * d, Z - fz * d, hgt * s / 10 + .5)) { dist = Math.max(3.5, d - 1); break; } }
-    tmpV.set(X - fx * dist, hgt, Z - fz * dist); camPos.lerp(tmpV, first ? 1 : k); tmpL.set(X + fx * 5, 1.4, Z + fz * 5); camLook.lerp(tmpL, first ? 1 : Math.min(1, dt * 8));
+    for (var s = 1; s <= 10; s++) { var d = dist * s / 10; if (solidAt(X - rx * d, Z - rz * d, hgt * s / 10 + .5)) { dist = Math.max(3.5, d - 1); break; } }
+    var ahead = 5 * Math.max(0, cy0);
+    tmpV.set(X - rx * dist, hgt, Z - rz * dist); camPos.lerp(tmpV, first ? 1 : O.held ? Math.min(1, dt * 14) : k); tmpL.set(X + rx * ahead, 1.4 - Math.min(0, O.pitch) * 1.5, Z + rz * ahead); camLook.lerp(tmpL, first ? 1 : Math.min(1, dt * (O.held ? 14 : 8)));
     cam.position.copy(camPos); cam.lookAt(camLook); cam.updateProjectionMatrix();
   }
 
@@ -508,6 +513,9 @@
   V.shot = function (px, py, pz, lx, ly, lz) { var f = scene.fog; scene.fog = null; cam.position.set(px, py, pz); cam.lookAt(lx, ly, lz); cam.updateProjectionMatrix(); draw(); scene.fog = f; };   // tests: a picture from anywhere, no fog
   V.debug = function () { return { chunks: Object.keys(chunks).map(function (k) { var m = chunks[k]; return k + ':' + (scene.children.indexOf(m) >= 0) + ':' + m.position.x + ',' + m.position.z + ':' + (m.material.map && m.material.map.image.width); }), n: scene.children.length }; };
   V.screenOf = function (x, y) { tmpV.set(x * M, 1, y * M).project(cam); return { x: (tmpV.x + 1) / 2, y: (1 - tmpV.y) / 2, front: tmpV.z < 1 }; };
+  V.orbit = { yaw: 0, pitch: 0, held: false, idle: 9 };
+  V.look = function (dx, dy) { var O = V.orbit; O.yaw = ((O.yaw - dx * .008 + Math.PI * 3) % (Math.PI * 2)) - Math.PI; O.pitch = Math.max(-.25, Math.min(1.1, O.pitch + dy * .006)); };
+  V.canvas = function () { return renderer && renderer.domElement; };
   V.toggle = function () { V.mode = V.mode === 'chase' ? 'cab' : 'chase'; first = true; return V.mode; };
   V.title = function (t) {   // the title screen: the camera circles the taxi at the depot
     /* at home (a private driver's save): the taxi parked in front of the house, the camera on the street side swaying a

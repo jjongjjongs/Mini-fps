@@ -37,6 +37,11 @@
   MT.fitScreen = fitScreen;
   addEventListener('resize', function () { MT.view.resize(); fitUI(); }); fitUI();
 
+  /* ---- looking around in the chase view: drag a finger over the open screen (not on a button) ---- */
+  var lookId = null, lx = 0, ly = 0;
+  addEventListener('pointerdown', function (e) { var cv = MT.view.canvas && MT.view.canvas(); if (lookId != null || !cv || e.target !== cv || MT.view.mode !== 'chase' || MT.G.ghost) return; lookId = e.pointerId; lx = e.clientX; ly = e.clientY; MT.view.orbit.held = true; });
+  addEventListener('pointermove', function (e) { if (e.pointerId !== lookId) return; MT.view.look(e.clientX - lx, e.clientY - ly); lx = e.clientX; ly = e.clientY; });
+  ['pointerup', 'pointercancel'].forEach(function (ev) { addEventListener(ev, function (e) { if (e.pointerId !== lookId) return; lookId = null; MT.view.orbit.held = false; MT.view.orbit.idle = 0; }); });
   // ---- driving: hold-buttons (several fingers at once) and the keyboard ----
   var held = {};
   function bind(id, on) { var el = $(id); var set = function (v) { return function (e) { e.preventDefault(); if (v) { held[id] = e.pointerId; try { el.setPointerCapture(e.pointerId); } catch (er) {} } else if (held[id] === e.pointerId) delete held[id]; el.classList.toggle('on', !!held[id]); apply(); }; };
