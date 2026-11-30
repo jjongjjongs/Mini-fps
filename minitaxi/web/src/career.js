@@ -120,6 +120,8 @@
   function homeSpot() { var hs = homeSpots(); return hs[S.home] || hs.h1 || null; }
 
   MT.career = {
+    /* the title screen, before a game starts: show a saved private driver's car in front of their home */
+    peek: function (saved) { if (!saved || !saved.stage) return; S = saved; var f0 = fresh(); for (var k0 in f0) if (S[k0] == null) S[k0] = f0[k0]; var hs0 = homeSpot(); if (hs0) MT.view.setHome({ name: hs0.name, bx: hs0.bx, by: hs0.by, bh: hs0.bh }); if (MT.view.rebuildMe) MT.view.rebuildMe(); },
     base: function () { var h = S && S.stage !== 'corp' ? homeSpot() : null; return h || MT.city.garage; },   // where shifts start
     homeSpot: function () { return S ? homeSpot() : null; },
     begin: function (saved) {

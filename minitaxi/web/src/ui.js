@@ -135,7 +135,7 @@
   // the title: the camera circles the taxi waiting at the depot, at dusk
   // the pixel font must be in before any sign, plate or board is painted; then the city is built
   var booted = false, boot = function () { if (booted) return; booted = true;
-    MT.prepare(); var t0 = performance.now(); (function spin() { if (started) return; if (cur === 's-title' || cur === 's-upd') MT.view.title((performance.now() - t0) / 1000); requestAnimationFrame(spin); })(); };
+    MT.prepare(); if (saved && saved.career && MT.career) MT.career.peek(saved.career);   /* a private driver's title shows their home */ var t0 = performance.now(); (function spin() { if (started) return; if (cur === 's-title' || cur === 's-upd') MT.view.title((performance.now() - t0) / 1000); requestAnimationFrame(spin); })(); };
   show('s-title');
   try { document.fonts.load('12px "Galmuri11"', '가A1').then(boot, boot); } catch (e) { boot(); } setTimeout(boot, 2500);
 })();

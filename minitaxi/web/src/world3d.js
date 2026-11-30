@@ -487,8 +487,14 @@
   V.screenOf = function (x, y) { tmpV.set(x * M, 1, y * M).project(cam); return { x: (tmpV.x + 1) / 2, y: (1 - tmpV.y) / 2, front: tmpV.z < 1 }; };
   V.toggle = function () { V.mode = V.mode === 'chase' ? 'cab' : 'chase'; first = true; return V.mode; };
   V.title = function (t) {   // the title screen: the camera circles the taxi at the depot
-    if (!renderer) return; markers(); var g = C.garage; if (!me) makeMe(); me.visible = true; me.position.set(g.x * M, 0, g.y * M); me.rotation.y = t * .1;
-    streamGround(g.x * M, g.y * M); first = false; var a = t * .25; cam.fov = 45; cam.position.set(g.x * M + Math.cos(a) * 11, 3.2, g.y * M + Math.sin(a) * 11); camLook.set(g.x * M, 1.2, g.y * M); cam.lookAt(camLook); cam.updateProjectionMatrix();
+    /* at home (a private driver's save): the taxi parked in front of the house, the camera on the street side swaying a
+       little, so the house stands behind it; at the depot the camera circles */
+    if (!renderer) return; markers(); var g = MT.career && MT.career.base ? MT.career.base() : C.garage, atHome = g !== C.garage;
+    if (V._tG !== g) { V._tG = g; first = true; if (me) V.rebuildMe(); } if (!me) makeMe(); me.visible = true; me.children.forEach(function (o) { o.visible = true; }); me.position.set(g.x * M, 0, g.y * M);
+    var a; if (atHome) { var hd = g.a || 0; me.rotation.y = -hd; a = Math.atan2(-Math.cos(hd), Math.sin(hd)) + Math.sin(t * .18) * .3; } else { me.rotation.y = t * .1; a = t * .25; }
+    streamGround(g.x * M, g.y * M); first = false; var rad = atHome ? 10 : 12, cx = g.x * M + Math.cos(a) * rad, cz = g.y * M + Math.sin(a) * rad, dx = -Math.cos(a), dz = -Math.sin(a);
+    /* the menu covers the left of the screen: aim a little to the car's left so it stands in the open right half */
+    cam.fov = 45; cam.position.set(cx, atHome ? 3.4 : 3.2, cz); camLook.set(g.x * M + dz * 4.6, atHome ? 1.8 : 1.4, g.y * M - dx * 4.6); cam.lookAt(camLook); cam.updateProjectionMatrix();
     light({ clock: 19.4 * 60 }); draw();
   };
 })();
