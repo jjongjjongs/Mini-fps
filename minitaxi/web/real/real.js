@@ -714,7 +714,10 @@
     /* a name ending like a hall's (…전, …각, …당) makes a traditional hall only among historic buildings: on a shopping
        street '…식당' or '…정' is a restaurant, not a pavilion (an alley's walls became palace walls beside one) */
     var histAt = D.blds.filter(function (b) { return b.hi; }).map(function (b) { return b.p[0]; }), nearHist = function (c) { var x = c[0].x, y = c[0].y; return histAt.some(function (h) { return Math.abs(h[0] - x) < 200 && Math.abs(h[1] - y) < 200; }); };
-    D.blds.forEach(function (b, k) {
+    /* the buildings are raised near the taxi first (within 220 m, and every historic hall, which the palace walls below
+       look for), so the region opens at once; the rest are raised a few at a time in the frames after, nearest first,
+       and added to the scene a batch at a time (RR.bldStep, called from the frame loop) */
+    var oneB = function (b, k) {
       var c = b.p.map(function (p) { return new THR.Vector2(p[0], p[1]); }); if (c.length < 3) return; if (THR.ShapeUtils.isClockWise(c)) c.reverse(); var area = Math.abs(THR.ShapeUtils.area(c)), nm = b.nm || '';
       /* building=roof: a canopy (a filling station's, a car park's) - a slab 5 m up on posts at its corners, open below */
       if (b.k === 'roof' && !(b.h > 9)) { b.H = 5; poly(trad, c.map(function (v) { return [v.x, v.y]; }), 5.4, rgb('#e9e9e6')); poly(trad, c.map(function (v) { return [v.x, v.y]; }).reverse(), 4.8, rgb('#d6d6d2')); for (var e0 = 0; e0 < c.length; e0++) { var A0 = c[e0], B0 = c[(e0 + 1) % c.length], L0 = Math.hypot(B0.x - A0.x, B0.y - A0.y); if (L0 < .3) continue; rbox(trad, { cx: (A0.x + B0.x) / 2, cy: (A0.y + B0.y) / 2, ux: (B0.x - A0.x) / L0, uy: (B0.y - A0.y) / L0 }, -L0 / 2, L0 / 2, -.05, .05, 4.8, 5.4, rgb('#9aa0a6')); if (L0 > 3) rbox(trad, { cx: A0.x, cy: A0.y, ux: 1, uy: 0 }, -.2, .2, -.2, .2, 0, 4.8, rgb('#d8d8d4')); } return; }
@@ -766,11 +769,21 @@
         if (q2 % 3 === 0 && Rr.hu > 4) put(((q2 >> 11) % 5) / 4, ((q2 >> 13) % 5) / 4, 1.1, 1.1, 2.2, rgb('#9fb3c3')); }
       if (kind === 'stone') { var Rs = rect(c); rbox(rf, Rs, -Rs.hu - 2, Rs.hu + 2, -Rs.hv - 2, Rs.hv + 2, h - 1.6, h, rgb('#d8d1c2')); }   // the Sejong Center: thick simplified eaves (추녀) over the colonnade
       if (h > 25 && area > 400) { var R2 = rect(c), cp2 = c.map(function (v) { return [v.x, v.y]; }); if (inPoly(R2.cx, R2.cy, cp2)) rbox(rf, R2, -Math.min(5, R2.hu * .4), Math.min(5, R2.hu * .4), -Math.min(3.5, R2.hv * .4), Math.min(3.5, R2.hv * .4), h, h + 3.2, rgb('#c8ccd0')); }
-    });
+        };
     var aoTex = (function () { var c = document.createElement('canvas'); c.width = 4; c.height = 64; var x = c.getContext('2d'), gr = x.createLinearGradient(0, 0, 0, 64); gr.addColorStop(0, 'rgba(0,0,0,.42)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 4, 64); return new THR.CanvasTexture(c); })();
-    var aoM = new THR.Mesh(aog.geo(), new THR.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false, side: THR.DoubleSide })); aoM.renderOrder = 1; scene.add(aoM);
-    Object.keys(gs).forEach(function (k) { if (!gs[k].p.length) return; var fs2 = facadeSet(k), fm = new THR.MeshLambertMaterial({ vertexColors: true, map: fs2.map, emissiveMap: fs2.em, emissive: 0xffffff, emissiveIntensity: 0, side: THR.DoubleSide }); nightMats.push(fm); var bm2 = new THR.Mesh(gs[k].geo(), fm); bm2.castShadow = bm2.receiveShadow = true; scene.add(bm2); });
-    [rf, trad].forEach(function (gg) { var m5 = new THR.Mesh(gg.geo(), new THR.MeshLambertMaterial({ vertexColors: true, side: THR.DoubleSide })); m5.castShadow = m5.receiveShadow = true; scene.add(m5); });
+    var aoMat = new THR.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false, side: THR.DoubleSide }), facM = {}, plainM = new THR.MeshLambertMaterial({ vertexColors: true, side: THR.DoubleSide });
+    var setNew = function () { gs = {}; Object.keys(TEX).forEach(function (k) { gs[k] = new GB(); }); rf = new GB(); trad = new GB(); aog = new GB(); }, inSet = 0;
+    var flush = function () { if (!inSet) return; inSet = 0; var aoM = new THR.Mesh(aog.geo(), aoMat); aoM.renderOrder = 1; scene.add(aoM);
+      Object.keys(gs).forEach(function (k) { if (!gs[k].p.length) return; if (!facM[k]) { var fs2 = facadeSet(k); facM[k] = new THR.MeshLambertMaterial({ vertexColors: true, map: fs2.map, emissiveMap: fs2.em, emissive: 0xffffff, emissiveIntensity: nightMats[0] ? nightMats[0].emissiveIntensity : 0, side: THR.DoubleSide }); nightMats.push(facM[k]); } var bm2 = new THR.Mesh(gs[k].geo(), facM[k]); bm2.castShadow = bm2.receiveShadow = true; scene.add(bm2); });
+      [rf, trad].forEach(function (gg) { if (!gg.p.length) return; var m5 = new THR.Mesh(gg.geo(), plainM); m5.castShadow = m5.receiveShadow = true; scene.add(m5); }); setNew(); };
+    var st0 = window.REGION && REGION.start ? [REGION.start.x, REGION.start.y] : [D.w / 2, D.h / 2], first = [], rest = [];
+    D.blds.forEach(function (b, k) { var p = b.p[0], d = Math.hypot(p[0] - st0[0], p[1] - st0[1]); if (d < 220 || b.hi || /(문|전|각|루|당|재|헌|정|궁)$/.test(b.nm || '') || b.k === 'gatehouse') first.push(k); else rest.push([d, k]); });
+    rest.sort(function (x, y) { return x[0] - y[0]; }); rest = rest.map(function (q) { return q[1]; });
+    rest.forEach(function (k) { var b = D.blds[k]; if (b.H == null) { var lv = parseFloat(b.lv) || 0; b.H = b.k === 'roof' && !(b.h > 9) ? 5 : b.h || (lv ? lv * 3.3 : guessH(b.k, b.nm || '', Math.abs(ringArea(b.p)), k)); } });   /* their heights now: the signs below are put on buildings by height */
+    setNew(); first.forEach(function (k) { oneB(D.blds[k], k); inSet++; }); flush();
+    RR.bldLeft = function () { return rest.length; };
+    RR.bldStep = function (ms) { if (!rest.length) return; var t0 = performance.now(); while (rest.length && performance.now() - t0 < ms) { var k = rest.shift(); oneB(D.blds[k], k); inSet++; } if (inSet >= 500 || !rest.length) flush(); };
+    if (RR.buildAll) while (rest.length) RR.bldStep(1e9);   /* tests: everything at once */
     // walls: the palace's (granite below, ochre plaster, a tiled cap) near its halls, plain ones elsewhere
     var wg = new GB(); D.walls.forEach(function (w) { var mid = w[Math.floor(w.length / 2)], pal2 = tradAt.some(function (t) { return Math.hypot(t[0] - mid[0], t[1] - mid[1]) < 70; });
       for (var i = 0; i < w.length - 1; i++) { var a = w[i], b2 = w[i + 1], L = Math.hypot(b2[0] - a[0], b2[1] - a[1]); if (L < .2) continue; var R = { cx: (a[0] + b2[0]) / 2, cy: (a[1] + b2[1]) / 2, ux: (b2[0] - a[0]) / L, uy: (b2[1] - a[1]) / L };
@@ -973,7 +986,8 @@
     var gone = null, take = function (cols) { var o = new GB(), n = g.p.length / 9; if (!gone) gone = new Uint8Array(n); var nc = cols.length;   /* the triangles of these colours out of the ground mesh (marked; the rest kept once, below) */
       for (var t = 0; t < n; t++) { if (gone[t]) continue; var i = t * 9, r = g.c[i], gg = g.c[i + 1], bb = g.c[i + 2], hit = false; for (var m = 0; m < nc; m++) { var c = cols[m]; if (Math.abs(c[0] - r) < 1e-6 && Math.abs(c[1] - gg) < 1e-6 && Math.abs(c[2] - bb) < 1e-6) { hit = true; break; } } if (!hit) continue;
         gone[t] = 1; for (var j = 0; j < 9; j++) { o.p.push(g.p[i + j]); o.c.push(g.c[i + j]); o.n.push(g.n[i + j]); } } return o; };
-    var keepRest = function () { if (!gone) return; var P = [], C = [], N = []; for (var t = 0; t < gone.length; t++) { if (gone[t]) continue; for (var j = t * 9; j < t * 9 + 9; j++) { P.push(g.p[j]); C.push(g.c[j]); N.push(g.n[j]); } } g.p = P; g.c = C; g.n = N; g.u = new Array(P.length / 3 * 2).fill(0); };
+    var keepRest = function () { if (!gone) return; var n = 0; for (var t = 0; t < gone.length; t++) if (!gone[t]) n++; var P = new Float32Array(n * 9), C = new Float32Array(n * 9), N = new Float32Array(n * 9), o = 0;   /* typed arrays, filled once */
+      for (t = 0; t < gone.length; t++) { if (gone[t]) continue; for (var j = t * 9; j < t * 9 + 9; j++, o++) { P[o] = g.p[j]; C[o] = g.c[j]; N[o] = g.n[j]; } } g.p = P; g.c = C; g.n = N; g.u = new Float32Array(n * 6); };
     var worldMesh = function (part, tex, S) { part.u = []; for (var i = 0; i < part.p.length; i += 3) part.u.push(part.p[i] / S, part.p[i + 2] / S); var m = new THR.Mesh(part.geo(), new THR.MeshLambertMaterial({ vertexColors: true, map: tex })); m.receiveShadow = true; scene.add(m); return m; };
     var grain = function (paint) { var c = document.createElement('canvas'); c.width = c.height = 128; var x = c.getContext('2d'); paint(x); var t = new THR.CanvasTexture(c); t.wrapS = t.wrapT = THR.RepeatWrapping; t.anisotropy = 8; return t; };
     var rnd = function (i) { var v = Math.sin(i * 12.9898) * 43758.5453; return v - Math.floor(v); };
@@ -1148,6 +1162,7 @@
     taxiMesh.visible = camMode !== 'free' || !!RR.showTaxi; var tch = taxiMesh.children; for (var ci = 0; ci < tch.length - 1; ci++) tch[ci].visible = camMode === 'chase' || !!RR.showTaxi;   /* showTaxi: tests' pictures */ tch[tch.length - 1].visible = !!RR.lightsOn; taxiMesh.position.set(taxi.x, 0, taxi.y); taxiMesh.rotation.y = Math.atan2(-Math.sin(taxi.a), Math.cos(taxi.a));
     var so = RR.sunOff || [-120, 200, 90]; sun.position.set(taxi.x + so[0], so[1], taxi.y + so[2]); sun.target.position.set(taxi.x, 0, taxi.y); if (RR.sky) RR.sky.position.set(cpos.x, 0, cpos.z);
     lightMs.forEach(function (l) { var st = lightFor(l.L, 0, T), ar = l.lamps.A ? lightFor(l.L, -1, T) : null; ['R', 'Y', 'G'].forEach(function (c) { var on = st === c || (c === 'Y' && ar === 'Y'); l.lamps[c].material = on ? RR.lightMats[c] : RR.offMats[c]; }); if (l.lamps.A) l.lamps.A.material = ar === 'G' ? RR.lightMats.A : RR.offMats.A; });
+    if (RR.bldStep) RR.bldStep(5);   /* the far buildings, 5 ms a frame */
     if (RR.onFrame) RR.onFrame(dt);   /* the game (biz.js): fares, the meter, the route, the title's camera */
     var hx = Math.sin(taxi.a), hy = -Math.cos(taxi.a);
     if (camMode === 'free' && freeP) { cam.position.set(freeP[0][0], freeP[0][1], freeP[0][2]); cam.lookAt(freeP[1][0], freeP[1][1], freeP[1][2]); }
