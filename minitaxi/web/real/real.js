@@ -357,8 +357,21 @@
     var M = lanes.filter(function (o) { return o.seg === pc.seg && o.rev === pc.rev && o.i === pc.i + 1; })[0], q = posOn(pc, s);
     if (!M || Math.hypot(q.x - taxi.x, q.y - taxi.y) < 70 || M.cars.some(function (o) { return Math.abs(o.s - s) < 9; })) return pc; return M; }
   function enter(c, pc, s) { if (c.p) { var i = c.p.cars.indexOf(c); if (i >= 0) c.p.cars.splice(i, 1); } pc = laneOver(c, pc, s); c.p = pc; c.s = s; pc.cars.push(c); if (pc.kind === 'lane') { c.next = pickNext(pc); c.go = false; } }
-  function spawn(c, near) { for (var t = 0; t < 60; t++) { var L = lanes[(Math.random() * lanes.length) | 0]; if (L.len < 12 || L.seg.r.k === 'service') continue; var s = Math.random() * (L.len - 8) + 4, q = posOn(L, s);
-      var d = Math.hypot(q.x - taxi.x, q.y - taxi.y); if (near ? d < 60 || d > 380 : d < 25) continue; if (L.cars.some(function (o) { return Math.abs(o.s - s) < 14; })) continue; var me = obb(q, lenOf(c) + 4, (c.wd || 1.86) + 1); if (cars.some(function (o) { return o !== c && o.q && hits(me, obb(o.q, lenOf(o), o.wd || 1.86)); })) continue; c.v = 0; enter(c, L, s); c.q = posOn(L, s); return true; }   /* clear of every car near, whatever its lane */ return false; }
+  /* where a car is put: on a lane within 240 m of the taxi, main roads more often than side streets (as traffic is), clear
+     of every car there; a car put back during play (one that wandered off or stood stuck) goes only where the player
+     cannot see it appear - behind the camera, or with a building between - and no nearer than 40 m */
+  var KW = { primary: 4, secondary: 3, tertiary: 2, primary_link: 1.5, secondary_link: 1.5, tertiary_link: 1, residential: .6, unclassified: .6, living_street: .3 };
+  function hidden(q) { if (!cam) return true; var cx = cam.position.x, cz = cam.position.z, fx = q.x - cx, fz = q.y - cz, d = Math.hypot(fx, fz) || 1, dir = new THR.Vector3(); cam.getWorldDirection(dir);
+    if ((fx * dir.x + fz * dir.z) / (d * (Math.hypot(dir.x, dir.z) || 1)) < .2) return true;   // behind, or well off to the side of, the view
+    for (var t = 3; t < d - 3; t += 2) if (ground(cx + fx / d * t, cz + fz / d * t) === 0) return true; return false; }   // a building in between
+  function spawn(c, near) { var R = 300, pool = [], tot = 0;
+    lanes.forEach(function (L) { if (L.len < 12 || L.seg.r.k === 'service') return; var m = L.pts[L.pts.length >> 1]; if (Math.hypot(m[0] - taxi.x, m[1] - taxi.y) > R + L.len / 2) return; var w = KW[L.seg.r.k] || .5;
+      for (var s0 = 4; s0 < L.len - 4; s0 += 6) { var q0 = posOn(L, s0); if (Math.hypot(q0.x - taxi.x, q0.y - taxi.y) > R) continue; tot += w; pool.push([L, tot, s0]); } });   /* every 6 m of lane inside the ring, a main road's counted more */
+    for (var t = 0; t < 240 && pool.length; t++) { var r = Math.random() * tot, k = 0; if (t >= 120) k = (Math.random() * pool.length) | 0; else while (pool[k][1] < r) k++; var L = pool[k][0], s = Math.max(4, Math.min(L.len - 4, pool[k][2] + Math.random() * 6 - 3)), q = posOn(L, s);   /* the second half of the tries any place alike: the main roads may be full */
+      var d = Math.hypot(q.x - taxi.x, q.y - taxi.y); if (d > R || d < (near ? 40 : 25)) continue; if (near && t % 120 < 90 && !hidden(q)) continue; if (near && t % 120 >= 90 && d < 150) continue;   // seen from here only far off, if nowhere hidden will do
+      if (L.cars.some(function (o) { return Math.abs(o.s - s) < (lenOf(o) + lenOf(c)) / 2 + 4 || (near && o.v < 1); }) || (near && L.len - s < 35)) continue;   /* not into a queue, nor just behind a stop line: a car put there would only lengthen a jam */ var me = obb(q, lenOf(c) + 4, (c.wd || 1.86) + 1); if (cars.some(function (o) { return o !== c && o.q && hits(me, obb(o.q, lenOf(o), o.wd || 1.86)); })) continue;
+      c.v = 0; enter(c, L, s); c.q = posOn(L, s); return true; }
+    return false; }
   /* is any car standing on this move's path right now? (checked before a car takes a move another holds: only a path
      that is physically clear may be shared) */
   /* is any car's body on the way through a junction this car would take - its own body tried at every metre of the move,
@@ -453,7 +466,7 @@
       if (pc.kind === 'lane') { if (!c.next || !c.go) { c.s = pc.len; if (!c.next) spawn(c, true); break; } enter(c, c.next, over); }
       else { pc.res = Math.max(0, pc.res - 1); enter(c, pc.to, over); } }
     if (c.stuck > 90) { if (c.p.kind === 'lane' && c.go && c.next) c.next.res = Math.max(0, c.next.res - 1); if (c.p.kind === 'link') c.p.res = Math.max(0, c.p.res - 1); spawn(c, true); c.wait = 0; c.stuck = 0; RR.jams = (RR.jams || 0) + 1; }
-    if (Math.hypot(q.x - taxi.x, q.y - taxi.y) > 450) { if (c.p.kind === 'lane' && c.go && c.next) c.next.res = Math.max(0, c.next.res - 1); if (c.p.kind === 'link') c.p.res = Math.max(0, c.p.res - 1); spawn(c, true); }
+    if (Math.hypot(q.x - taxi.x, q.y - taxi.y) > 320) {   /* wandered beyond the ring round the taxi: put back near it */ if (c.p.kind === 'lane' && c.go && c.next) c.next.res = Math.max(0, c.next.res - 1); if (c.p.kind === 'link') c.p.res = Math.max(0, c.p.res - 1); spawn(c, true); }
   }
 
   // ---------- the taxi ----------
