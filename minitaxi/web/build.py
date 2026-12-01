@@ -30,9 +30,10 @@ out.write_text(html, encoding='utf-8')
 # the real-roads test (real/): OpenStreetMap data inlined beside its code, as real.html
 rh = (here / 'real' / 'real.html').read_text(encoding='utf-8')
 rdata = (here / 'real' / 'gwh.json').read_text(encoding='utf-8')
+rarrows = (here / 'real' / 'arrows.json').read_text(encoding='utf-8')   # Seoul's road arrows (OA-15536, 공공누리 1유형)
 rjs = (here / 'real' / 'real.js').read_text(encoding='utf-8')
 rlib = '\n'.join('<script>\n%s\n</script>' % (here / 'src' / n).read_text(encoding='utf-8') for n in ('pix.js', 'cars.js'))   # the game's car models
-rh = rh.replace('Galmuri11-Bold.woff2', font).replace('<!--SCRIPTS-->', '<script src="%s"></script>\n%s\n<script>window.OSMDATA=%s;</script>\n<script>\n%s\n</script>' % (three, rlib, rdata, rjs))
+rh = rh.replace('Galmuri11-Bold.woff2', font).replace('<!--SCRIPTS-->', '<script src="%s"></script>\n%s\n<script>window.OSMDATA=%s;window.SEOULARROWS=%s;</script>\n<script>\n%s\n</script>' % (three, rlib, rdata, rarrows, rjs))
 rout = out.parent / ('real.html' if not art else 'real-roads.html')
 rout.write_text(rh, encoding='utf-8'); print('wrote', rout, len(rh.encode('utf-8')), 'bytes')
 print('wrote', out, len(html.encode('utf-8')), 'bytes')

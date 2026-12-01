@@ -103,7 +103,38 @@
      goes straight or left (직좌), the kerb lane straight or right; a one-lane approach any way */
   junctions.forEach(function (J) { if (!J.sig || !J.in.length) return; var ref = J.in.reduce(function (a, L) { return !a || L.n > a.n ? L : a; }, null).hE, big = [0, 0];
     J.in.forEach(function (L) { var ax = Math.abs(L.hE[0] * ref[0] + L.hE[1] * ref[1]) > .7 ? 0 : 1; if (L.n >= 2) big[ax] = 1; }); J.sig4 = !!(big[0] && big[1]); });
-  function allowed(L, J) { if (L.n === 1) return { S: 1, L: 1, R: 1 }; var o = {}; if (L.i === L.n - 1) { o.S = 1; o.R = 1; } else if (L.i === 0) { if (J.sig4) { o.L = 1; o.U = 1; } else { o.S = 1; o.L = 1; } } else o.S = 1; return o; }
+  /* ---------- the real road arrows ----------
+     Seoul's own register of road arrows (서울 열린데이터광장 OA-15536 '방향표시', 공공누리 제1유형): each arrow's place, its
+     direction (DRN: degrees counter-clockwise from east, as checked against the lanes it lies in) and its kind. An arrow
+     is given to the lane it lies in (within 2.2 m of the lane's line, pointing the lane's way); the one nearest the stop
+     line says where that lane may go. Arrows that forbid (no left, no U-turn...) apply to the whole approach. */
+  var ARW = { '005': 'L', '006': 'R', '007': 'S', '008': 'SL', '009': 'SR', '010': 'U', '011': 'LU', '013': 'LR', '014': 'SLR', '015': 'SU' };
+  var BAN = { '001': 'R', '002': 'S', '003': 'LR', '004': 'U', '012': 'L', '016': 'SU', '017': 'SR', '018': 'SL', '024': 'LU' };
+  var ARROWS = (window.SEOULARROWS || []).filter(function (a) { return a.drn != null; });
+  /* matched by approach, not by lane line: OSM gives a road's centre line, not where its lanes are painted. An arrow
+     belongs to an approach when it lies within the road's width of the road's line and points its way; the row of arrows
+     nearest the stop line is read across, centre line to kerb, as the lanes from the first to the last */
+  ARROWS.forEach(function (a) { var b = (90 - a.drn) * Math.PI / 180; a.hx = Math.sin(b); a.hy = -Math.cos(b); });
+  var appr = {}; lanes.forEach(function (L) { var k = L.seg.id + (L.rev ? 'r' : 'f'); (appr[k] = appr[k] || []).push(L); });
+  Object.keys(appr).forEach(function (k) { var Ls = appr[k].sort(function (x, y) { return x.i - y.i; }), L0 = Ls[0], seg = L0.seg, line = L0.rev ? seg.pts.slice().reverse() : seg.pts, cum = cumOf(line), Ltot = cum[cum.length - 1], half = seg.w / 2 + 3, mine = [];
+    ARROWS.forEach(function (a) { if (a.lane) return; for (var i = 1; i < line.length; i++) { var p = line[i - 1], q = line[i], dx = q[0] - p[0], dy = q[1] - p[1], l2 = dx * dx + dy * dy || 1, l = Math.sqrt(l2), t = ((a.x - p[0]) * dx + (a.y - p[1]) * dy) / l2; if (t < 0 || t > 1) continue;
+      var e = ((a.x - p[0]) * -dy + (a.y - p[1]) * dx) / l;   // + to the left of travel
+      if (Math.abs(e) > half || (dx * a.hx + dy * a.hy) / l < .82) continue; if (!seg.r.o && e > 1) continue;   // a two-way road: its right half only
+      mine.push({ a: a, s: cum[i - 1] + t * l, e: e }); break; } });
+    mine.forEach(function (m) { m.a.lane = L0; });
+    if (BAN) mine.forEach(function (m) { if (BAN[m.a.k]) Ls.forEach(function (M) { M.ban = (M.ban || '') + BAN[m.a.k]; }); });
+    var dir = mine.filter(function (m) { return ARW[m.a.k] && Ltot - m.s < 130; }); if (!dir.length) return;
+    var last = Math.max.apply(null, dir.map(function (m) { return m.s; })), row = dir.filter(function (m) { return last - m.s < 7; }).sort(function (x, y) { return y.e - x.e; });   // left (centre line) first
+    if (row.length === Ls.length) row.forEach(function (m, i) { Ls[i].arw = { s: m.s, set: ARW[m.a.k] }; });
+    else row.forEach(function (m) { var lw = seg.lw, i = seg.r.o ? Math.round((seg.w / 2 - m.e) / lw - .5) : Math.floor((-m.e - .2) / lw); i = Math.max(0, Math.min(Ls.length - 1, i)); if (!Ls[i].arw) Ls[i].arw = { s: m.s, set: ARW[m.a.k] }; }); });
+  RR.arrows = ARROWS;
+  function allowed(L, J) {
+    var marked = lanes.some(function (M) { return M.seg === L.seg && M.rev === L.rev && M.arw; }), o = {};
+    if (L.arw) L.arw.set.split('').forEach(function (k) { o[k] = 1; });
+    else if (marked) o.S = 1;   // an unmarked lane where the others are marked: straight on
+    else o = allowedRule(L, J);
+    (L.ban || '').split('').forEach(function (k) { delete o[k]; }); return o; }
+  function allowedRule(L, J) { if (L.n === 1) return { S: 1, L: 1, R: 1 }; var o = {}; if (L.i === L.n - 1) { o.S = 1; o.R = 1; } else if (L.i === 0) { if (J.sig4) { o.L = 1; o.U = 1; } else { o.S = 1; o.L = 1; } } else o.S = 1; return o; }
   junctions.forEach(function (J) {
     J.in.forEach(function (L) { var made = 0, al = allowed(L, J), rs = restrAt[J.id] || [], rid = L.seg.r.id;
       var banned = function (M, turn) { var to = M.seg.r.id, only = rs.filter(function (r) { return r.f === rid && /^only_/.test(r.t); });
@@ -113,9 +144,9 @@
       var addLink = function (M, turn) { if (banned(M, turn)) return; var pts = bez(L.pts[L.pts.length - 1], L.hE, M.pts[0], M.hS), K = { kind: 'link', pts: pts, cum: cumOf(pts), from: L, to: M, J: J, turn: turn, cars: [], res: 0, conf: [], max: turn === 0 ? Math.min(L.max, M.max) : turn === 2 ? 4 : 6.5 }; K.len = K.cum[K.cum.length - 1]; L.links.push(K); J.links.push(K); links.push(K); made++; };
       var outs = J.out.map(function (M) { var cr = L.hE[0] * M.hS[1] - L.hE[1] * M.hS[0], dt = L.hE[0] * M.hS[0] + L.hE[1] * M.hS[1], a = Math.atan2(cr, dt); return { M: M, a: a, uturn: M.seg === L.seg }; });
       var hasL = outs.some(function (o) { return !o.uturn && o.a < -.6 && o.a > -2.6; }), hasR = outs.some(function (o) { return o.a > .6 && o.a < 2.6; }), hasS = outs.some(function (o) { return Math.abs(o.a) < .6; });
-      if (al.L && !hasL && !al.S) { al = { S: 1 }; }   // a left-only lane where no road goes left: it goes straight
+      if (al.L && !hasL && !al.S && !al.U) { al = { S: 1 }; }   // a left-only lane where no road goes left: it goes straight
       outs.forEach(function (o) { var M = o.M, a = o.a, turn = Math.abs(a) < .6 ? 0 : Math.abs(a) > 2.6 ? 2 : a > 0 ? 1 : -1;
-        if (turn === 2) { if (al.U && J.sig4 && M.i === 0 && len2(L.pts[L.pts.length - 1], M.pts[0]) < 40) addLink(M, 2); return; }
+        if (turn === 2) { if (al.U && L.arw && M.i === 0 && len2(L.pts[L.pts.length - 1], M.pts[0]) < 40) addLink(M, 2); return; }   // only where a U-turn arrow is painted
         if (o.uturn) return;
         if (turn === 0 && al.S && M.i === Math.min(Math.max(0, L.i - (J.sig4 && L.n >= 3 ? 1 : 0)), M.n - 1)) addLink(M, 0);
         else if (turn === 1 && al.R && M.i === M.n - 1) addLink(M, 1);
@@ -150,7 +181,7 @@
   /* the light a move sees: straight and right on its axis' green; left on its arrow at a four-phase junction, on the green
      (giving way) elsewhere. 'G' / 'Y' / 'R' */
   function lightFor(L, turn, T) { var J = L.B; if (!J.sig) return 'G'; var ph = phaseOf(J, T)[0], ax = L.ph === 0 ? 'A' : 'B', y = L.ph === 0 ? 'Ya' : 'Yb';
-    if ((turn === -1 || turn === 2) && J.four) return ph === ax + 'L' ? 'G' : ph === y + 'L' ? 'Y' : 'R';
+    if ((turn === -1 || (turn === 2 && L.arw && /L/.test(L.arw.set))) && J.four) return ph === ax + 'L' ? 'G' : ph === y + 'L' ? 'Y' : 'R';
     return ph === ax ? 'G' : ph === y ? 'Y' : 'R'; }
   function light(L, T) { return lightFor(L, 0, T); }
   RR.light = light; RR.lightFor = lightFor; RR.phaseOf = phaseOf;
@@ -427,7 +458,22 @@
       if (t[-1]) { Q(-5, 0, -.8, 0, sw); Q(-.95, 0, -.95, side - .2, sw); head(-.95, side - .2, 0, 1); }
       if (t[1]) { Q(-5, 0, -.8, 0, sw); Q(-.95, 0, -.95, -side + .2, sw); head(-.95, -side + .2, 0, -1); }
       if (t[2]) { Q(-5, -.45 * sc, .5, -.45 * sc, sw); Q(.5, -.6 * sc, .5, .6 * sc, sw); Q(.5, .45 * sc, -1.2, .45 * sc, sw); head(-1.2, .45 * sc, -1, 0); } };
-    lanes.forEach(function (L) { if (L.B.sig && L.len > 18 && L.links.length) arrow(L); });
+    /* the road arrows, painted where Seoul's register puts them, the length the register gives (5 m if none), the kinds
+       drawn as the marking manual shows them: a stem with heads for each way; a forbidding arrow crossed out */
+    var draw = function (a) { var ln = a.len >= 3 && a.len <= 9 ? a.len : 5, hx = a.hx, hy = a.hy, rx = hy, ry = -hx;   // r: to the driver's left
+      var P = function (u, v) { return [a.x + hx * u + rx * v, .105, a.y + hy * u + ry * v]; }, sw = .3;
+      var Q = function (u0, v0, u1, v1, col) { var du = u1 - u0, dv = v1 - v0, l = Math.hypot(du, dv) || 1, nu = -dv / l * sw / 2, nv = du / l * sw / 2; col = col || wht; g.quad(P(u0 - nu, v0 - nv), P(u0 + nu, v0 + nv), P(u1 + nu, v1 + nv), P(u1 - nu, v1 - nv), col, UP); g.quad(P(u1 - nu, v1 - nv), P(u1 + nu, v1 + nv), P(u0 + nu, v0 + nv), P(u0 - nu, v0 - nv), col, UP); };
+      var H = function (u, v, du, dv) { var l = Math.hypot(du, dv); du /= l; dv /= l; var p1 = P(u + du * 1.4, v + dv * 1.4), p2 = P(u - dv * .55, v + du * .55), p3 = P(u + dv * .55, v - du * .55); g.tri(p1, p3, p2, wht, UP); g.tri(p1, p2, p3, wht, UP); };
+      var u0 = -ln / 2, u1 = ln / 2 - 1.4, k = ARW[a.k] || BAN[a.k] || '', bend = u0 + ln * .5;
+      if (a.k === '021') { var t1 = P(1.2, 0), t2 = P(-1.2, .9), t3 = P(-1.2, -.9); g.tri(t1, t2, t3, wht, UP); g.tri(t1, t3, t2, wht, UP); return; }   // 양보: a triangle pointing back
+      if (!k) return;
+      if (/S/.test(k)) { Q(u0, 0, u1, 0); H(u1, 0, 1, 0); }
+      if (/[LRU]/.test(k) && !/S/.test(k)) Q(u0, 0, bend, 0);
+      if (/L/.test(k)) { Q(bend, 0, bend, .85); H(bend, .85, 0, 1); }
+      if (/R/.test(k)) { Q(bend, 0, bend, -.85); H(bend, -.85, 0, -1); }
+      if (/U/.test(k)) { Q(bend, 0, bend + .9, 0); Q(bend + .9, .05, bend + .9, .95); Q(bend + .9, .95, bend - .6, .95); H(bend - .6, .95, -1, 0); }
+      if (BAN[a.k]) { var c = bend; Q(c - 1, -1, c + 1, 1); Q(c - 1, 1, c + 1, -1); } };
+    ARROWS.forEach(draw);
     // at a signal: a stop line across the lanes coming in, a crosswalk across the whole road just beyond it
     lanes.forEach(function (L) { if (!L.B.sig) return; var e = L.pts[L.pts.length - 1], h = L.hE, r = [-h[1], h[0]], a = [e[0] - h[0] * 3.2, e[1] - h[1] * 3.2];
       g.quad([a[0] - r[0] * LW / 2, .11, a[1] - r[1] * LW / 2], [a[0] + r[0] * LW / 2, .11, a[1] + r[1] * LW / 2], [a[0] + r[0] * LW / 2 + h[0] * .45, .11, a[1] + r[1] * LW / 2 + h[1] * .45], [a[0] - r[0] * LW / 2 + h[0] * .45, .11, a[1] - r[1] * LW / 2 + h[1] * .45], wht, UP);
