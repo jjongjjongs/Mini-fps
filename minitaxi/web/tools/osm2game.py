@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""OpenStreetMap XML (an export of /api/0.6/map) -> the compact JSON the real-roads mode reads.
+
+    python3 -I minitaxi/web/tools/osm2game.py area.osm minitaxi/web/real/gwh.json
+
+Coordinates become metres from the box's north-west corner: x east, y south (as on the screen). Kept: roads cars use
+(with lanes, one-way and name), traffic signals, building footprints (with height or levels when tagged), parks,
+water and named places. Map data (c) OpenStreetMap contributors, under the ODbL; the mode shows the credit on screen.
+"""
+import sys, json, math, xml.etree.ElementTree as ET
+src, out = sys.argv[1], sys.argv[2]
+root = ET.parse(src).getroot(); b = root.find('bounds')
+S, W, N, E = float(b.get('minlat')), float(b.get('minlon')), float(b.get('maxlat')), float(b.get('maxlon'))
+kx = 111320 * math.cos(math.radians((S + N) / 2)); ky = 110540
+def xy(lat, lon): return (round((lon - W) * kx, 1), round((N - lat) * ky, 1))
+nodes, sigs, pois = {}, set(), []
+ways = []
+for e in root:
+    if e.tag == 'node':
+        p = xy(float(e.get('lat')), float(e.get('lon'))); nodes[e.get('id')] = p
+        tags = {t.get('k'): t.get('v') for t in e.findall('tag')}
+        if tags.get('highway') == 'traffic_signals': sigs.add(e.get('id'))
+        if tags.get('name') and (tags.get('amenity') or tags.get('shop') or tags.get('tourism') or tags.get('railway') == 'station' or tags.get('public_transport') == 'station'):
+            pois.append({'x': p[0], 'y': p[1], 'nm': tags['name'], 'k': tags.get('amenity') or tags.get('shop') or tags.get('tourism') or 'station'})
+    elif e.tag == 'way':
+        ways.append(({t.get('k'): t.get('v') for t in e.findall('tag')}, [n.get('ref') for n in e.findall('nd')]))
+LANES = {'motorway': 3, 'trunk': 3, 'primary': 4, 'secondary': 3, 'tertiary': 2, 'unclassified': 2, 'residential': 2, 'living_street': 1, 'service': 1,
+         'motorway_link': 1, 'trunk_link': 1, 'primary_link': 1, 'secondary_link': 1, 'tertiary_link': 1}
+roads, blds, parks, water = [], [], [], []
+for tags, refs in ways:
+    refs = [r for r in refs if r in nodes]
+    if len(refs) < 2: continue
+    h = tags.get('highway')
+    if h in LANES and tags.get('area') != 'yes' and tags.get('access') not in ('no', 'private'):
+        ln = tags.get('lanes'); ln = int(ln) if ln and ln.isdigit() else LANES[h]
+        one = 1 if tags.get('oneway') in ('yes', '1') or (h.endswith('_link') and tags.get('oneway') != 'no') or h == 'motorway' else -1 if tags.get('oneway') == '-1' else 0
+        if one == -1: refs = refs[::-1]; one = 1
+        roads.append({'k': h, 'l': max(1, min(ln, 10)), 'o': one, 'n': refs, 'nm': tags.get('name', ''), 'br': 1 if tags.get('bridge') == 'yes' else 0, 'tn': 1 if tags.get('tunnel') == 'yes' else 0})
+    elif 'building' in tags and refs[0] == refs[-1] and len(refs) > 3:
+        ht, lv = tags.get('height'), tags.get('building:levels')
+        try: hh = float(ht.split()[0].replace('m', '')) if ht else (float(lv) * 3.3 if lv else 0)
+        except ValueError: hh = 0
+        blds.append({'p': [nodes[r] for r in refs[:-1]], 'h': round(hh, 1), 'k': tags.get('building'), 'nm': tags.get('name', '')})
+    elif refs[0] == refs[-1] and (tags.get('leisure') in ('park', 'garden', 'pitch') or tags.get('landuse') in ('grass', 'park', 'forest', 'recreation_ground') or tags.get('natural') in ('wood', 'scrub')):
+        parks.append([nodes[r] for r in refs[:-1]])
+    elif refs[0] == refs[-1] and (tags.get('natural') == 'water' or tags.get('waterway') == 'riverbank'):
+        water.append([nodes[r] for r in refs[:-1]])
+used = {r for rd in roads for r in rd['n']}
+ids = {k: i for i, k in enumerate(sorted(used))}
+for rd in roads: rd['n'] = [ids[r] for r in rd['n']]
+pts = [None] * len(ids)
+for k, i in ids.items(): pts[i] = nodes[k]
+data = {'name': '광화문~시청', 'w': round((E - W) * kx), 'h': round((N - S) * ky), 'pts': pts, 'sig': sorted(ids[s] for s in sigs if s in ids),
+        'roads': roads, 'blds': blds, 'parks': parks, 'water': water, 'pois': pois, 'credit': '© OpenStreetMap contributors (ODbL)'}
+txt = json.dumps(data, ensure_ascii=False, separators=(',', ':'))
+open(out, 'w', encoding='utf-8').write(txt)
+print('KB', len(txt.encode()) // 1024, 'roads', len(roads), 'blds', len(blds), 'pois', len(pois), 'size m', data['w'], data['h'])

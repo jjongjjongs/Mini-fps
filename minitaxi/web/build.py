@@ -27,4 +27,11 @@ if not art:
     shutil.copyfile(here / 'vendor' / 'city-ambience.mp3', out.parent / 'city-ambience.mp3')   # the street recording (CC BY-SA 4.0, vendor/SOUNDS.md)
     shutil.copyfile(here / 'vendor' / 'Galmuri11-Bold.woff2', out.parent / 'Galmuri11-Bold.woff2')   # the pixel font (SIL OFL 1.1, vendor/Galmuri-OFL.md)
 out.write_text(html, encoding='utf-8')
+# the real-roads test (real/): OpenStreetMap data inlined beside its code, as real.html
+rh = (here / 'real' / 'real.html').read_text(encoding='utf-8')
+rdata = (here / 'real' / 'gwh.json').read_text(encoding='utf-8')
+rjs = (here / 'real' / 'real.js').read_text(encoding='utf-8')
+rh = rh.replace('Galmuri11-Bold.woff2', font).replace('<!--SCRIPTS-->', '<script src="%s"></script>\n<script>window.OSMDATA=%s;</script>\n<script>\n%s\n</script>' % (three, rdata, rjs))
+rout = out.parent / ('real.html' if not art else 'real-roads.html')
+rout.write_text(rh, encoding='utf-8'); print('wrote', rout, len(rh.encode('utf-8')), 'bytes')
 print('wrote', out, len(html.encode('utf-8')), 'bytes')
