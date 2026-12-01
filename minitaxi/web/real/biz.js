@@ -18,7 +18,7 @@ window.RR = window.RR || {};
   function load() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }
   var saved = load(), G = { money: 0, trips: 0, km: 0, today: 0, todayTrips: 0 };
   if (saved) { G.money = saved.money || 0; G.trips = saved.trips || 0; G.km = saved.km || 0; }
-  var carried = !!(window.REGION && REGION.carried);
+  var carried = !!(window.REGION && REGION.carried), START = 300000;   /* a new game starts with 300,000 won saved up, as the old one did */
 
   // ---------- screens: title, pause, update ----------
   var cur = null, playing = false;
@@ -33,16 +33,18 @@ window.RR = window.RR || {};
   function setLoading() { setTimeout(fit, 0); var r = ready(); ['go-cont', 'go-new'].forEach(function (id) { $(id).disabled = !r; $(id).style.opacity = r ? 1 : .55; }); if (!r) $('up-state').textContent = '서울 지도를 불러오는 중…'; else if ($('up-state').textContent === '서울 지도를 불러오는 중…') $('up-state').textContent = ''; }
   function play() { if (!ready()) return; playing = true; show(null); RR.setCam(camPref()); RR.paused = false; save(); }
   $('go-cont').addEventListener('click', play);
-  $('go-new').addEventListener('click', function () { if (!ready()) return; var s = load(); G.money = 0; G.trips = 0; G.km = 0; G.today = 0; G.todayTrips = 0; occ = null; clearFares(); clearRoute(); destMark(null);
-    try { localStorage.setItem(KEY, JSON.stringify({ money: 0, trips: 0, km: 0, fuel: 1, v: 3, career: null })); } catch (e) {} if (s) toast('새로 시작합니다', 2); play(); });
+  $('go-new').addEventListener('click', function () { if (!ready()) return; var s = load(); G.money = START; G.trips = 0; G.km = 0; G.today = 0; G.todayTrips = 0; occ = null; clearFares(); clearRoute(); destMark(null); RR.career && RR.career.reset();
+    try { localStorage.setItem(KEY, JSON.stringify({ money: START, trips: 0, km: 0, v: 4, biz: RR.career ? RR.career.save() : null })); } catch (e) {} if (s) toast('새로 시작합니다 · 모아 둔 돈 ' + won(START), 2.5); play(); });
   $('back').addEventListener('click', function () { openPause(); });
   function openPause() { save(); $('p-stat').textContent = '운행 ' + G.trips + '회 · ' + won(G.money) + ' · ' + G.km.toFixed(1) + ' km'; RR.paused = true; show('s-pause'); }
   $('p-go').addEventListener('click', function () { RR.paused = false; show(null); });
+  $('p-gar').addEventListener('click', function () { show(null); document.body.classList.add('ingar'); RR.career.open('perf'); });
+  $('p-co').addEventListener('click', function () { show(null); document.body.classList.add('ingar'); RR.career.open('co'); });
   $('p-title').addEventListener('click', function () { save(); titleLabels(); playing = false; RR.paused = false; show('s-title'); });
   var camPref = function () { return $('cam').textContent === '뒤에서' ? 'cab' : 'chase'; };
   /* the Android back key (MainActivity asks SV.back): out of a screen, else into the pause screen; on the title, let the app close */
   window.SV = window.SV || {};
-  SV.back = function () { if (cur === 's-upd') { show(playing ? null : 's-title'); return true; } if (cur === 's-pause') { RR.paused = false; show(null); return true; } if (cur === 's-title') return false; if (playing) { openPause(); return true; } return false; };
+  SV.back = function () { if (RR.career && RR.career.isOpen()) { RR.career.close(); return true; } if (cur === 's-upd') { show(playing ? null : 's-title'); return true; } if (cur === 's-pause') { RR.paused = false; show(null); return true; } if (cur === 's-title') return false; if (playing) { openPause(); return true; } return false; };
   document.addEventListener('visibilitychange', function () { if (document.hidden) { save(); if (playing && cur === null) openPause(); } });
 
   // the in-app update (Android: window.MiniUpdate; events come back through SV.upd.on) - as on the old title
@@ -65,18 +67,19 @@ window.RR = window.RR || {};
 
   if (carried) { playing = true; show(null); } else show('s-title');
   setLoading();
-  var toastT = 0; function toast(t, s) { $('toast').textContent = t; $('toast').style.opacity = 1; toastT = s; }
+  var toastT = 0; function toast(t, s) { $('toast').textContent = t; $('toast').style.opacity = 1; toastT = s; } RR.toast = toast;
 
   // ---------- the save: money and progress, and where the taxi was (absolute metres in the Seoul tiles) ----------
-  function save() { if (!ready()) return; var s = load() || {}; s.money = G.money; s.trips = G.trips; s.km = G.km; s.v = 3; if (s.fuel == null) s.fuel = 1;
+  function save() { if (!ready()) return; var s = load() || {}; s.money = G.money; s.trips = G.trips; s.km = G.km; s.v = 4; delete s.career; delete s.fuel; if (RR.career) s.biz = RR.career.save();   /* the old game's working life is not kept */
     var t = RR.taxi; s.pos = { x: t.x + REGION.X0, y: t.y + REGION.Y0, a: t.a }; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} }
   setInterval(function () { if (playing) save(); }, 8000);
 
   // ---------- waiting until the map is built ----------
-  var THR = window.THREE, occ = null, fares = [], route = null, routeMesh = null, dest = null, destM = null, groups = null, hash = null, mini = null, miniT = 0, spawnT = 0, guideT = 0, rerouteT = 0, titleA = 0;
+  var THR = window.THREE, occ = null, fares = [], route = null, routeMesh = null, dest = null, destM = null, groups = null, hash = null, mini = null, miniT = 0, spawnT = 0, guideT = 0, rerouteT = 0, titleA = 0, lastV = 0, harshT = 0;
   (function wait() { if (!ready()) { setLoading(); return setTimeout(wait, 200); } setLoading(); init(); })();
 
   function init() {
+    var sv = load(); RR.career.load(sv && sv.biz); RR.career.apply();
     var keep = REGION.start && REGION.start.keep; if (keep && keep.G) { G.today = keep.G.today || 0; G.todayTrips = keep.G.todayTrips || 0; }
     if (keep && keep.occ) { occ = keep.occ; var dx = occ.dest.ax - REGION.X0, dy = occ.dest.ay - REGION.Y0; setDest({ x: dx, y: dy, nm: occ.dest.nm }); }
     RR.keepState = function () { save(); return { G: { today: G.today, todayTrips: G.todayTrips }, occ: occ ? { E: occ.E, fare: occ.fare, steps: occ.steps, t: occ.t, nm: occ.nm, dest: { ax: dest.x + REGION.X0, ay: dest.y + REGION.Y0, nm: dest.nm } } : null }; };
@@ -152,10 +155,10 @@ window.RR = window.RR || {};
   /* a destination the taxi can reach without leaving the region (a one-way street fed only from outside it is not one) */
   function reachableDest(t) { var a = nearLane(t.x, t.y, Math.sin(t.a), -Math.cos(t.a), 30), d = null; for (var i = 0; i < 12; i++) { d = pickDest(t); if (!d || !a) return d; if (findRoute(a, d.q)) return d; } return d; }
   function board(f) { var t = RR.taxi, d = reachableDest(t); if (!d) return; fares.splice(fares.indexOf(f), 1); RR.scene().remove(f.o);
-    occ = { E: 0, fare: Math.round(FARE.base * (1 + surcharge(clock()))), steps: 0, t: 0, nm: d.nm, dest: d }; setDest(d); RR.sound && RR.sound('door');
+    occ = { E: 0, fare: Math.round(FARE.base * (1 + surcharge(clock()))), steps: 0, t: 0, nm: d.nm, dest: d, k0: t.knocks || 0, harsh: 0 }; setDest(d); RR.sound && RR.sound('door');
     toast('손님: "' + d.nm + (d.nm.slice(-2) === '근처' ? '로' : '(으)로') + ' 가 주세요"', 4); }
   function dropOff() { var fare = Math.round(occ.fare / 100) * 100; G.money += fare; G.trips++; G.todayTrips++; G.today += fare; G.km += occ.E / 1000;
-    toast('도착 · 요금 ' + won(fare) + (surcharge(clock()) ? ' (심야 할증)' : '') + ' · 거리 ' + (occ.E / 1000).toFixed(1) + ' km', 4); occ = null; dest = null; destMark(null); clearRoute(); RR.sound('coin'); save(); }
+    var stars = RR.career.ride({ knocks: (RR.taxi.knocks || 0) - (occ.k0 || 0), harsh: occ.harsh || 0 }); toast('도착 · 요금 ' + won(fare) + (surcharge(clock()) ? ' (심야 할증)' : '') + ' · ' + (occ.E / 1000).toFixed(1) + ' km · 손님 평점 ' + stars, 4); occ = null; dest = null; destMark(null); clearRoute(); RR.sound('coin'); save(); }
   function clock() { return RR.hold != null ? RR.hold : RR.clock; }
 
   // ---------- the minimap: the region's roads once; the taxi, the route, fares and the destination on it ----------
@@ -178,8 +181,11 @@ window.RR = window.RR || {};
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').style.opacity = 0; }
     if (!playing) { cabC.hidden = true; titleA += dt * .12; RR.setCam('free'); RR.freeCam([t.x + Math.cos(titleA) * 16, 6, t.y + Math.sin(titleA) * 16], [t.x, 1.2, t.y]); return; }
     if (RR.paused) { cabC.hidden = true; return; }
+    RR.career.tick(dt);
+    /* hard braking with a passenger (over 6.5 m/s2 from above 18 km/h) loses a star or so */
+    if (occ) { var dec = (lastV - t.v) / dt; harshT -= dt; if (dec > 6.5 && lastV > 5 && harshT <= 0) { occ.harsh++; harshT = 2; } } lastV = t.v;
     // fares: up to four waiting near; the far ones go home
-    spawnT -= dt; if (spawnT <= 0) { spawnT = 1.5; fares = fares.filter(function (f) { if (Math.hypot(f.x - t.x, f.y - t.y) > 500) { RR.scene().remove(f.o); return false; } return true; }); if (!occ && fares.length < 4) spawnFare(); }
+    spawnT -= dt; if (spawnT <= 0) { spawnT = 1.5; fares = fares.filter(function (f) { if (Math.hypot(f.x - t.x, f.y - t.y) > 500) { RR.scene().remove(f.o); return false; } return true; }); if (!occ && fares.length < RR.career.hails()) spawnFare(); }
     fares.forEach(function (f) { f.t += dt; f.arm.rotation.z = Math.sin(f.t * 6) * .35; f.mk.rotation.y += dt * 2; f.mk.position.y = 2.6 + Math.sin(f.t * 3) * .12; });
     var slow = Math.abs(t.v) < 1;
     if (!occ && slow) fares.some(function (f) { if (Math.hypot(f.x - t.x, f.y - t.y) < 6.5) { board(f); return true; } return false; });
@@ -200,7 +206,7 @@ window.RR = window.RR || {};
       else if (occ && dest) txt = '목적지 ' + dest.nm + ' · 직선 ' + dist(Math.hypot(dest.x - t.x, dest.y - t.y));
       g.hidden = !txt; g.textContent = txt;
       $('m-st').textContent = occ ? '주행' + (surcharge(clock()) ? ' · 할증' : '') : '빈차'; $('m-st').className = 'st' + (occ ? ' on' : ''); $('m-fare').textContent = occ ? won(Math.round(occ.fare / 100) * 100) : '-'; $('m-to').textContent = occ ? dest.nm : '';
-      $('money').textContent = won(G.money) + ' · 오늘 ' + G.todayTrips + '회'; }
+      var cpm = RR.career.perMin(); $('money').textContent = won(G.money) + ' · 오늘 ' + G.todayTrips + '회' + (cpm ? ' · 회사 +' + won(cpm) + '/분' : ''); }
     miniT -= dt; if (miniT <= 0) { miniT = .2; drawMini(); } drawCab(); }
   function dist(m) { return m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.round(m / 10) * 10 + ' m'; }
   function progress(t) { var ln = route.line, best = route.at, bd = 1e9; for (var i = Math.max(0, route.at - 10); i < Math.min(ln.length, route.at + 60); i++) { var d = Math.hypot(ln[i][0] - t.x, ln[i][1] - t.y); if (d < bd) { bd = d; best = i; } } route.at = best; route.off = bd; return route.cum[best]; }
@@ -228,5 +234,5 @@ window.RR = window.RR || {};
   addEventListener('keydown', function (e) { if (e.key === 'h' && !e.repeat) RR.audio && RR.audio.horn(true); }); addEventListener('keyup', function (e) { if (e.key === 'h') RR.audio && RR.audio.horn(false); });
   var sndLabel = function () { $('p-snd').textContent = '소리 · ' + (!RR.audio || RR.audio.isOn() ? '켬' : '끔'); }; setTimeout(sndLabel, 0);
   $('p-snd').addEventListener('click', function () { if (RR.audio) { RR.audio.setOn(!RR.audio.isOn()); sndLabel(); } });
-  RR.biz = { plainCost: function (v) { plainCost = v; }, findRoute: function (a, b) { if (!groups) buildGroups(); return findRoute(a, b); }, nearLane: function (x, y, hx, hy, r) { if (!groups) buildGroups(); return nearLane(x, y, hx, hy, r); }, pickDest: function (p) { return pickDest(p); }, G: G, fares: function () { return fares; }, occ: function () { return occ; }, route: function () { return route; }, dest: function () { return dest; }, play: play, board: board };
+  RR.biz = { save: function () { save(); }, back: function () { document.body.classList.remove('ingar'); openPause(); }, plainCost: function (v) { plainCost = v; }, findRoute: function (a, b) { if (!groups) buildGroups(); return findRoute(a, b); }, nearLane: function (x, y, hx, hy, r) { if (!groups) buildGroups(); return nearLane(x, y, hx, hy, r); }, pickDest: function (p) { return pickDest(p); }, G: G, fares: function () { return fares; }, occ: function () { return occ; }, route: function () { return route; }, dest: function () { return dest; }, play: play, board: board };
 })();

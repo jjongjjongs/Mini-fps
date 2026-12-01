@@ -393,7 +393,7 @@
   RR.rivers = rivers; RR.riverAt = riverAt; RR.ground = ground;
 
   // ---------- traffic ----------
-  var cars = [], taxi = { x: 0, y: 0, a: 0, v: 0, steer: 0, gas: 0, brake: 0, hp: 1, knocks: 0, fines: 0 }, T = 0, CL = 4.9;
+  var cars = [], taxi = { x: 0, y: 0, a: 0, v: 0, steer: 0, gas: 0, brake: 0, hp: 1, knocks: 0 }, T = 0, CL = 4.9;
   /* spacing: stopped, 2.5 m bumper to bumper; moving, that plus 1.5 s of travel (about the "two-second" headway drivers
      are taught, 도로교통법 제19조's safe distance); braking 3 m/s2 as a rule, up to 7 in an emergency */
   var GAP0 = 2.5, HEAD = 1.5, DEC = 3;
@@ -522,9 +522,11 @@
   // ---------- the taxi ----------
   var TL = MT.carSize('car', 'sedan').L, TW = MT.carSize('car', 'sedan').W, sigJs = junctions.filter(function (J) { return J.sig; });
   function taxiStep(dt) {
-    var g = ground(taxi.x, taxi.y), max = g === 128 ? 22 : 6;   // 80 km/h on the road, slowly off it
-    if (taxi.gas) taxi.v += 3.4 * taxi.gas * dt * (taxi.v < 0 ? 3 : 1);
-    if (taxi.brake) { if (taxi.v > .1) taxi.v -= 8 * taxi.brake * dt; else taxi.v = Math.max(-4, taxi.v - 2.5 * dt); }
+    /* the garage's parts (career.js): pull, brakes, top speed; on a wet road the brakes lose a third, worn tyres more */
+    var pf = RR.perf || {}, wet = 1 - (RR.rain || 0) * .35 * (pf.wet != null ? pf.wet : 1);
+    var g = ground(taxi.x, taxi.y), max = g === 128 ? 22 * (pf.top || 1) : 6;   // 80 km/h on the road, slowly off it
+    if (taxi.gas) taxi.v += 3.4 * (pf.acc || 1) * taxi.gas * dt * (taxi.v < 0 ? 3 : 1);
+    if (taxi.brake) { if (taxi.v > .1) taxi.v -= 8 * (pf.brake || 1) * wet * taxi.brake * dt; else taxi.v = Math.max(-4, taxi.v - 2.5 * dt); }
     if (!taxi.gas && !taxi.brake) taxi.v -= taxi.v * .08 * dt + Math.sign(taxi.v) * Math.min(Math.abs(taxi.v), .5 * dt);
     if (taxi.v > max) taxi.v -= Math.min(taxi.v - max, 6 * dt);
     var yaw = taxi.v * Math.tan(taxi.steer * .55) / 2.8; taxi.a += yaw * dt;   // a bicycle model: 2.8 m between the axles, 0.55 rad of lock
@@ -538,20 +540,7 @@
       for (var k = 0; k < 4; k++) { var A = axes[k], rA = TL / 2 * Math.abs(tu[0] * A[0] + tu[1] * A[1]) + TW / 2 * Math.abs(tv[0] * A[0] + tv[1] * A[1]), rB = lenOf(c) / 2 * Math.abs(nu[0] * A[0] + nu[1] * A[1]) + (c.wd || 1.86) / 2 * Math.abs(nv[0] * A[0] + nv[1] * A[1]), d = ex * A[0] + ey * A[1], ov = rA + rB - Math.abs(d); if (ov <= 0) { ax = null; break; } if (ov < best) { best = ov; ax = [A[0] * (d < 0 ? -1 : 1), A[1] * (d < 0 ? -1 : 1)]; } }
       if (ax) { hit = true; nx += ax[0] * best; ny += ax[1] * best; } });
     if (hit && Math.abs(taxi.v) > 3) { taxi.knocks++; RR.toast('쿵! 조심히 운전하세요'); }
-    /* the signal camera: going into a signal junction past the stop line, the light for the way the taxi goes (straight,
-       left or right - the right turn is free after a stop) is checked as it comes out; a red is a fine (a tenth of the
-       real 70,000 won, as in the main game) */
-    var inJ = null; for (var jj = 0; jj < sigJs.length; jj++) { var J2 = sigJs[jj]; if (Math.abs(J2.c[0] - nx) < J2.r && Math.abs(J2.c[1] - ny) < J2.r && Math.hypot(J2.c[0] - nx, J2.c[1] - ny) < J2.r * .8) { inJ = J2; break; } }
-    if (inJ && taxi.inJ !== inJ) { var bestL = null, bd = 9; inJ.in.forEach(function (L) { var e = L.pts[L.pts.length - 1], d = Math.hypot(e[0] - taxi.x, e[1] - taxi.y), hd = Math.sin(taxi.a) * L.hE[0] - Math.cos(taxi.a) * L.hE[1]; if (hd > .6 && d < bd) { bd = d; bestL = L; } }); taxi.entry = bestL ? { L: bestL, a: taxi.a, T: T } : null; }
-    if (!inJ && taxi.inJ && taxi.entry) { var da = ((taxi.a - taxi.entry.a + Math.PI * 3) % (Math.PI * 2)) - Math.PI, turn = Math.abs(da) > 2.4 ? 2 : da > .6 ? 1 : da < -.6 ? -1 : 0, EL = taxi.entry.L;
-      /* fines a tenth of the real ones, as in the main game: an illegal U-turn 60,000 won, the wrong lane for the way taken
-         (지정차로 / 진로) 30,000 won, a red light 70,000 won */
-      var lane = EL.allow || {}, key2 = turn === 2 ? 'U' : turn === 1 ? 'R' : turn === -1 ? 'L' : 'S';
-      if (turn === 2 && !EL.links.some(function (k) { return k.turn === 2; })) { taxi.fines++; RR.toast('불법 유턴 · 유턴할 수 없는 곳이에요 · 범칙금 6,000원'); }
-      else if (turn !== 1 && lightFor(EL, turn, taxi.entry.T) === 'R') { taxi.fines++; RR.toast(turn === 2 ? '유턴 신호위반 · 좌회전 신호일 때만 · 과태료 7,000원' : turn === -1 && EL.B.four ? '좌회전 신호위반 · 과태료 7,000원' : '신호위반 · 과태료 7,000원'); }
-      else if (turn !== 2 && !lane[key2] && EL.n > 1) { taxi.fines++; RR.toast('진로 위반 · ' + (key2 === 'L' ? '좌회전은 1차로에서' : key2 === 'R' ? '우회전은 맨 바깥 차로에서' : '좌회전 전용 차로에서 직진') + ' · 범칙금 3,000원'); }
-      taxi.entry = null; }
-    taxi.inJ = inJ;
+    /* no signal camera and no fines: the game does not charge for red lights, U-turns or lanes */
     if (hit) taxi.v *= .5;
     taxi.x = nx; taxi.y = ny;
   }
@@ -999,7 +988,9 @@
     for (var i = 0; i < 70; i++) { var c = { k: .8 + Math.random() * .35, id: i };   /* 70 cars round the taxi: fewer than the 160 before, so the game runs smoothly on a phone */ if (spawn(c, false)) { cars.push(c); carMesh.setColorAt(cars.length - 1, new THR.Color(CC[i % CC.length])); } }
     carMesh.castShadow = true;
     /* near the camera, the game's painted car models (cars.js: Sonata taxis, sedans, SUVs, light cars, buses, trucks) */
-    taxiMesh = MT.carModel('taxi', '#e8762c'); taxiMesh.children[taxiMesh.children.length - 1].visible = false; scene.add(taxiMesh);   // (the head-lamp beam: day)
+    taxiMesh = MT.carModel('taxi', '#e8762c'); taxiMesh.children[taxiMesh.children.length - 1].visible = false; scene.add(taxiMesh);
+    /* the taxi as the garage has it (career.js): its body, paint, lamp, wheels, tint */
+    RR.setTaxiLook = function (opt) { var vis = taxiMesh.visible; scene.remove(taxiMesh); taxiMesh = MT.carModel('taxi', '#e8762c', null, opt); taxiMesh.children[taxiMesh.children.length - 1].visible = false; taxiMesh.visible = vis; scene.add(taxiMesh); };   // (the head-lamp beam: day)
     cars.forEach(function (c, i) { var r = (c.id * 2654435761 >>> 0) % 100; c.kind = r < 5 ? 'bus' : r < 12 ? 'truck' : r < 30 ? 'taxi' : 'car'; c.col = c.kind === 'bus' ? (r % 2 ? '#3b9b48' : '#2f6fc0') : c.kind === 'truck' ? '#2f5fae' : c.kind === 'taxi' ? (r % 5 ? '#d9dde0' : '#e8762c') : CC[r % CC.length]; c.body = ['sedan', 'sedan', 'suv', 'suv', 'small'][r % 5]; c.len = MT.carSize(c.kind === 'taxi' ? 'car' : c.kind, c.body).L; c.wd = MT.carSize(c.kind === 'taxi' ? 'car' : c.kind, c.body).W; c.k *= c.kind === 'bus' || c.kind === 'truck' ? .85 : 1; carMesh.setColorAt(i, new THR.Color(c.col)); });
   }
   RR.cars = cars; RR.lanes = lanes; RR.links = links; RR.junctions = junctions; RR.segs = segs; RR.taxi = taxi; RR.ground = ground; RR.roadAt = roadAt; RR.posOn = posOn; RR.D = D; RR.LW = LW; RR.scene = function () { return scene; }; RR.camMode = function () { return camMode; }; RR.camera = function () { return cam; };
@@ -1046,7 +1037,7 @@
   function frame(now) { requestAnimationFrame(frame); var dt = Math.min(.05, (now - (last || now)) / 1000); last = now; dynRes((now - (RR._lastRaw || now)) / 1000); RR._lastRaw = now; if (RR.waterTex) RR.waterTex.offset.x -= dt * .05; if (RR.riverTex) RR.riverTex.offset.x -= dt * .02; RR.clock = (RR.clock + dt) % 1440; RR.rain += Math.max(-dt * .2, Math.min(dt * .2, RR.rainTo - RR.rain)); if (NM.wind) { NM.wind.value += dt; NM.gust.value = .3 + RR.rain * .7; } if (scene) { light(); updRain(dt); } if (!RR.paused) RR.step(dt);
     var zero = new THR.Vector3(0, 0, 0), cpos = cam.position;
     cars.forEach(function (c, k) { var q = c.q || posOn(c.p, c.s), near = Math.hypot(q.x - cpos.x, q.y - cpos.z) < 140;
-      if (near && !c.m) { c.m = MT.carModel(c.kind, c.col, c.body); if (c.m.children.length > 2) c.m.children[c.m.children.length - 1].visible = false; scene.add(c.m); }
+      if (near && !c.m) { c.m = MT.carModel(c.kind, c.col, c.body, c.opt);   /* c.opt: one of the player's company's taxis (career.js) */ if (c.m.children.length > 2) c.m.children[c.m.children.length - 1].visible = false; scene.add(c.m); }
       if (!near && c.m) { scene.remove(c.m); c.m = null; }
       if (c.m) { c.m.position.set(q.x, 0, q.y); c.m.rotation.y = Math.atan2(-q.hx, -q.hy); mt.compose(zero, qt.identity(), zero); }
       else { qt.setFromAxisAngle(up, Math.atan2(q.hx, q.hy)); mt.compose(new THR.Vector3(q.x, 0, q.y), qt, new THR.Vector3((c.wd || 1.86) / 1.8, c.kind === 'bus' ? 2 : 1, lenOf(c) / 4.5)); }   /* the far box the car's own size (it is drawn 1.8 x 4.5 m) */ carMesh.setMatrixAt(k, mt); }); carMesh.count = cars.length; carMesh.instanceMatrix.needsUpdate = true;
