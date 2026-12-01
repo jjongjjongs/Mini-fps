@@ -330,12 +330,49 @@
   RR.ribJs = function () { return junctions.filter(function (J) { return J.ribs; }).map(function (J) { return J.c; }); };
   var paved = function (J) { return J.hull.length > 2 && !J.ribs; };
 
+  /* ---------- a building never stands on a road ----------
+     OSM's footprints and its road lines are drawn by different people from different photographs, and in the old streets
+     (Jongno's alleys, Euljiro, Seochon) a footprint often reaches over the asphalt as the game lays it out, though the
+     lanes were already narrowed to the buildings above. So the rule is kept by cutting: no part of a building may lie on
+     a road's carriageway (and 0.8 m beyond its edge) or on a paved junction. Each footprint that does loses exactly that
+     part - the carriageway is taken a stretch at a time as a rectangle (the junction as its hull), and the footprint minus
+     a convex shape is the pieces outside each of its edges in turn, so a building across a road keeps both sides. Roads
+     in a tunnel or through a building (building_passage) are left alone. */
+  (function () {
+    var M = .8, CELL = 30, H = {}, shapes = [];   /* 0.8 m: the kerb and a strip of footway at least */
+    var clipHP = function (P, nx, ny, c) { var out = []; for (var i = 0; i < P.length; i++) { var A = P[i], B = P[(i + 1) % P.length], da = A[0] * nx + A[1] * ny - c, db = B[0] * nx + B[1] * ny - c; if (da >= 0) out.push(A); if ((da >= 0) !== (db >= 0)) { var t = da / (da - db); out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); } } return out; };
+    var area = function (P) { return P.length < 3 ? 0 : Math.abs(ringArea(P)); };
+    /* a convex shape: its corners and, for each edge, the inward normal and offset */
+    var convex = function (C) { var cx0 = 0, cy0 = 0; C.forEach(function (p) { cx0 += p[0]; cy0 += p[1]; }); cx0 /= C.length; cy0 /= C.length; var E = [], x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (var i = 0; i < C.length; i++) { var A = C[i], B = C[(i + 1) % C.length], l = len2(A, B); if (l < .01) continue; var nx = -(B[1] - A[1]) / l, ny = (B[0] - A[0]) / l; if ((cx0 - A[0]) * nx + (cy0 - A[1]) * ny < 0) { nx = -nx; ny = -ny; } E.push([nx, ny, A[0] * nx + A[1] * ny]); }
+      C.forEach(function (p) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }); return { E: E, bb: [x0, y0, x1, y1] }; };
+    var add = function (C) { var c = convex(C); if (c.E.length < 3) return; var n = shapes.length; shapes.push(c); for (var i = Math.floor(c.bb[0] / CELL); i <= Math.floor(c.bb[2] / CELL); i++) for (var j = Math.floor(c.bb[1] / CELL); j <= Math.floor(c.bb[3] / CELL); j++) (H[i + ',' + j] = H[i + ',' + j] || []).push(n); };
+    var strip = function (pts, hw) { for (var i = 1; i < pts.length; i++) { var a = pts[i - 1], b = pts[i], L = len2(a, b); if (L < .05) continue; var ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, nx = -uy, ny = ux, ex = Math.min(hw, 2);   /* each stretch a little longer, so the stretches overlap at a bend */
+        add([[a[0] - ux * ex + nx * hw, a[1] - uy * ex + ny * hw], [b[0] + ux * ex + nx * hw, b[1] + uy * ex + ny * hw], [b[0] + ux * ex - nx * hw, b[1] + uy * ex - ny * hw], [a[0] - ux * ex - nx * hw, a[1] - uy * ex - ny * hw]]); } };
+    segs.forEach(function (s) { if (!s.r.tn) strip(s.pts, s.w / 2 + M); });
+    junctions.forEach(function (J) { if (J.ribs) J.ribs.forEach(function (pts) { strip(pts, LW * .8 + M); }); else if (paved(J)) { var hh = hull(J.hull.map(function (p) { return [p[0], p[1]]; })), mx = 0, my = 0; hh.forEach(function (p) { mx += p[0]; my += p[1]; }); mx /= hh.length; my /= hh.length; add(hh.map(function (p) { var l = Math.hypot(p[0] - mx, p[1] - my) || 1; return [p[0] + (p[0] - mx) / l * M, p[1] + (p[1] - my) / l * M]; })); } });   /* the hull and M round it */
+    var minus = function (P, c) { var inside = P; for (var k = 0; k < c.E.length && inside.length > 2; k++) inside = clipHP(inside, c.E[k][0], c.E[k][1], c.E[k][2]); if (area(inside) < .3) return null;   /* it does not reach in */
+      var out = [], rest = P; c.E.forEach(function (e) { if (rest.length < 3) return; var o = clipHP(rest, -e[0], -e[1], -e[2]); if (area(o) >= 1) out.push(o); rest = clipHP(rest, e[0], e[1], e[2]); }); return out; };
+    var nb = [], cut = 0, lost = 0;
+    D.blds.forEach(function (b) { if (b.k === 'roof' && !(b.h > 9)) { nb.push(b); return; }   // a canopy stands over the road on posts
+      var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; b.p.forEach(function (p) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); });
+      var seen = {}, cand = []; for (var i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (var j = Math.floor(y0 / CELL); j <= Math.floor(y1 / CELL); j++) (H[i + ',' + j] || []).forEach(function (n) { if (seen[n]) return; seen[n] = 1; var c = shapes[n]; if (c.bb[0] < x1 && c.bb[2] > x0 && c.bb[1] < y1 && c.bb[3] > y0) cand.push(c); });
+      var polys = [b.p.map(function (p) { return [p[0], p[1]]; })], changed = false, a0 = area(polys[0]);
+      cand.forEach(function (c) { var next = []; polys.forEach(function (P) { var r = minus(P, c); if (r === null) next.push(P); else { changed = true; r.forEach(function (q) { next.push(q); }); } }); polys = next; });
+      if (!changed) { nb.push(b); return; } cut++;
+      polys = polys.filter(function (P) { return area(P) >= 4; }); if (!polys.length) { lost++; return; }
+      var big = polys.reduce(function (m, P) { return area(P) > area(m) ? P : m; }, polys[0]);
+      polys.forEach(function (P) { var c2 = {}; for (var k in b) c2[k] = b[k]; c2.p = P; c2.cut = 1; if (P !== big) c2.nm = ''; nb.push(c2); }); });
+    D.blds = nb; RR.bldCut = { cut: cut, gone: lost };
+  })();
+
   // ---------- the ground: what is solid, what is road (a 1 m raster for the taxi) ----------
   var GW = D.w, GH = D.h, cv = document.createElement('canvas'); cv.width = GW; cv.height = GH; var cx = cv.getContext('2d');
   cx.fillStyle = 'rgb(255,0,0)'; cx.fillRect(0, 0, GW, GH); cx.lineCap = 'round'; cx.lineJoin = 'round';
+  /* buildings first, the roads over them: whatever is left, a road is always open to drive */
+  cx.fillStyle = 'rgb(0,0,0)'; D.blds.forEach(function (b) { if (b.k === 'roof' && !(b.h > 9)) return; cx.beginPath(); b.p.forEach(function (p, i) { if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }); cx.closePath(); cx.fill(); });
   segs.forEach(function (s) { cx.strokeStyle = 'rgb(128,0,0)'; cx.lineWidth = s.w + .6; cx.beginPath(); s.pts.forEach(function (p, i) { if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }); cx.stroke(); });
   junctions.forEach(function (J) { if (J.ribs) J.ribs.forEach(function (pts) { cx.strokeStyle = 'rgb(128,0,0)'; cx.lineWidth = LW * 1.6; cx.beginPath(); pts.forEach(function (p, i) { if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }); cx.stroke(); }); if (paved(J)) { cx.fillStyle = 'rgb(128,0,0)'; cx.beginPath(); J.hull.forEach(function (p, i) { if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }); cx.closePath(); cx.fill(); } });
-  cx.fillStyle = 'rgb(0,0,0)'; D.blds.forEach(function (b) { if (b.k === 'roof' && !(b.h > 9)) return; cx.beginPath(); b.p.forEach(function (p, i) { if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }); cx.closePath(); cx.fill(); });
   var ras = cx.getImageData(0, 0, GW, GH).data; cv = null;
   function ground(x, y) { x = Math.floor(x); y = Math.floor(y); if (x < 0 || y < 0 || x >= GW || y >= GH) return 0; return ras[(y * GW + x) * 4]; }   // 0 building / outside, 128 road, 255 open ground
   // nearest road name (spatial hash of segment points every 6 m)
@@ -1053,7 +1090,9 @@
     if (RR.onFrame) RR.onFrame(dt);   /* the game (biz.js): fares, the meter, the route, the title's camera */
     var hx = Math.sin(taxi.a), hy = -Math.cos(taxi.a);
     if (camMode === 'free' && freeP) { cam.position.set(freeP[0][0], freeP[0][1], freeP[0][2]); cam.lookAt(freeP[1][0], freeP[1][1], freeP[1][2]); }
-    else if (camMode === 'chase') { var cpx = taxi.x - hx * 10, cpz = taxi.y - hy * 10; if (camSnap) { cam.position.set(cpx, 4.4, cpz); camSnap = false; } else cam.position.lerp(new THR.Vector3(cpx, 4.4, cpz), Math.min(1, dt * 6)); cam.lookAt(taxi.x + hx * 6, 1.4, taxi.y + hy * 6); }
+    else if (camMode === 'chase') { /* the camera never goes into a building: in a narrow street it comes in closer behind the taxi, and a little higher */
+      var cb = 10; for (var cd = 1.5; cd <= 10; cd += .5) { var gx = taxi.x - hx * cd, gy = taxi.y - hy * cd; if (ground(gx, gy) === 0 || ground(gx + hy * 1.2, gy - hx * 1.2) === 0 || ground(gx - hy * 1.2, gy + hx * 1.2) === 0) { cb = Math.max(3, cd - 1.5); break; } }
+      camBack += (cb - camBack) * Math.min(1, dt * (cb < camBack ? 12 : 2)); var cpx = taxi.x - hx * camBack, cpz = taxi.y - hy * camBack; if (camSnap) { cam.position.set(cpx, 4.4, cpz); camSnap = false; } else cam.position.lerp(new THR.Vector3(cpx, 4.4 + (10 - camBack) * .25, cpz), Math.min(1, dt * 6)); cam.lookAt(taxi.x + hx * 6, 1.4, taxi.y + hy * 6); }
     else { cam.position.set(taxi.x + hx * .2 + hy * .37, 1.25, taxi.y + hy * .2 - hx * .37); cam.lookAt(taxi.x + hx * 30 + hy * .37, 1, taxi.y + hy * 30 - hx * .37); }   /* the driver's seat: on the left (Korea drives on the right; the wheel is on the left), looking straight ahead */
     if (NM.camP) { if (camMode === 'chase') { NM.camP.value.copy(cam.position); NM.tgtP.value.set(taxi.x, 1.2, taxi.y); } else NM.camP.value.set(0, -999, 0), NM.tgtP.value.set(0, -999, 0); }
     ren.render(scene, cam);
@@ -1071,7 +1110,7 @@
     taxi.x = q.x; taxi.y = q.y; taxi.a = Math.atan2(q.hx, -q.hy); RR.start0 = [q.x, q.y]; try { sessionStorage.removeItem('minitaxi.region'); } catch (e) {}   /* a big road near the region's middle, not at its edge */
     cam.position.set(taxi.x, 5, taxi.y + 10); requestAnimationFrame(frame); RR.ready = true; }
   RR.setCam = function (m) { if (m === 'chase' && camMode !== 'chase') camSnap = true; camMode = m; };   /* back to the chase view: straight behind the taxi, no glide from the driver's seat */
-  var camSnap = true;
+  var camSnap = true, camBack = 10;
   var freeP = null; RR.freeCam = function (pos, look) { freeP = [pos, look]; };   // a fixed camera (for pictures)
   addEventListener('resize', function () { if (!ren) return; ren.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); });
   start();

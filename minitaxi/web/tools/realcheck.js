@@ -14,7 +14,7 @@ const OUT = process.argv[2], SIM = +(process.argv[3] || 600);
   const geo = await pg.evaluate(() => {
     const D = window.OSMDATA, R = {};
     const cv = document.createElement('canvas'); cv.width = D.w; cv.height = D.h; const x = cv.getContext('2d'); x.fillStyle = '#000';
-    D.blds.forEach(b => { x.beginPath(); b.p.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath(); x.fill(); });
+    D.blds.forEach(b => { if (b.k === 'roof' && !(b.h > 9)) return; x.beginPath(); b.p.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath(); x.fill(); });
     const bd = x.getImageData(0, 0, D.w, D.h).data, isB = (X, Y) => { X = Math.floor(X); Y = Math.floor(Y); return X >= 0 && Y >= 0 && X < D.w && Y < D.h && bd[(Y * D.w + X) * 4 + 3] > 128; };
     const dl = (X, Y, pts) => { let m = 1e9; for (let i = 1; i < pts.length; i++) { const p = pts[i - 1], q = pts[i], dx = q[0] - p[0], dy = q[1] - p[1], l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((X - p[0]) * dx + (Y - p[1]) * dy) / l2)); m = Math.min(m, Math.hypot(p[0] + dx * t - X, p[1] + dy * t - Y)); } return m; };
     const where = {}, note = (k, p) => { const w = where[k] = where[k] || []; if (w.length < 8 && !w.some(q => Math.hypot(q[0] - p[0], q[1] - p[1]) < 30)) w.push(p.map(Math.round)); };
