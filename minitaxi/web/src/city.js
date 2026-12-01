@@ -234,6 +234,8 @@
     // a town's avenues that end at its cell edge run on to the trunk road
     C.roads.slice().forEach(function (rd) { if (rd.kind !== 'art' || rd.c % TN === 0) return; var lo = Math.floor(rd.a / TN) * TN, hi = lo + TN;
       if (rd.a <= lo + 1 && lo > 0) road(rd.axis, rd.c, lo - 3, lo + 1, rd.L, rd.sw, 'link'); if (rd.b >= hi - 2 && hi < N) road(rd.axis, rd.c, hi - 2, hi + 3, rd.L, rd.sw, 'link'); });
+    /* the expressways (highway.js): the streets Jayu-ro comes down onto, and no building or wood under a deck */
+    if (MT.hw) { MT.hw.layout(TN).forEach(function (r) { road(r[0], r[1], r[2], r[3], 2, 2, 'art'); }); MT.hw.footprint(N).forEach(function (i) { if (t[i] === T.BLD || t[i] === T.FOREST) t[i] = T.GRASS; }); }
     // buildings and things the new roads ran over go
     var onRoad = function (x, y) { var c = at(x, y); return c === T.ROAD || c === T.WALK || c === T.BRIDGE; };
     C.blds = C.blds.filter(function (b) { for (var yy = b.y; yy < b.y + b.d; yy++) for (var xx = b.x; xx < b.x + b.w; xx++) if (t[yy * N + xx] !== T.BLD) { for (yy = b.y; yy < b.y + b.d; yy++) for (xx = b.x; xx < b.x + b.w; xx++) if (t[yy * N + xx] === T.BLD) t[yy * N + xx] = T.GRASS; return false; } return true; });

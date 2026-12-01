@@ -20,7 +20,7 @@
 
   MT.start = function (save) {
     C = MT.prepare(); makeSprites();
-    var p = G.car = { x: C.garage.x, y: C.garage.y, a: C.garage.a || 0, v: 0, ra: C.garage.a || 0, occ: null, hp: 1 };
+    var p = G.car = { x: C.garage.x, y: C.garage.y, a: C.garage.a || 0, v: 0, ra: C.garage.a || 0, occ: null, hp: 1, z: 0, hw: null }; if (MT.hw) MT.hw.cars = [];
     if (save) { G.money = save.money || 0; G.trips = save.trips || 0; G.fuel = save.fuel == null ? 1 : save.fuel; G.clock = save.clock || 7 * 60; G.km = save.km || 0; }
     if (MT.career) MT.career.begin(save && save.career);   /* the shift, the month, the garage */
     G.npcs = []; G.peds = []; G.fares = []; G.drop = null; G.route = null; G.routeT = 0;
@@ -52,6 +52,10 @@
     var bex = b.d % 2 ? b.len / 2 : halfW(b), bey = b.d % 2 ? halfW(b) : b.len / 2; return Math.abs(ax - b.x) < aex + bex + m && Math.abs(ay - b.y) < aey + bey + m; }
   function laneDir(x, y) { var i = y * N + x, h = C.hdir[i], v = C.vdir[i], o = []; if (h > 0) o.push(1); if (h < 0) o.push(3); if (v < 0) o.push(0); if (v > 0) o.push(2); return o; }
   function okIn(x, y, d) { if (x < 0 || y < 0 || x >= N || y >= N) return false; var o = laneDir(x, y); return o.indexOf(d) >= 0 || (o.length && C.mark[y * N + x]); }
+  function mkCar() {   // a car for the expressway (highway.js places it)
+    var roll = Math.random(), kind = roll < .05 ? 'bus' : roll < .16 ? 'truck' : roll < .3 ? 'taxi' : 'car', col = kind === 'bus' ? '#2f6fc0' : kind === 'truck' ? '#2f5fae' : kind === 'taxi' ? '#d9dde0' : NPC_COL[(Math.random() * NPC_COL.length) | 0];
+    var body = kind === 'car' ? ['sedan', 'sedan', 'suv', 'suv', 'small'][(Math.random() * 5) | 0] : null; return { id: ++npcId, x: 0, y: 0, d: 0, v: 0, max: 4 + Math.random(), kind: kind, col: col, body: body, ra: 0, turn: null, len: MT.view.carLen(kind, body) / TILE_M, wait: 0 };
+  }
   function spawnNpc(any) {
     var p = G.car, tries = 0;
     while (tries++ < 200) {
@@ -87,7 +91,7 @@
     for (var i = 0; i < G.npcs.length; i++) { var o = G.npcs[i]; if (o === n) continue; var id = C.jid[Math.floor(o.y) * N + Math.floor(o.x)];
       if (id === J.id && (o.v < .4 || !J.sig)) return false;
       if (n.turn === 0 && o.d === n.d && Math.abs((o.x - ex) * fy - (o.y - ey) * fx) < .6 && Math.abs((o.x - ex) * fx + (o.y - ey) * fy) < 1.2 + o.len / 2 && o.v < .6) return false; }
-    var p = G.car; return C.jid[Math.floor(p.y) * N + Math.floor(p.x)] !== J.id || Math.abs(p.v) > .4;
+    var p = G.car; return p.z > 2 || C.jid[Math.floor(p.y) * N + Math.floor(p.x)] !== J.id || Math.abs(p.v) > .4;
   }
   function rightPeds(n, J) {
     var exitArm = 'nesw'[(n.d + 1) % 4], nearArm = 'swne'[n.d], s2 = J.sig ? sigOf(J) : null;
@@ -100,7 +104,7 @@
     var od = (n.d + 2) % 4, fx = DX[od], fy = DY[od], hw = (J.x1 - J.x0 + 1) / 2 + .8;
     var near = function (x, y, v) { var along = (J.cx - x) * fx + (J.cy - y) * fy, side = Math.abs((J.cx - x) * fy - (J.cy - y) * fx); return side < hw && along > -hw && along < hw + 1 + v * 2.2 && v > .2; };
     for (var i = 0; i < G.npcs.length; i++) { var o = G.npcs[i]; if (o === n || o.d !== od || o.turn === -1) continue; if (near(o.x, o.y, o.v)) return true; }
-    var p = G.car, pd = ((Math.round(p.a / (Math.PI / 2)) % 4) + 4) % 4; return pd === od && near(p.x, p.y, Math.abs(p.v));
+    var p = G.car, pd = ((Math.round(p.a / (Math.PI / 2)) % 4) + 4) % 4; return !(p.z > 2) && pd === od && near(p.x, p.y, Math.abs(p.v));
   }
   /* which lane a car is in, by its neighbours: 'inner' by the centre line, 'outer' by the kerb, 'only' on a one-lane road */
   function sameDir(x, y, d) { if (x < 0 || y < 0 || x >= N || y >= N) return false; var i = y * N + x, h = C.hdir[i], v = C.vdir[i]; return (d === 1 && h > 0) || (d === 3 && h < 0) || (d === 0 && v < 0) || (d === 2 && v > 0); }
@@ -162,16 +166,16 @@
     // anything in front of it, in its lane, within 1.6 tiles: other cars, the taxi, a person crossing
     var fx = DX[n.d], fy = DY[n.d];
     for (i = 0; i < G.npcs.length; i++) { o = G.npcs[i]; if (o === n || o.d !== n.d) continue; var ax = o.x - n.x, ay = o.y - n.y, along = ax * fx + ay * fy, side = Math.abs(ax * fy - ay * fx); if (along > 0 && along < ahead && side < .6) ahead = along - (o.len + n.len) / 2; } if (ahead < _w) { _w = ahead; n.why = 'lane'; }
-    var p = G.car, px = p.x - n.x, py = p.y - n.y, pal = px * fx + py * fy; if (!G.ghost && pal > 0 && Math.abs(px * fy - py * fx) < .7) ahead = Math.min(ahead, pal - n.len / 2 - .6); if (ahead < _w) { _w = ahead; n.why = 'taxiLane'; }
+    var p = G.car, px = p.x - n.x, py = p.y - n.y, pal = px * fx + py * fy, up = p.z > 2; if (!G.ghost && !up && pal > 0 && Math.abs(px * fy - py * fx) < .7) ahead = Math.min(ahead, pal - n.len / 2 - .6); if (ahead < _w) { _w = ahead; n.why = 'taxiLane'; }
     /* any car whose body lies across the path just ahead (turning cars in a junction, a car nosing out): wait for it. When
        two would each wait for the other, the older one goes. The taxi is always waited for. */
     for (i = 0; i < G.npcs.length; i++) { o = G.npcs[i]; if (o === n || Math.abs(o.x - n.x) > 3.5 || Math.abs(o.y - n.y) > 3.5) continue;
       for (var st = .2; st <= 1.01; st += .4) if (boxHit(n, st, o, .06)) { if (!(boxHit(o, .6, n, .06) && n.id < o.id)) ahead = Math.min(ahead, st - .2); break; } } if (ahead < _w) { _w = ahead; n.why = 'box'; }
     var tb = { x: p.x, y: p.y, d: Math.abs(Math.sin(p.a)) > .7 ? 1 : 0, len: TAXI_L, hw: TAXI_W / 2 };
-    if (!G.ghost) for (var st2 = .2; st2 <= 1.01; st2 += .4) if (boxHit(n, st2, tb, .1)) { ahead = Math.min(ahead, st2 - .2); break; } if (ahead < _w) { _w = ahead; n.why = 'taxiBox'; }
+    if (!G.ghost && !up) for (var st2 = .2; st2 <= 1.01; st2 += .4) if (boxHit(n, st2, tb, .1)) { ahead = Math.min(ahead, st2 - .2); break; } if (ahead < _w) { _w = ahead; n.why = 'taxiBox'; }
     /* turning in a junction, it looks where it is turning, not only straight on: the taxi crossing that way, or nearby in the
        box (say, turning left from the other side at the same time), and it waits */
-    if (!G.ghost && n.turn && !n.turned && n.cmt != null && C.jid[cy * N + cx] === n.cmt) { var tdir = (n.d + (n.turn === -1 ? 3 : 1)) % 4, gx = cx + .5 + fx, gy = cy + .5 + fy;
+    if (!G.ghost && !up && n.turn && !n.turned && n.cmt != null && C.jid[cy * N + cx] === n.cmt) { var tdir = (n.d + (n.turn === -1 ? 3 : 1)) % 4, gx = cx + .5 + fx, gy = cy + .5 + fy;
       var ph = { x: gx, y: gy, d: tdir, len: n.len, kind: n.kind, body: n.body, hw: halfW(n) };
       var tcl = (p.x - n.x) * fx + (p.y - n.y) * fy;
       if ((boxHit(ph, .2, tb, .12) || boxHit(ph, .7, tb, .12) || (Math.hypot(p.x - n.x, p.y - n.y) < 1.4 && tcl > -.3))) { ahead = Math.min(ahead, Math.max(0, tcl - TAXI_L / 2 - n.len / 2 - .1)); if (ahead < _w) { _w = ahead; n.why = 'taxiTurn'; } } }
@@ -206,6 +210,7 @@
         if (nxt.length) nd = nxt[0]; else if (alt.length) nd = alt[0]; else n.dead = true;
       }
       if (nd !== n.d) { n.x = cx + .5; n.y = cy + .5; n.d = nd; if (inJ) n.turned = true; }   /* one turn per junction (a second would be a U-turn) */
+      if (MT.hw && !n.fleet) { var he = MT.hw.entries[cx + ',' + cy + ',' + n.d]; if (he && Math.random() < he.p) n.toHw = he.path; }   /* up an on ramp (highway.js) */
       if (!inJ && n.wasJ) { n.turn = null; n.cmt = null; n.turned = false; } n.wasJ = inJ;   /* the turn chosen on the approach is kept until the junction is crossed */
     }
     var ta = n.d * Math.PI / 2, da = ((ta - n.ra + Math.PI * 3) % (Math.PI * 2)) - Math.PI; n.ra += da * Math.min(1, dt * 9);
@@ -274,7 +279,7 @@
   // ---- the taxi ----
   var MAXV = 4.4, ACC = 2.6, BRK = 7, DRAG = .25;   /* 4.4 tiles/s = 22 m/s, about 80 km/h */
   function updCar(dt) {
-    var p = G.car, c = at(p.x, p.y), rough = c === T.GRASS || c === T.FIELD || c === T.PATH, walk = c === T.WALK, max = rough ? 1.4 : walk ? 2.2 : MAXV;
+    var p = G.car, c = at(p.x, p.y), rough = c === T.GRASS || c === T.FIELD || c === T.PATH, walk = c === T.WALK, max = p.hw ? Math.max(MAXV, p.hw.limit || MAXV) : rough ? 1.4 : walk ? 2.2 : MAXV;   /* 100 km/h on the ring (highway.js) */
     if (G.fuel <= 0) input.gas = 0;
     if (input.gas) p.v += ACC * input.gas * dt * (p.v < 0 ? 3 : 1);
     G.braking = !!input.brake && p.v > .05;
@@ -285,12 +290,15 @@
     var turn = input.steer * 2.3 * MT.clamp(p.v / 1.2, -1, 1); p.a += turn * dt;
     var dx = Math.sin(p.a) * p.v * dt, dy = -Math.cos(p.a) * p.v * dt, hit = false; G.hitBy = null;
     var corners = function (x, y) { var s = Math.sin(p.a), co = Math.cos(p.a), out = []; [[-.26, -.52], [.26, -.52], [-.26, .52], [.26, .52]].forEach(function (q) { out.push([x + q[0] * co - q[1] * s, y + q[0] * s + q[1] * co]); }); return out; };
-    var nx = p.x + dx, ny = p.y + dy; if (corners(nx, ny).some(function (q) { return blocked(q[0], q[1]); })) { hit = true; if (!corners(nx, p.y).some(function (q) { return blocked(q[0], q[1]); })) ny = p.y; else if (!corners(p.x, ny).some(function (q) { return blocked(q[0], q[1]); })) nx = p.x; else { nx = p.x; ny = p.y; } }
+    var nx = p.x + dx, ny = p.y + dy; if (!p.hw && corners(nx, ny).some(function (q) { return blocked(q[0], q[1]); })) { hit = true; if (!corners(nx, p.y).some(function (q) { return blocked(q[0], q[1]); })) ny = p.y; else if (!corners(p.x, ny).some(function (q) { return blocked(q[0], q[1]); })) nx = p.x; else { nx = p.x; ny = p.y; } }
     /* other cars are boxes their own size, turned their own way, and so is the taxi (separating-axis test): the taxi is
        pushed out along the axis of least overlap. A head-on or rear contact stops it; a scrape along a side barely slows it,
        so brushing past a car in the next lane or a bus beside it never leaves it stuck. */
+    /* up on an expressway: its barriers instead of the ground's walls; the cars up there instead of the street's */
+    if (MT.hw) { var hr = MT.hw.drive(p, nx, ny); if (hr.hit) { hit = true; G.hitBy = { n: null, ov: 0 }; } nx = hr.x; ny = hr.y; }
+    var others = p.hw ? MT.hw.cars.filter(function (n) { return Math.abs((n.z || 0) - p.z) < 2.2; }) : p.z > 1 ? [] : G.npcs;
     var tu = [Math.sin(p.a), -Math.cos(p.a)], tv = [Math.cos(p.a), Math.sin(p.a)], THL = TAXI_L / 2, THW = TAXI_W / 2, hard = false;
-    for (var i = 0; i < G.npcs.length; i++) { var n = G.npcs[i], ex = nx - n.x, ey = ny - n.y; if (ex * ex + ey * ey > 9) continue;
+    for (var i = 0; i < others.length; i++) { var n = others[i], ex = nx - n.x, ey = ny - n.y; if (ex * ex + ey * ey > 9) continue;
       var nu = [Math.sin(n.ra), -Math.cos(n.ra)], nv = [Math.cos(n.ra), Math.sin(n.ra)], nhl = n.len / 2, nhw = halfW(n), best = 1e9, ax = null, axes = [tu, tv, nu, nv], k;
       for (k = 0; k < 4; k++) { var A = axes[k], rA = THL * Math.abs(tu[0] * A[0] + tu[1] * A[1]) + THW * Math.abs(tv[0] * A[0] + tv[1] * A[1]), rB = nhl * Math.abs(nu[0] * A[0] + nu[1] * A[1]) + nhw * Math.abs(nv[0] * A[0] + nv[1] * A[1]), dd = ex * A[0] + ey * A[1], ov = rA + rB - Math.abs(dd);
         if (ov <= 0) { ax = null; best = -1; break; } if (ov < best) { best = ov; ax = [A[0] * (dd < 0 ? -1 : 1), A[1] * (dd < 0 ? -1 : 1)]; } }
@@ -318,8 +326,10 @@
     weather(dt);
     G.sigT = (G.sigT || 0) + dt; sigStep++; G.nearFare = nearestFare();
     var p = G.car, moved = G.ghost ? 0 : updCar(dt), i;   /* G.ghost: the tycoon view, where nobody drives the player's taxi */
-    if (!G.ghost) redLight(p);
-    G.npcs.forEach(function (n) { updNpc(n, dt); }); G.npcs = G.npcs.filter(function (n) { return !n.dead; }); for (var sn = 0; G.npcs.length < 70 && sn < 3; sn++) spawnNpc(G.npcs.length < 42);   /* a few tries a step: where there is no room the count may stay short, never a hang */
+    if (!G.ghost && !p.hw) redLight(p);
+    G.npcs.forEach(function (n) { updNpc(n, dt); }); G.npcs = G.npcs.filter(function (n) { return !n.dead; });
+    if (MT.hw) { var up = G.npcs.filter(function (n) { return n.toHw; }); if (up.length) { G.npcs = G.npcs.filter(function (n) { return !n.toHw; }); up.forEach(function (n) { var pth = n.toHw; n.toHw = null; MT.hw.adopt(n, pth, 0); }); }
+      MT.hw.step(dt, G, mkCar).forEach(function (n) { G.npcs.push(n); }); } for (var sn = 0; G.npcs.length < 70 && sn < 3; sn++) spawnNpc(G.npcs.length < 42);   /* a few tries a step: where there is no room the count may stay short, never a hang */
     G.peds.forEach(function (q) { updPed(q, dt); }); G.peds = G.peds.filter(function (q) { return !q.dead; }); for (sn = 0; G.peds.length < PEDS && sn < 3; sn++) spawnPed(G.peds.length < PEDS * .6);   /* thinned out (a jump across the map): fill in close by too */
     // fares wait a couple of minutes, then give up
     G.fares.forEach(function (f) { f.t += dt; f.life -= dt; }); G.fares = G.fares.filter(function (f) { return f.life > 0 && Math.hypot(f.x - p.x, f.y - p.y) < 60; });
@@ -327,7 +337,7 @@
     var spd = Math.abs(p.v);
     if (!p.occ) {
       var near = null; G.fares.forEach(function (f) { if (Math.hypot(f.x - p.x, f.y - p.y) < 1.9) near = f; });
-      if (near && spd < .35) { near.board = (near.board || 0) + dt; if (near.board > .8) board(near); } else if (near) toastOnce('천천히 멈추면 손님이 탑니다', 1.2);
+      if (near && spd < .35 && !(p.z > 1)) { near.board = (near.board || 0) + dt; if (near.board > .8) board(near); } else if (near) toastOnce('천천히 멈추면 손님이 탑니다', 1.2);
     } else {
       var o = p.occ, m = moved * TILE_M * SCALE, kmh = spd * TILE_M * 3.6;
       o.dist += m; o.secs += dt * SCALE; if (kmh < FARE.slowKmh) o.slow += dt * SCALE;
@@ -337,7 +347,7 @@
       var outside = C.inSeoul && !C.inSeoul(p.x, p.y); if (outside && !o.out) { o.out = true; toastOnce('서울 시계를 벗어났어요 · 시계외 할증 20%', 3); }
       if (o.steps0 == null) { o.steps0 = 0; o.acc = 0; } if (steps > o.steps0) { o.acc += (steps - o.steps0) * FARE.step * (1 + (outside ? Math.min(.6, o.sur + .2) : o.sur)); o.steps0 = steps; }
       o.fare = FARE.base * (1 + o.sur) + o.acc;
-      if (Math.hypot(o.dk.x - p.x, o.dk.y - p.y) < 2.4 && spd < .35) { o.stop = (o.stop || 0) + dt; if (o.stop > .8) dropOff(); }
+      if (Math.hypot(o.dk.x - p.x, o.dk.y - p.y) < 2.4 && spd < .35 && !(p.z > 1)) { o.stop = (o.stop || 0) + dt; if (o.stop > .8) dropOff(); }
       G.routeT -= dt; if (G.routeT <= 0) { G.route = route(p.x, p.y, o.dk.rx, o.dk.ry); G.routeT = 1.5; }
     }
     if (C.at(Math.floor(p.x), Math.floor(p.y)) === T.LOT && nearPlace('lpg', 6) && spd < .3 && G.fuel < .98) refuel();

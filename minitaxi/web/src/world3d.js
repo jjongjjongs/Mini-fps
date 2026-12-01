@@ -109,6 +109,38 @@
     for (var x = X0; x <= X1 + .01; x += Math.max(2.5, (X1 - X0) / Math.round((X1 - X0) / 3))) { g.box(x - .25, y0, Z0 - .25, x + .25, y0 + h, Z0 + .25, red); g.box(x - .25, y0, Z1 - .25, x + .25, y0 + h, Z1 + .25, red); }
     for (var z = Z0; z <= Z1 + .01; z += Math.max(2.5, (Z1 - Z0) / Math.round((Z1 - Z0) / 3))) { g.box(X0 - .25, y0, z - .25, X0 + .25, y0 + h, z + .25, red); g.box(X1 - .25, y0, z - .25, X1 + .25, y0 + h, z + .25, red); }
   }
+  /* the expressways (highway.js): the deck - asphalt, a concrete slab edge, barriers, a median barrier, lane lines (yellow by
+     the median, white dashes, white edges) - on piers; green exit signs ahead of each interchange */
+  function buildHighways(lab, labels, faceLabel) {
+    var H = MT.hw; if (!H || !H.strips.length) return; var g = new GB(), asph = rgb('#4b4e54'), slabC = rgb('#a9a69d'), bar = rgb('#cfcdc5'), yel = rgb('#f2c230'), wht = rgb('#ececec'), pier = rgb('#b4b1a9'), grn = rgb('#1f7a4a');
+    var P = function (p, e, h) { return [(p.x + p.nx * e) * M, (p.z || 0) + h, (p.y + p.ny * e) * M]; };
+    var strip = function (a, b, e0, e1, h, col) { g.quad(P(a, e0, h), P(b, e0, h), P(b, e1, h), P(a, e1, h), [0, 1, 0], [0, 0, 1, 1], col); };
+    var wall = function (a, b, e, h0, h1, col) { g.quad(P(a, e, h0), P(b, e, h0), P(b, e, h1), P(a, e, h1), [a.nx, 0, a.ny], [0, 0, 1, 1], col); };
+    var covered = function (st, x, y, z) {   // does another deck run here (a ramp leaving or joining)? then no barrier
+      var hit = false; (H.grid[Math.floor(x) + ',' + Math.floor(y)] || []).forEach(function (q) { if (hit || q[0] === st.id) return; var o = H.strips[q[0]], pp = o.pts[q[1]], e = (x - pp.x) * pp.nx + (y - pp.y) * pp.ny; if (Math.abs(e) < o.W + .15 && Math.abs(pp.z - z) < .9 && Math.hypot(x - pp.x, y - pp.y) < o.W + .4) hit = true; }); return hit; };
+    H.strips.forEach(function (st) {
+      var pts = st.pts, n = pts.length, Wd = st.W, last = st.closed ? n : n - 1;
+      for (var i = 0; i < last; i += 2) { var a = pts[i], b = pts[st.closed ? (i + 2) % n : Math.min(i + 2, n - 1)]; if (a === b) continue; var zz = Math.max(a.z, b.z);
+        strip(a, b, -Wd, Wd, .06, asph);
+        if (zz > 1) { wall(a, b, Wd, -1, .06, slabC); wall(a, b, -Wd, -1, .06, slabC); g.quad(P(a, Wd, -1), P(b, Wd, -1), P(b, -Wd, -1), P(a, -Wd, -1), [0, -1, 0], [0, 0, 1, 1], slabC); }
+        [Wd, -Wd].forEach(function (e) { var mx = a.x + a.nx * e * 1.05, my = a.y + a.ny * e * 1.05; if (!covered(st, mx, my, a.z)) { wall(a, b, e, .06, .95, bar); strip(a, b, e - .03 * Math.sign(e), e, .95, bar); } });
+        if (st.median) { wall(a, b, -.06, .06, .85, bar); wall(a, b, .06, .06, .85, bar); strip(a, b, -.06, .06, .85, bar);
+          [-.22, .22].forEach(function (e) { strip(a, b, e - .03, e + .03, .08, yel); }); [-1.82, 1.82].forEach(function (e) { strip(a, b, e - .03, e + .03, .08, wht); });
+          if ((i >> 2) % 3 === 0) [-1.05, 1.05].forEach(function (e) { strip(a, b, e - .03, e + .03, .08, wht); }); }
+        else [-.38, .38].forEach(function (e) { strip(a, b, e - .03, e + .03, .08, wht); });
+        if (i % 24 === 0 && a.z > 3) { var w2 = st.median ? 1.3 : .8, X = a.x * M, Zc = a.y * M; g.box(X - w2, 0, Zc - w2, X + w2, a.z - 1, Zc + w2, pier);
+          var cb = function (e) { return [(a.x + a.nx * e) * M, (a.y + a.ny * e) * M]; }, c0 = cb(-Wd * .85), c1 = cb(Wd * .85); g.box(Math.min(c0[0], c1[0]) - .7, a.z - 2, Math.min(c0[1], c1[1]) - .7, Math.max(c0[0], c1[0]) + .7, a.z - 1, Math.max(c0[1], c1[1]) + .7, pier); } }
+    });
+    // green exit signs over the outer lane, 8 tiles before each off ramp, on a post standing on the ground beside the deck
+    H.ics.forEach(function (ic) { ic.ramps.forEach(function (r) {
+      var a = r.a, nn = r.n, c = ic.c, at = function (u, e) { return [(c[0] + a[0] * u + nn[0] * e) * M, (c[1] + a[1] * u + nn[1] * e) * M]; };
+      var b0 = at(-30, .3), b1 = at(-30, 1.9), post = at(-30, 2.25), y0 = H.Z + 4.2, y1 = H.Z + 6.4, th = .25;
+      var X0 = Math.min(b0[0], b1[0]) - (a[0] ? th : 0), X1 = Math.max(b0[0], b1[0]) + (a[0] ? th : 0), Z0 = Math.min(b0[1], b1[1]) - (a[1] ? th : 0), Z1 = Math.max(b0[1], b1[1]) + (a[1] ? th : 0);
+      g.box(X0, y0, Z0, X1, y1, Z1, grn); g.box(post[0] - .25, 0, post[1] - .25, post[0] + .25, y1, post[1] + .25, rgb('#8d9298'));
+      var f = a[0] > 0 ? 'w' : a[0] < 0 ? 'e' : a[1] > 0 ? 'n' : 's', lr = labels.add(ic.name + ' IC 출구 →', '#ffffff', '#1f7a4a', 10), span = Math.max(X1 - X0, Z1 - Z0);
+      faceLabel(lr, f, X0, Z0, X1, Z1, y0 + .35, Math.min(span - .6, 1.5 * (lr ? lr.aspect : 4)), 1.5); }); });
+    var hm = new THR.Mesh(g.geo(), new THR.MeshLambertMaterial({ vertexColors: true, side: THR.DoubleSide })); hm.castShadow = hm.receiveShadow = true; scene.add(hm);
+  }
   function buildCity() {
     labels = new Labels(); var parts = {}, misc = new GB(), roof = new GB(), lab = new GB();
     var part = function (key, m) { if (!parts[key]) parts[key] = { gb: new GB(), m: m }; return parts[key].gb; };
@@ -243,6 +275,7 @@
     var mm = new THR.Mesh(misc.geo(), lm); mm.castShadow = mm.receiveShadow = true; scene.add(mm);
     var rt = MT.canvas(16, 16), R2 = MT.rng(5); rt.x.fillStyle = '#ffffff'; rt.x.fillRect(0, 0, 16, 16); rt.x.fillStyle = '#d8dadc'; for (var q = 0; q < 40; q++) rt.x.fillRect(R2.int(0, 15), R2.int(0, 15), 1, 1);
     var rtex = tex(rt.c, true); rtex.wrapS = rtex.wrapT = THR.RepeatWrapping; var rm = new THR.Mesh(roof.geo(), new THR.MeshLambertMaterial({ map: rtex, vertexColors: true })); rm.receiveShadow = true; scene.add(rm);
+    buildHighways(lab, labels, faceLabel);
     labels.tex = tex(labels.cv.c); var lmat = new THR.MeshLambertMaterial({ map: labels.tex, emissive: 0xffffff, emissiveMap: labels.tex, emissiveIntensity: .15, polygonOffset: true, polygonOffsetFactor: -2 }); mats.label = lmat; scene.add(new THR.Mesh(lab.geo(), lmat));
     // trees: one instanced mesh (a trunk and two blocky crowns), lamps likewise; lamp heads glow at night
     var tg = new GB(); tg.box(-.25, 0, -.25, .25, 2.2, .25, rgb('#6b4a2f')); tg.box(-1.6, 2, -1.6, 1.6, 4.2, 1.6, rgb('#3f8a3a')); tg.box(-1.1, 4.2, -1.1, 1.1, 5.4, 1.1, rgb('#56a548'));
@@ -459,8 +492,8 @@
   function placeCam(G, dt) {
     var p = G.car, X = p.x * M, Z = p.y * M, fx = Math.sin(p.ra), fz = -Math.cos(p.ra), k = first ? 1 : Math.min(1, dt * 5);
     if (V.mode === 'cab') {   // the driver's seat: Korean cars are left-hand drive
-      cam.fov = 72; cam.position.set(X + fx * .1 - fz * -.38, 1.85, Z + fz * .1 + fx * -.38); cam.position.x = X + fx * .1 + fz * .38; cam.position.z = Z + fz * .1 - fx * .38;
-      camLook.set(X + fx * 20, .7, Z + fz * 20);   /* eye raised (was 1.25 m) and tipped down a little, so the road ahead shows over the dash */ cam.lookAt(camLook); cam.updateProjectionMatrix(); return;
+      cam.fov = 72; var pz0 = p.z || 0; cam.position.set(X + fx * .1 - fz * -.38, 1.85 + pz0, Z + fz * .1 + fx * -.38); cam.position.x = X + fx * .1 + fz * .38; cam.position.z = Z + fz * .1 - fx * .38;
+      camLook.set(X + fx * 20, .7 + pz0, Z + fz * 20);   /* eye raised (was 1.25 m) and tipped down a little, so the road ahead shows over the dash */ cam.lookAt(camLook); cam.updateProjectionMatrix(); return;
     }
     cam.fov = 60; var dist = 8.5, hgt = 3.6, sp = Math.abs(p.v), O = V.orbit;
     /* looking around: a finger dragged over the open screen swings the camera round the taxi (yaw) and up or down (pitch);
@@ -469,9 +502,9 @@
     var cy0 = Math.cos(O.yaw), sy0 = Math.sin(O.yaw), rx = fx * cy0 - fz * sy0, rz = fx * sy0 + fz * cy0;
     hgt = Math.max(1.3, Math.min(14, hgt + O.pitch * 9)); dist += sp * .35 * Math.max(0, cy0); if (O.pitch > 0) dist += O.pitch * 3;
     // pull in when a building stands between the taxi and the camera
-    for (var s = 1; s <= 10; s++) { var d = dist * s / 10; if (solidAt(X - rx * d, Z - rz * d, hgt * s / 10 + .5)) { dist = Math.max(3.5, d - 1); break; } }
+    if (!(p.z > 1)) for (var s = 1; s <= 10; s++) { var d = dist * s / 10; if (solidAt(X - rx * d, Z - rz * d, hgt * s / 10 + .5)) { dist = Math.max(3.5, d - 1); break; } }
     var ahead = 5 * Math.max(0, cy0);
-    tmpV.set(X - rx * dist, hgt, Z - rz * dist); camPos.lerp(tmpV, first ? 1 : O.held ? Math.min(1, dt * 14) : k); tmpL.set(X + rx * ahead, 1.4 - Math.min(0, O.pitch) * 1.5, Z + rz * ahead); camLook.lerp(tmpL, first ? 1 : Math.min(1, dt * (O.held ? 14 : 8)));
+    var pz = p.z || 0; tmpV.set(X - rx * dist, hgt + pz, Z - rz * dist); camPos.lerp(tmpV, first ? 1 : O.held ? Math.min(1, dt * 14) : k); tmpL.set(X + rx * ahead, 1.4 - Math.min(0, O.pitch) * 1.5 + pz, Z + rz * ahead); camLook.lerp(tmpL, first ? 1 : Math.min(1, dt * (O.held ? 14 : 8)));
     cam.position.copy(camPos); cam.lookAt(camLook); cam.updateProjectionMatrix();
   }
 
@@ -531,11 +564,11 @@
   V.frame = function (G, dt) {
     if (!renderer) return; dynRes(dt); markers(); var p = G.car, X = p.x * M, Z = p.y * M;
     streamGround(X, Z); first = false;
-    if (!me) makeMe(); me.visible = !G.ghost; me.position.set(X, 0, Z); me.rotation.y = -p.ra; me.children.forEach(function (o) { o.visible = V.mode !== 'cab' || !!o.userData.lights || o.isLight || o === me.userData.lt0 || o === me.userData.lt1; });   /* from the driver's seat only the headlights' pool shows */
+    if (!me) makeMe(); me.visible = !G.ghost; me.position.set(X, p.z || 0, Z); me.rotation.y = -p.ra; me.children.forEach(function (o) { o.visible = V.mode !== 'cab' || !!o.userData.lights || o.isLight || o === me.userData.lt0 || o === me.userData.lt1; });   /* from the driver's seat only the headlights' pool shows */
     if (me.userData.forHire) me.userData.forHire.visible = !p.occ && V.mode !== 'cab';
     // traffic
-    var live = new Set(); G.npcs.forEach(function (n) { var m = objs.npc.get(n); if (m && m.userData.col !== n.col) { scene.remove(m); objs.npc.delete(n); if (n._lab) { scene.remove(n._lab); n._lab = null; } m = null; }   // repainted (a car taken into your fleet)
-      if (!m) { m = carMesh(n.kind, n.col, n.body); m.userData.col = n.col; objs.npc.set(n, m); } m.position.set(n.x * M, 0, n.y * M); m.rotation.y = -n.ra; live.add(n);
+    var live = new Set(); G.npcs.concat(MT.hw ? MT.hw.cars : []).forEach(function (n) { var m = objs.npc.get(n); if (m && m.userData.col !== n.col) { scene.remove(m); objs.npc.delete(n); if (n._lab) { scene.remove(n._lab); n._lab = null; } m = null; }   // repainted (a car taken into your fleet)
+      if (!m) { m = carMesh(n.kind, n.col, n.body); m.userData.col = n.col; objs.npc.set(n, m); } m.position.set(n.x * M, n.z || 0, n.y * M); m.rotation.y = -n.ra; live.add(n);
       if (n.fleet && V.tyc) { if (!n._lab) { n._lab = fleetLabel(n.fleet); scene.add(n._lab); } n._lab.visible = true; n._lab.position.set(n.x * M, 4.6, n.y * M); } else if (n._lab) n._lab.visible = false; });
     objs.npc.forEach(function (m, n) { if (!live.has(n)) { scene.remove(m); objs.npc.delete(n); if (n._lab) { scene.remove(n._lab); n._lab = null; } } });
     // people
