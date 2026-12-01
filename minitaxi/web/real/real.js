@@ -891,22 +891,29 @@
     var draw = function (a) { var ln = a.len >= 3 && a.len <= 9 ? a.len : 5, hx = a.hx, hy = a.hy, rx = hy, ry = -hx;   // r: to the driver's left
       var sc = a.sc || 1, P = function (u, v) { v *= sc; return [a.x + hx * u + rx * v, .105, a.y + hy * u + ry * v]; }, sw = .3;
       var Q = function (u0, v0, u1, v1, col) { var du = u1 - u0, dv = v1 - v0, l = Math.hypot(du, dv) || 1, nu = -dv / l * sw / 2, nv = du / l * sw / 2; col = col || wht; g.quad(P(u0 - nu, v0 - nv), P(u0 + nu, v0 + nv), P(u1 + nu, v1 + nv), P(u1 - nu, v1 - nv), col, UP); g.quad(P(u1 - nu, v1 - nv), P(u1 + nu, v1 + nv), P(u0 + nu, v0 + nv), P(u0 - nu, v0 - nv), col, UP); };
-      var H = function (u, v, du, dv) { var l = Math.hypot(du, dv); du /= l; dv /= l; var p1 = P(u + du * 1.4, v + dv * 1.4), p2 = P(u - dv * .55, v + du * .55), p3 = P(u + dv * .55, v - du * .55); g.tri(p1, p3, p2, wht, UP); g.tri(p1, p2, p3, wht, UP); };
+      var H = function (u, v, du, dv, hl, hw) { hl = hl || 1.4; hw = hw || .55; var l = Math.hypot(du, dv); du /= l; dv /= l; var p1 = P(u + du * hl, v + dv * hl), p2 = P(u - dv * hw, v + du * hw), p3 = P(u + dv * hw, v - du * hw); g.tri(p1, p3, p2, wht, UP); g.tri(p1, p2, p3, wht, UP); };
       var u0 = -ln / 2, u1 = ln / 2 - 1.4, k = ARW[a.k] || BAN[a.k] || '', bend = u0 + ln * .5;
       if (a.k === '021') { var t1 = P(1.2, 0), t2 = P(-1.2, .9), t3 = P(-1.2, -.9); g.tri(t1, t2, t3, wht, UP); g.tri(t1, t3, t2, wht, UP); return; }   // 양보: a triangle pointing back
       if (!k) return;
       if (/S/.test(k)) { Q(u0, 0, u1, 0); H(u1, 0, 1, 0); }
       if (/[LRU]/.test(k) && !/S/.test(k)) Q(u0, 0, bend, 0);
-      if (/L/.test(k)) { Q(bend, 0, bend, .85); H(bend, .85, 0, 1); }
-      if (/R/.test(k)) { Q(bend, 0, bend, -.85); H(bend, -.85, 0, -1); }
-      if (/U/.test(k)) { Q(bend, 0, bend + .9, 0); Q(bend + .9, .05, bend + .9, .95); Q(bend + .9, .95, bend - .6, .95); H(bend - .6, .95, -1, 0); }
+      /* a turning arm and its head reach at most 1.15 m to the side (a 3.2 m lane less 0.15 m each side and the line), as Korea's arrows are painted inside the lane */
+      if (/L/.test(k)) { Q(bend, 0, bend, .3); H(bend, .3, 0, 1, .85, .45); }
+      if (/R/.test(k)) { Q(bend, 0, bend, -.3); H(bend, -.3, 0, -1, .85, .45); }
+      if (/U/.test(k)) { Q(bend, 0, bend + .9, 0); Q(bend + .9, .05, bend + .9, .7); Q(bend + .9, .7, bend - .4, .7); H(bend - .4, .7, -1, 0, 1, .42); }
       if (BAN[a.k]) { var c = bend; Q(c - 1, -1, c + 1, 1); Q(c - 1, 1, c + 1, -1); } };
     /* each arrow into the middle of the lane it was laid in, pointing along it, kept clear of the stop line */
     ARROWS.forEach(function (a) { var L = a.L; if (!L) return; var c = L.cum, best = 1e9, at = null;
       for (var i = 1; i < L.pts.length; i++) { var p = L.pts[i - 1], q = L.pts[i], dx = q[0] - p[0], dy = q[1] - p[1], l2 = dx * dx + dy * dy || 1, t = ((a.x - p[0]) * dx + (a.y - p[1]) * dy) / l2, tt = Math.max(0, Math.min(1, t)), x = p[0] + dx * tt - a.x, y = p[1] + dy * tt - a.y;
         if (x * x + y * y < best) { best = x * x + y * y; at = c[i - 1] + t * Math.sqrt(l2); } }
       var ln = Math.min(5, a.len >= 3 && a.len <= 9 ? a.len : 5); if (at == null || at < ln / 2 + 1 || L.len < ln + 6) return; at = Math.min(at, L.len - 4.5 - ln / 2);
-      var q = posOn(L, at); draw({ x: q.x, y: q.y, hx: q.hx, hy: q.hy, k: a.k, len: ln, sc: Math.min(1, L.seg.lw / 3.2) }); });
+      /* the rule for a painted arrow: every part of it inside its own lane (0.15 m clear of the lane's lines) - so never
+         over the road's edge or into the next lane - and along the lane, not across a bend. Tried where the register puts
+         it, then a metre at a time back from the junction (up to 15 m), then a size or two smaller; where none fits, not drawn */
+      var sc0 = Math.min(1, (L.seg.lw - .3) / 2.6), lim = L.seg.lw / 2 - .15, fits = function (A) { var pts = [], real = g; g = { quad: function (p1, p2, p3, p4) { pts.push(p1, p2, p3, p4); }, tri: function (p1, p2, p3) { pts.push(p1, p2, p3); } }; draw(A); g = real;
+          var AF = RR.arrowFail = RR.arrowFail || { lane: 0, road: 0, none: 0 }; if (!pts.length) { AF.none++; return false; } var okL = pts.every(function (p) { return distLine(p[0], p[2], L.pts) <= lim; }), okR = pts.every(function (p) { return distLine(p[0], p[2], L.seg.pts) <= L.seg.w / 2 - .15; }); if (!okL) AF.lane++; else if (!okR) AF.road++; return okL && okR; };   /* in the lane, and on the asphalt */
+      for (var tries = 0; tries < 48; tries++) { var sc1 = sc0 * [1, .85, .7][Math.floor(tries / 16)], at1 = at - (tries % 16); if (at1 < ln / 2 + 1) continue; var q = posOn(L, at1), A = { x: q.x, y: q.y, hx: q.hx, hy: q.hy, k: a.k, len: ln, sc: sc1 };
+        if (fits(A)) { draw(A); return; } } RR.arrowsSkipped = (RR.arrowsSkipped || 0) + 1; }); RR.arrowsDrawn = ARROWS.filter(function (a) { return a.L; }).length - (RR.arrowsSkipped || 0);
     // at a signal: a stop line across the lanes coming in, a crosswalk across the whole road just beyond it
     lanes.forEach(function (L) { if (!L.B.sig) return; var LW = L.seg.lw, e = L.pts[L.pts.length - 1], h = L.hE, r = [-h[1], h[0]], a = [e[0] - h[0] * 3.2, e[1] - h[1] * 3.2];
       if (!L.stopReal) g.quad([a[0] - r[0] * LW / 2, .11, a[1] - r[1] * LW / 2], [a[0] + r[0] * LW / 2, .11, a[1] + r[1] * LW / 2], [a[0] + r[0] * LW / 2 + h[0] * .45, .11, a[1] + r[1] * LW / 2 + h[1] * .45], [a[0] - r[0] * LW / 2 + h[0] * .45, .11, a[1] - r[1] * LW / 2 + h[1] * .45], wht, UP);
@@ -1091,8 +1098,12 @@
     var hx = Math.sin(taxi.a), hy = -Math.cos(taxi.a);
     if (camMode === 'free' && freeP) { cam.position.set(freeP[0][0], freeP[0][1], freeP[0][2]); cam.lookAt(freeP[1][0], freeP[1][1], freeP[1][2]); }
     else if (camMode === 'chase') { /* the camera never goes into a building: in a narrow street it comes in closer behind the taxi, and a little higher */
+      /* a finger dragged on the view turns the camera round the taxi (and tilts it a little); let go, and after a moment it
+         swings back behind (as the old game's camera did) */
+      if (!orbit.held && performance.now() - orbit.upAt > 1500) { var od = Math.min(1, (performance.now() - (orbit.lastT || performance.now())) / 1000 * 3); orbit.yaw *= 1 - od; orbit.tilt *= 1 - od; if (Math.abs(orbit.yaw) < .002) orbit.yaw = 0; } orbit.lastT = performance.now();   /* by the clock, not the frame */
+      var tx0 = hx, ty0 = hy, oc = Math.cos(orbit.yaw), os = Math.sin(orbit.yaw); hx = tx0 * oc - ty0 * os; hy = tx0 * os + ty0 * oc;
       var cb = 10; for (var cd = 1.5; cd <= 10; cd += .5) { var gx = taxi.x - hx * cd, gy = taxi.y - hy * cd; if (ground(gx, gy) === 0 || ground(gx + hy * 1.2, gy - hx * 1.2) === 0 || ground(gx - hy * 1.2, gy + hx * 1.2) === 0) { cb = Math.max(3, cd - 1.5); break; } }
-      camBack += (cb - camBack) * Math.min(1, dt * (cb < camBack ? 12 : 2)); var cpx = taxi.x - hx * camBack, cpz = taxi.y - hy * camBack; if (camSnap) { cam.position.set(cpx, 4.4, cpz); camSnap = false; } else cam.position.lerp(new THR.Vector3(cpx, 4.4 + (10 - camBack) * .25, cpz), Math.min(1, dt * 6)); cam.lookAt(taxi.x + hx * 6, 1.4, taxi.y + hy * 6); }
+      camBack += (cb - camBack) * Math.min(1, dt * (cb < camBack ? 12 : 2)); var cpx = taxi.x - hx * camBack, cpz = taxi.y - hy * camBack; if (camSnap) { cam.position.set(cpx, 4.4, cpz); camSnap = false; } else cam.position.lerp(new THR.Vector3(cpx, 4.4 + (10 - camBack) * .25 + orbit.tilt, cpz), Math.min(1, dt * (orbit.held ? 14 : 6))); cam.lookAt(taxi.x + hx * 6, 1.4, taxi.y + hy * 6); hx = tx0; hy = ty0; }
     else { cam.position.set(taxi.x + hx * .2 + hy * .37, 1.25, taxi.y + hy * .2 - hx * .37); cam.lookAt(taxi.x + hx * 30 + hy * .37, 1, taxi.y + hy * 30 - hx * .37); }   /* the driver's seat: on the left (Korea drives on the right; the wheel is on the left), looking straight ahead */
     if (NM.camP) { if (camMode === 'chase') { NM.camP.value.copy(cam.position); NM.tgtP.value.set(taxi.x, 1.2, taxi.y); } else NM.camP.value.set(0, -999, 0), NM.tgtP.value.set(0, -999, 0); }
     ren.render(scene, cam);
@@ -1100,7 +1111,7 @@
     toastT -= dt; if (toastT <= 0) $('toast').style.opacity = 0;
     if (window.REGION && REGION.edgeNear && !RR.carried && !RR.paused && RR.start0 && Math.hypot(taxi.x - RR.start0[0], taxi.y - RR.start0[1]) > 30 && REGION.edgeNear(taxi.x, taxi.y)) { RR.carried = true; REGION.carry(taxi.x, taxi.y, taxi.a, taxi.v, RR.keepState ? RR.keepState() : null); }   /* near the region's edge: on into the next one */
   }
-  function start() { build();
+  function start() { build(); attachOrbit();
     /* where the taxi starts: carried over from the last region, at the lane nearest where it was and going its way (the
        speed it had); else on the longest stretch of Sejong-daero (or of the biggest road) in the region */
     var RS = window.REGION && REGION.start, q;
@@ -1110,7 +1121,11 @@
     taxi.x = q.x; taxi.y = q.y; taxi.a = Math.atan2(q.hx, -q.hy); RR.start0 = [q.x, q.y]; try { sessionStorage.removeItem('minitaxi.region'); } catch (e) {}   /* a big road near the region's middle, not at its edge */
     cam.position.set(taxi.x, 5, taxi.y + 10); requestAnimationFrame(frame); RR.ready = true; }
   RR.setCam = function (m) { if (m === 'chase' && camMode !== 'chase') camSnap = true; camMode = m; };   /* back to the chase view: straight behind the taxi, no glide from the driver's seat */
-  var camSnap = true, camBack = 10;
+  var camSnap = true, camBack = 10, orbit = RR.orbit = { yaw: 0, tilt: 0, held: false, upAt: 0 };
+  function attachOrbit() { var id = null, lx = 0, ly = 0, cv = ren.domElement;
+    cv.addEventListener('pointerdown', function (e) { if (id != null || camMode !== 'chase') return; id = e.pointerId; lx = e.clientX; ly = e.clientY; orbit.held = true; try { cv.setPointerCapture(id); } catch (x) {} });
+    cv.addEventListener('pointermove', function (e) { if (e.pointerId !== id) return; orbit.yaw -= (e.clientX - lx) * .008; orbit.tilt = Math.max(-2.5, Math.min(8, orbit.tilt + (e.clientY - ly) * .03)); lx = e.clientX; ly = e.clientY; });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (ev) { cv.addEventListener(ev, function (e) { if (e.pointerId !== id) return; id = null; orbit.held = false; orbit.upAt = performance.now(); }); }); }
   var freeP = null; RR.freeCam = function (pos, look) { freeP = [pos, look]; };   // a fixed camera (for pictures)
   addEventListener('resize', function () { if (!ren) return; ren.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); });
   start();
