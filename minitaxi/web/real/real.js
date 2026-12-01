@@ -353,7 +353,7 @@
   function clipBox(r) { var edges = [[0, 1, 0], [0, -1, -GH], [1, 0, 0], [-1, 0, -GW]], out = r; edges.forEach(function (E) { var inp = out; out = []; for (var i = 0; i < inp.length; i++) { var A = inp[i], B = inp[(i + 1) % inp.length], da = A[0] * E[0] + A[1] * E[1] - E[2], db = B[0] * E[0] + B[1] * E[1] - E[2];
       if (da >= 0) out.push(A); if ((da >= 0) !== (db >= 0)) { var t = da / (da - db); out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); } } }); return out; }
   (D.water || []).forEach(function (w0) { var per = 0; for (var i = 0; i < w0.length; i++) per += len2(w0[i], w0[(i + 1) % w0.length]); if (per < 300 || w0.length < 6) return;
-    var w = clipBox(w0); if (w.length < 4) return; var per2 = 0; for (var i4 = 0; i4 < w.length; i4++) per2 += len2(w[i4], w[(i4 + 1) % w.length]); if (4 * Math.PI * Math.abs(ringArea(w)) / (per2 * per2) > .15) return;   /* a stream is long and thin; a pond (Gyeonghoeru's) is not */
+    var w = clipBox(w0); if (w.length < 4) return; var per2 = 0; for (var i4 = 0; i4 < w.length; i4++) per2 += len2(w[i4], w[(i4 + 1) % w.length]); if (4 * Math.PI * Math.abs(ringArea(w)) / (per2 * per2) > .15 || 2 * Math.abs(ringArea(w)) / per2 > 30) return;   /* nor a river: a stream is under 30 m across (twice its area over its perimeter) */   /* a stream is long and thin; a pond (Gyeonghoeru's) is not */
     var sg = ringArea(w) > 0 ? 1 : -1, n = w.length;
     var nrm = w.map(function (p, i) { var a = w[(i - 1 + n) % n], b = w[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [dy / l * sg, -dx / l * sg]; });
     // which way is out: the side away from the polygon's middle
@@ -950,10 +950,16 @@
     ren.render(scene, cam);
     hudT -= dt; if (hudT <= 0) { hudT = .25; var rd = roadAt(taxi.x, taxi.y); $('spd').textContent = Math.round(Math.abs(taxi.v) * 3.6) + ' km/h'; $('road').textContent = rd ? (rd.r.nm || '이름 없는 길') : '도로 밖'; }
     toastT -= dt; if (toastT <= 0) $('toast').style.opacity = 0;
+    if (window.REGION && REGION.edgeNear && !RR.carried && !RR.paused && RR.start0 && Math.hypot(taxi.x - RR.start0[0], taxi.y - RR.start0[1]) > 30 && REGION.edgeNear(taxi.x, taxi.y)) { RR.carried = true; REGION.carry(taxi.x, taxi.y, taxi.a, taxi.v); }   /* near the region's edge: on into the next one */
   }
   function start() { build();
-    var s0 = segs.filter(function (s) { return s.r.nm === '세종대로' && s.len > 60; }).sort(function (a, b) { return b.len - a.len; })[0] || segs[0], L0 = lanes.filter(function (L) { return L.seg === s0; })[0], q = posOn(L0, L0.len * .3);
-    taxi.x = q.x; taxi.y = q.y; taxi.a = Math.atan2(q.hx, -q.hy);
+    /* where the taxi starts: carried over from the last region, at the lane nearest where it was and going its way (the
+       speed it had); else on the longest stretch of Sejong-daero (or of the biggest road) in the region */
+    var RS = window.REGION && REGION.start, q;
+    if (RS) { var best = null; lanes.forEach(function (L) { for (var s1 = 0; s1 < L.len; s1 += 2) { var p = posOn(L, s1), d = Math.hypot(p.x - RS.x, p.y - RS.y), al = Math.sin(RS.a) * p.hx - Math.cos(RS.a) * p.hy; if (al < .3) continue; d += (1 - al) * 6; if (!best || d < best.d) best = { d: d, q: p }; } });
+      q = best && best.d < 30 ? best.q : null; if (q) { taxi.v = Math.max(0, RS.v || 0); } }
+    if (!q) { var big = { motorway: 6, trunk: 5, primary: 4, secondary: 3, tertiary: 2 }, mid = function (sg) { var m = sg.pts[sg.pts.length >> 1]; return Math.hypot(m[0] - D.w / 2, m[1] - D.h / 2); }, s0 = (RS ? null : segs.filter(function (s) { return s.r.nm === '세종대로' && s.len > 60 && mid(s) < D.w * .3; }).sort(function (a, b) { return b.len - a.len; })[0]) || segs.filter(function (s) { return s.len > 40 && s.r.k !== 'service'; }).sort(function (a, b) { return (mid(a) - (big[a.r.k] || 0) * 120) - (mid(b) - (big[b.r.k] || 0) * 120); })[0] || segs[0], L0 = lanes.filter(function (L) { return L.seg === s0; })[0]; q = posOn(L0, L0.len * .3); }
+    taxi.x = q.x; taxi.y = q.y; taxi.a = Math.atan2(q.hx, -q.hy); RR.start0 = [q.x, q.y]; try { sessionStorage.removeItem('minitaxi.region'); } catch (e) {}   /* a big road near the region's middle, not at its edge */
     cam.position.set(taxi.x, 5, taxi.y + 10); requestAnimationFrame(frame); RR.ready = true; }
   RR.setCam = function (m) { camMode = m; };
   var freeP = null; RR.freeCam = function (pos, look) { freeP = [pos, look]; };   // a fixed camera (for pictures)

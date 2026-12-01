@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""Seoul's OpenStreetMap data (a .osm.pbf that covers the city, e.g. BBBike's Seoul extract) -> 1 km tiles the real-roads
+mode loads round the taxi: minitaxi/src/main/assets/seoul/<ix>_<iy>.json, and an index.json.
+
+    python3 -I minitaxi/web/tools/seoul_tiles.py Seoul.osm.pbf minitaxi/src/main/assets/seoul
+
+Coordinates are metres from the north-west corner of Seoul's boundary box (x east, y south), the same for every tile,
+so tiles put side by side meet. A tile holds:
+  ways   the roads cars use that touch it, whole (so a road crossing tiles is the same road in each), with their nodes
+  nodes  {osm node id: [x, y]} for those ways; sig: the ids of traffic signals among them; restr: turn restrictions
+  blds   buildings whose middle is in it (rings, height, kind, name, roof and colour tags, building:part pieces)
+  parks, water, plazas, islands   areas clipped to the tile's square (a river or a forest spans many tiles)
+  walls, trees, monu, pois, stops, exits
+Only tiles that touch Seoul's boundary (relation 2297418, 서울특별시) are written. Map data (c) OpenStreetMap contributors,
+under the ODbL; the mode shows the credit on screen.
+"""
+import sys, os, json, math, collections
+import osmium
+
+src, outdir = sys.argv[1], sys.argv[2]
+T = 1000.0
+LANES = {'motorway': 3, 'trunk': 3, 'primary': 4, 'secondary': 3, 'tertiary': 2, 'unclassified': 2, 'residential': 2, 'living_street': 1, 'service': 1,
+         'motorway_link': 1, 'trunk_link': 1, 'primary_link': 1, 'secondary_link': 1, 'tertiary_link': 1}
+
+# ---- pass 1: Seoul's boundary (its outer ring) ----
+class Bnd(osmium.SimpleHandler):
+    def __init__(s): super().__init__(); s.rings = []
+    def area(s, a):
+        if a.from_way() or a.orig_id() != 2297418: return
+        for o in a.outer_rings(): s.rings.append([(n.lon, n.lat) for n in o])
+b = Bnd(); b.apply_file(src, locations=True)
+ring = max(b.rings, key=len)
+lons = [p[0] for p in ring]; lats = [p[1] for p in ring]
+W, E, S, N = min(lons), max(lons), min(lats), max(lats)
+kx = 111320 * math.cos(math.radians((S + N) / 2)); ky = 110540
+def xy(lon, lat): return [round((lon - W) * kx, 1), round((N - lat) * ky, 1)]
+bring = [xy(*p) for p in ring]
+def inpoly(x, y, pg):
+    o = False; j = len(pg) - 1
+    for i in range(len(pg)):
+        a, c = pg[i], pg[j]
+        if (a[1] > y) != (c[1] > y) and x < (c[0] - a[0]) * (y - a[1]) / ((c[1] - a[1]) or 1e-9) + a[0]: o = not o
+        j = i
+    return o
+NX, NY = int((E - W) * kx // T) + 1, int((N - S) * ky // T) + 1
+# the tiles that touch Seoul: a corner or the middle inside, or the boundary crossing them
+seoul = set()
+for ix in range(NX):
+    for iy in range(NY):
+        pts = [(ix * T + dx, iy * T + dy) for dx in (0, T / 2, T) for dy in (0, T / 2, T)]
+        if any(inpoly(x, y, bring) for x, y in pts): seoul.add((ix, iy))
+for x, y in bring: seoul.add((int(x // T), int(y // T)))
+print('Seoul box', W, S, E, N, 'tiles', NX, 'x', NY, 'in Seoul', len(seoul), flush=True)
+tiles = collections.defaultdict(lambda: collections.defaultdict(list))
+def tkey(x, y): return (int(x // T), int(y // T))
+
+# ---- pass 1b: big water (the Han and its arms) as multipolygon relations, which run on past the extract and so do not
+# assemble as areas: their member ways are joined by hand into rings, an open chain closed straight across its ends ----
+class WRel(osmium.SimpleHandler):
+    def __init__(s): super().__init__(); s.rel = {}
+    def relation(s, r):
+        t = r.tags
+        if t.get('type') == 'multipolygon' and (t.get('natural') == 'water' or t.get('waterway') == 'riverbank' or t.get('water') in ('river', 'stream')):
+            s.rel[r.id] = [(m.ref, m.role) for m in r.members if m.type == 'w']
+wr = WRel(); wr.apply_file(src)
+wmem = {}
+for rid, mem in wr.rel.items():
+    for ref, role in mem: wmem.setdefault(ref, []).append((rid, role))
+wgeo = {}
+# ---- pass 2: nodes, ways, areas, relations ----
+def clip(r, x0, y0, x1, y1):
+    out = r
+    for E2 in ((1, 0, x0), (-1, 0, -x1), (0, 1, y0), (0, -1, -y1)):
+        inp, out = out, []
+        for i in range(len(inp)):
+            A, B = inp[i], inp[(i + 1) % len(inp)]; da = A[0] * E2[0] + A[1] * E2[1] - E2[2]; db = B[0] * E2[0] + B[1] * E2[1] - E2[2]
+            if da >= 0: out.append(A)
+            if (da >= 0) != (db >= 0): t = da / (da - db); out.append([round(A[0] + (B[0] - A[0]) * t, 1), round(A[1] + (B[1] - A[1]) * t, 1)])
+        if not out: break
+    return out
+def put_area(kind, rr):
+    xs = [p[0] for p in rr]; ys = [p[1] for p in rr]
+    for ix in range(int(min(xs) // T), int(max(xs) // T) + 1):
+        for iy in range(int(min(ys) // T), int(max(ys) // T) + 1):
+            if (ix, iy) not in seoul: continue
+            c = clip(rr, ix * T, iy * T, ix * T + T, iy * T + T)
+            if len(c) >= 3: tiles[(ix, iy)][kind].append(c)
+def height(t):
+    ht, lv = t.get('height'), t.get('building:levels')
+    try: return float(ht.split()[0].replace('m', '')) if ht else (float(lv) * 3.3 if lv else 0)
+    except ValueError: return 0
+class H(osmium.SimpleHandler):
+    def __init__(s): super().__init__(); s.restr = []; s.n = 0; s.done = set()
+    def node(s, n):
+        t = n.tags
+        if not t: return
+        p = xy(n.location.lon, n.location.lat); k = tkey(*p)
+        if k not in seoul: return
+        tl = tiles[k]
+        if t.get('highway') == 'traffic_signals': tl['sig'].append(n.id)
+        if t.get('natural') == 'tree': tl['trees'].append(p)
+        nm = t.get('name')
+        if nm and (t.get('tourism') == 'artwork' or t.get('historic') in ('memorial', 'monument')): tl['monu'].append({'x': p[0], 'y': p[1], 'nm': nm})
+        if nm and (t.get('amenity') or t.get('shop') or t.get('tourism') or t.get('railway') == 'station' or t.get('public_transport') == 'station'):
+            kk = t.get('amenity') or t.get('shop') or t.get('tourism') or 'station'
+            if kk in ('station', 'museum', 'attraction', 'hotel', 'hospital', 'townhall', 'police', 'cinema', 'theatre', 'bank', 'cafe', 'restaurant', 'convenience') or t.get('shop'):
+                tl['pois'].append({'x': p[0], 'y': p[1], 'nm': nm, 'k': kk, 'sh': 1 if t.get('shop') else 0})
+        if t.get('highway') == 'bus_stop' or (t.get('public_transport') == 'platform' and t.get('bus') == 'yes'): tl['stops'].append({'x': p[0], 'y': p[1], 'nm': t.get('name', '')})
+        if t.get('railway') == 'subway_entrance': tl['exits'].append({'x': p[0], 'y': p[1], 'nm': t.get('name', ''), 'ref': t.get('ref', '')})
+    def way(s, w):
+        if w.id in wmem:
+            try: wgeo[w.id] = [xy(n.lon, n.lat) for n in w.nodes]
+            except osmium.InvalidLocationError: pass
+        t = w.tags; h = t.get('highway')
+        if h in LANES and t.get('area') != 'yes' and t.get('access') not in ('no', 'private'):
+            try: pts = [(n.ref, xy(n.lon, n.lat)) for n in w.nodes]
+            except osmium.InvalidLocationError: return
+            if len(pts) < 2: return
+            ln = t.get('lanes'); ln = int(ln) if ln and ln.isdigit() else LANES[h]
+            one = 1 if t.get('oneway') in ('yes', '1') or (h.endswith('_link') and t.get('oneway') != 'no') or h == 'motorway' else -1 if t.get('oneway') == '-1' else 0
+            if one == -1: pts = pts[::-1]; one = 1
+            way = {'id': str(w.id), 'k': h, 'l': max(1, min(ln, 10)), 'o': one, 'n': [p[0] for p in pts], 'nm': t.get('name', ''), 'br': 1 if t.get('bridge') == 'yes' else 0, 'tn': 1 if t.get('tunnel') in ('yes', 'building_passage') or t.get('covered') == 'yes' else 0}
+            ly = t.get('layer');
+            if ly and ly.lstrip('-').isdigit() and ly != '0': way['ly'] = int(ly)
+            keys = set()
+            for _, p in pts: keys.add(tkey(*p))
+            for i in range(1, len(pts)):   # the tiles between two nodes far apart (a long bridge)
+                a, c = pts[i - 1][1], pts[i][1]; L = math.hypot(c[0] - a[0], c[1] - a[1])
+                for j in range(1, int(L // 200) + 1): keys.add(tkey(a[0] + (c[0] - a[0]) * j * 200 / L, a[1] + (c[1] - a[1]) * j * 200 / L))
+            for k in keys:
+                if k not in seoul: continue
+                tl = tiles[k]; tl['ways'].append(way); nd = tl.setdefault('nodes', {})
+                for r, p in pts: nd[r] = p
+        if t.get('barrier') in ('wall', 'city_wall'):
+            try: pts = [xy(n.lon, n.lat) for n in w.nodes]
+            except osmium.InvalidLocationError: return
+            if len(pts) > 1 and tkey(*pts[len(pts) // 2]) in seoul: tiles[tkey(*pts[len(pts) // 2])]['walls'].append(pts)
+    def area(s, a):
+        if not a.from_way(): s.done.add(a.orig_id())
+        t = a.tags
+        try: outers = [[xy(n.lon, n.lat) for n in o] for o in a.outer_rings()]
+        except osmium.InvalidLocationError: return
+        outers = [o[:-1] for o in outers if len(o) > 3]
+        if not outers: return
+        if 'building' in t or 'building:part' in t:
+            part = 'building:part' in t and 'building' not in t
+            for o in outers:
+                mx = sum(p[0] for p in o) / len(o); my = sum(p[1] for p in o) / len(o); k = tkey(mx, my)
+                if k not in seoul: continue
+                bd = {'p': o, 'h': round(height(t), 1), 'k': t.get('building') or t.get('building:part'), 'nm': t.get('name', '')}
+                if part: bd['part'] = 1
+                mh = t.get('min_height')
+                try:
+                    if mh: bd['mh'] = round(float(mh.split()[0].replace('m', '')), 1)
+                except ValueError: pass
+                if 'historic' in t or t.get('building:architecture') or t.get('heritage'): bd['hi'] = 1
+                for k2, k3 in (('roof:shape', 'rs'), ('roof:colour', 'rc'), ('building:colour', 'bc'), ('building:material', 'bm'), ('roof:height', 'rh')):
+                    if t.get(k2): bd[k3] = t[k2]
+                if t.get('building:levels'): bd['lv'] = t['building:levels']
+                tiles[k]['blds'].append(bd)
+            return
+        if t.get('leisure') in ('park', 'garden', 'pitch') or t.get('landuse') in ('grass', 'park', 'forest', 'recreation_ground', 'meadow') or t.get('natural') in ('wood', 'scrub', 'grassland'):
+            for o in outers: put_area('parks', o)
+        elif t.get('natural') == 'water' or t.get('waterway') == 'riverbank' or t.get('landuse') in ('reservoir', 'basin'):
+            for o in outers: put_area('water', o)
+            try:
+                for o in a.outer_rings():
+                    for inn in a.inner_rings(o):
+                        r = [xy(n.lon, n.lat) for n in inn][:-1]
+                        if len(r) > 2: put_area('islands', r)
+            except osmium.InvalidLocationError: pass
+        elif (t.get('highway') == 'pedestrian' and t.get('area') == 'yes') or t.get('place') == 'square' or t.get('area:highway') == 'pedestrian':
+            for o in outers: put_area('plazas', o)
+    def relation(s, r):
+        t = r.tags
+        if t.get('type') == 'restriction' and t.get('restriction'):
+            mem = {m.role: (m.type, m.ref) for m in r.members}
+            if 'from' in mem and 'to' in mem and 'via' in mem and mem['via'][0] == 'n': s.restr.append({'t': t['restriction'], 'f': str(mem['from'][1]), 'v': mem['via'][1], 'to': str(mem['to'][1])})
+h = H(); h.apply_file(src, locations=True, idx='flex_mem')
+def chain(ways):
+    segs = [list(w) for w in ways if w and len(w) > 1]; out = []
+    while segs:
+        ring = segs.pop(0)
+        while True:
+            if ring[0] == ring[-1] and len(ring) > 3: break
+            for i, sg in enumerate(segs):
+                if sg[0] == ring[-1]: ring += sg[1:]; segs.pop(i); break
+                if sg[-1] == ring[-1]: ring += sg[::-1][1:]; segs.pop(i); break
+                if sg[-1] == ring[0]: ring = sg[:-1] + ring; segs.pop(i); break
+                if sg[0] == ring[0]: ring = sg[::-1][:-1] + ring; segs.pop(i); break
+            else: break
+        if len(ring) > 3: out.append(ring)
+    # open chains (a river's two banks, cut where the extract ends): each joined end to end with the open chain whose
+    # start is nearest its end, until they make rings - not each closed on itself, which would lay water over the land
+    # inside a bend
+    closed = [r[:-1] for r in out if r[0] == r[-1]]; opn = [r for r in out if r[0] != r[-1]]
+    while opn:
+        r = opn.pop(0)
+        while opn:
+            e = r[-1]; best = None
+            for i, c in enumerate(opn):
+                for rev in (False, True):
+                    st = c[-1] if rev else c[0]; d = math.hypot(st[0] - e[0], st[1] - e[1])
+                    if best is None or d < best[0]: best = (d, i, rev)
+            if best[0] > math.hypot(r[0][0] - e[0], r[0][1] - e[1]): break   # its own start is nearer: close it
+            c = opn.pop(best[1]); r = r + (c[::-1] if best[2] else c)
+        closed.append(r)
+    return closed
+nw = 0
+for rid, mem in wr.rel.items():
+    if rid in h.done: continue
+    for o in chain([wgeo.get(ref) for ref, role in mem if role in ('outer', '')]): put_area('water', o); nw += 1
+    for o in chain([wgeo.get(ref) for ref, role in mem if role == 'inner']): put_area('islands', o)
+print('water rings joined by hand', nw, flush=True)
+# restrictions go to the tile(s) holding their via node
+for k, tl in tiles.items():
+    nd = tl.get('nodes', {})
+    if nd: tl['restr'] = [r for r in h.restr if r['v'] in nd]
+os.makedirs(outdir, exist_ok=True); tot = 0; index = []
+for (ix, iy), tl in sorted(tiles.items()):
+    d = dict(tl); d['nodes'] = {str(k): v for k, v in tl.get('nodes', {}).items()}
+    for kk in ('ways',):
+        seen = set(); d[kk] = [w for w in d.get(kk, []) if not (w['id'] in seen or seen.add(w['id']))]
+    txt = json.dumps(d, ensure_ascii=False, separators=(',', ':')); tot += len(txt.encode())
+    open(os.path.join(outdir, '%d_%d.json' % (ix, iy)), 'w', encoding='utf-8').write(txt); index.append([ix, iy, len(d.get('blds', [])), len(d.get('ways', []))])
+json.dump({'W': W, 'S': S, 'E': E, 'N': N, 'kx': kx, 'ky': ky, 'T': T, 'nx': NX, 'ny': NY, 'tiles': index, 'boundary': bring[::max(1, len(bring) // 600)],
+           'credit': '© OpenStreetMap contributors (ODbL)'}, open(os.path.join(outdir, 'index.json'), 'w'), separators=(',', ':'))
+print('tiles', len(tiles), 'MB', round(tot / 1e6, 1))

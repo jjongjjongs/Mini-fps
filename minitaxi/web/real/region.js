@@ -1,0 +1,46 @@
+/* The real-roads mode's map is all of Seoul, cut into 1 km tiles (tools/seoul_tiles.py, seoul_marks.py; gzipped JSON in
+   assets/seoul/). The mode builds a region of 2 x 2 tiles round the taxi - roads, lanes, junctions, buildings, all of
+   real.js - and when the taxi comes within 250 m of the region's edge (where Seoul goes on) it carries the taxi over:
+   its place, heading and speed are kept and the next region is built round it. Here the tiles are fetched and put
+   together into the one block of data real.js reads (window.OSMDATA, SEOULARROWS, SEOULLINES), in the region's own
+   metres (x east, y south from its north-west corner); then real.js is run. */
+(function () {
+  var RG = window.REGION = { T: 1000, n: 2 };
+  function gunzip(buf) {
+    if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('no DecompressionStream'));
+    return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text().then(JSON.parse); }
+  function getTile(ix, iy) { return fetch('seoul/' + ix + '_' + iy + '.json.gz').then(function (r) { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(gunzip).catch(function () { return null; }); }
+  var st = null; try { st = JSON.parse(sessionStorage.getItem('minitaxi.region') || 'null'); } catch (e) {}
+  fetch('seoul/index.json').then(function (r) { return r.json(); }).then(function (IX) {
+    var T = IX.T, have = {}; IX.tiles.forEach(function (t) { have[t[0] + '_' + t[1]] = 1; }); RG.index = IX; RG.have = have;
+    /* where to be: where the taxi was carried over from, else Sejong-daero by Gwanghwamun (37.5720 N, 126.9768 E) */
+    var cx = st ? st.x : (126.9768 - IX.W) * IX.kx, cy = st ? st.y : (IX.N - 37.5720) * IX.ky;
+    var tx0 = Math.round(cx / T) - 1, ty0 = Math.round(cy / T) - 1; RG.X0 = tx0 * T; RG.Y0 = ty0 * T; RG.tx0 = tx0; RG.ty0 = ty0;
+    RG.start = st ? { x: st.x - RG.X0, y: st.y - RG.Y0, a: st.a, v: st.v || 0, keep: st.keep || null } : null;
+    var want = []; for (var i = 0; i < RG.n; i++) for (var j = 0; j < RG.n; j++) if (have[(tx0 + i) + '_' + (ty0 + j)]) want.push([tx0 + i, ty0 + j]);
+    return Promise.all(want.map(function (t) { return getTile(t[0], t[1]); })).then(function (tl) { build(tl.filter(Boolean), IX); });
+  }).catch(function (e) { document.body.insertAdjacentHTML('beforeend', '<div class="chip" style="left:50%;top:45%;transform:translateX(-50%)">지도를 불러오지 못했어요: ' + e + '</div>'); });
+  function build(tl, IX) {
+    var X0 = RG.X0, Y0 = RG.Y0, Wr = RG.n * RG.T, Hr = RG.n * RG.T, sh = function (p) { return [Math.round((p[0] - X0) * 10) / 10, Math.round((p[1] - Y0) * 10) / 10]; };
+    var nodes = {}, ways = {}, D = { name: '서울', w: Wr, h: Hr, pts: [], sig: [], roads: [], blds: [], parks: [], water: [], plazas: [], islands: [], walls: [], trees: [], monu: [], pois: [], stops: [], exits: [], restr: [], credit: IX.credit, region: { X0: X0, Y0: Y0 } };
+    var arrows = [], lines = {}, sigs = {}, restr = {};
+    tl.forEach(function (t) { var nd = t.nodes || {}; for (var k in nd) nodes[k] = nd[k]; (t.ways || []).forEach(function (w) { ways[w.id] = w; }); (t.sig || []).forEach(function (s) { sigs[s] = 1; }); (t.restr || []).forEach(function (r) { restr[r.f + '>' + r.v + '>' + r.to + r.t] = r; });
+      (t.blds || []).forEach(function (b) { b.p = b.p.map(sh); D.blds.push(b); }); ['parks', 'water', 'plazas', 'islands'].forEach(function (k) { (t[k] || []).forEach(function (r) { D[k].push(r.map(sh)); }); });
+      (t.walls || []).forEach(function (w) { D.walls.push(w.map(sh)); }); (t.trees || []).forEach(function (p) { D.trees.push(sh(p)); });
+      ['monu', 'pois', 'stops', 'exits'].forEach(function (k) { (t[k] || []).forEach(function (q) { var p = sh([q.x, q.y]); q.x = p[0]; q.y = p[1]; D[k].push(q); }); });
+      (t.arrows || []).forEach(function (a) { var p = sh([a.x, a.y]); a.x = p[0]; a.y = p[1]; arrows.push(a); }); (t.lines || []).forEach(function (l) { if (!lines[l.i]) { l.p = l.p.map(sh); lines[l.i] = l; } }); });
+    // the roads: whole ways from the tiles, cut to the parts inside the region (as osm2game.py cut them to its box)
+    var idx = {}, inside = function (p) { return p[0] >= X0 - 2 && p[0] <= X0 + Wr + 2 && p[1] >= Y0 - 2 && p[1] <= Y0 + Hr + 2; }, ix = function (id) { if (idx[id] == null) { idx[id] = D.pts.length; D.pts.push(sh(nodes[id])); } return idx[id]; };
+    Object.keys(ways).forEach(function (id) { var w = ways[id], run = [];
+      w.n.concat([null]).forEach(function (r) { if (r != null && nodes[r] && inside(nodes[r])) { run.push(r); return; } if (run.length > 1) D.roads.push({ id: w.id, k: w.k, l: w.l, o: w.o, n: run.map(ix), nm: w.nm, br: w.br, tn: w.tn, ly: w.ly || 0 }); run = []; }); });
+    Object.keys(sigs).forEach(function (s) { if (idx[s] != null) D.sig.push(idx[s]); });
+    Object.keys(restr).forEach(function (k) { var r = restr[k]; if (idx[r.v] != null) D.restr.push({ t: r.t, f: r.f, v: idx[r.v], to: r.to }); });
+    window.OSMDATA = D; window.SEOULARROWS = arrows; window.SEOULLINES = Object.keys(lines).map(function (k) { return lines[k]; });
+    var s = document.createElement('script'); s.src = 'real.js'; document.body.appendChild(s); }
+  /* carrying the taxi over: called by real.js when the taxi nears the edge of the region and Seoul goes on that way */
+  RG.carry = function (x, y, a, v, keep) { try { sessionStorage.setItem('minitaxi.region', JSON.stringify({ x: x + RG.X0, y: y + RG.Y0, a: a, v: v, keep: keep })); } catch (e) {}
+    document.body.insertAdjacentHTML('beforeend', '<div class="chip" style="left:50%;top:45%;transform:translateX(-50%);font-size:16px">다음 구역 불러오는 중…</div>'); setTimeout(function () { location.reload(); }, 30); };
+  RG.edgeNear = function (x, y) { var T = RG.T, m = 250, Wr = RG.n * T; if (x > m && y > m && x < Wr - m && y < Wr - m) return false;
+    var tx = Math.floor((x + RG.X0) / T), ty = Math.floor((y + RG.Y0) / T), dx = x < m ? -1 : x > Wr - m ? 1 : 0, dy = y < m ? -1 : y > Wr - m ? 1 : 0;
+    return !!(RG.have[(tx + dx) + '_' + (ty + dy)] || RG.have[(tx + dx) + '_' + ty] || RG.have[tx + '_' + (ty + dy)]); };
+})();
