@@ -210,12 +210,16 @@
   function rbox(g, R, u0, u1, v0, v1, y0, y1, col) { var P2 = function (u, v) { return [R.cx + R.ux * u - R.uy * v, R.cy + R.uy * u + R.ux * v]; }, a = P2(u0, v0), b = P2(u1, v0), c = P2(u1, v1), d = P2(u0, v1);
     var side = function (p, q) { var nx = q[1] - p[1], nz = -(q[0] - p[0]), l = Math.hypot(nx, nz) || 1; g.quad([p[0], y0, p[1]], [q[0], y0, q[1]], [q[0], y1, q[1]], [p[0], y1, p[1]], col, [-nx / l, 0, -nz / l]); };
     side(a, b); side(b, c); side(c, d); side(d, a); g.quad([a[0], y1, a[1]], [d[0], y1, d[1]], [c[0], y1, c[1]], [b[0], y1, b[1]], col, UP); }
-  // a hipped (and gabled) roof over a rectangle: eaves at y, ridge along u, rise h, with a ridge beam
-  function hipRoof(g, R, hu, hv, y, h, col, ridgeCol) { var P2 = function (u, v) { return [R.cx + R.ux * u - R.uy * v, R.cy + R.uy * u + R.ux * v]; }, ri = Math.max(.3, hu - hv * .75);
-    var e = [P2(-hu, -hv), P2(hu, -hv), P2(hu, hv), P2(-hu, hv)], r0 = P2(-ri, 0), r1 = P2(ri, 0), Y = y + h, V = function (p, yy) { return [p[0], yy, p[1]]; };
-    g.quad(V(e[0], y), V(r0, Y), V(r1, Y), V(e[1], y), col, UP); g.quad(V(e[2], y), V(r1, Y), V(r0, Y), V(e[3], y), col, UP);
-    g.tri(V(e[1], y), V(r1, Y), V(e[2], y), col, UP); g.tri(V(e[3], y), V(r0, Y), V(e[0], y), col, UP);
-    g.quad(V(e[1], y - .35), V(e[0], y - .35), V(e[0], y), V(e[1], y), col, UP); g.quad(V(e[3], y - .35), V(e[2], y - .35), V(e[2], y), V(e[3], y), col, UP); g.quad(V(e[2], y - .35), V(e[1], y - .35), V(e[1], y), V(e[2], y), col, UP); g.quad(V(e[0], y - .35), V(e[3], y - .35), V(e[3], y), V(e[0], y), col, UP);
+  /* a hipped-and-gabled roof over a rectangle: eaves at y, ridge along u, rise h, a ridge beam with its end ornaments.
+     The eaves are not straight: in elevation they sweep up towards the corners (앙곡) and in plan they bow in at the middle
+     and reach out at the corners (안허리곡), the two curves that make a Korean roof (the 추녀 at each corner lifts them) */
+  function hipRoof(g, R, hu, hv, y, h, col, ridgeCol) { var P2 = function (u, v) { return [R.cx + R.ux * u - R.uy * v, R.cy + R.uy * u + R.ux * v]; }, ri = Math.max(.3, hu - hv * .75), Y = y + h;
+    var lift = Math.min(1.4, hv * .1), bow = Math.min(.9, hv * .06), N = 8;
+    var eave = function (u, v, t) { var e = Math.pow(2 * t - 1, 2), k = 1 - bow * (1 - e) / Math.max(hu, hv); return { p: P2(u * (Math.abs(v) > hv - .01 ? k : 1), v * (Math.abs(u) > hu - .01 ? k : 1)), y: y + lift * e }; };
+    var side = function (ua, va, ub, vb, ra, rb) { for (var i = 0; i < N; i++) { var t0 = i / N, t1 = (i + 1) / N, e0 = eave(ua + (ub - ua) * t0, va + (vb - va) * t0, t0), e1 = eave(ua + (ub - ua) * t1, va + (vb - va) * t1, t1);
+      var r0 = P2(ra + (rb - ra) * t0, 0), r1 = P2(ra + (rb - ra) * t1, 0), V = function (p, yy) { return [p[0], yy, p[1]]; };
+      g.quad(V(e0.p, e0.y), V(r0, Y), V(r1, Y), V(e1.p, e1.y), col, UP); g.quad(V(e1.p, e1.y - .35), V(e0.p, e0.y - .35), V(e0.p, e0.y), V(e1.p, e1.y), col, UP); } };
+    side(-hu, -hv, hu, -hv, -ri, ri); side(hu, hv, -hu, hv, ri, -ri); side(hu, -hv, hu, hv, ri, ri); side(-hu, hv, -hu, -hv, -ri, -ri);
     rbox(g, R, -ri - .3, ri + .3, -.35, .35, Y - .1, Y + .55, ridgeCol); [-1, 1].forEach(function (sg) { rbox(g, R, sg * (ri + .3) - .35, sg * (ri + .3) + .35, -.3, .3, Y, Y + 1.1, ridgeCol); }); return Y; }
   // a timber hall: red columns round pale lattice walls, the painted band, then its roof
   function hall(g, R, hu, hv, y0, wh, opts) { opts = opts || {}; var red = rgb('#8e2b22'), wall = rgb('#e3d5b8'), band = rgb('#3c8f7c'), roofC = rgb(opts.roof || '#43484e'), ridge = rgb('#2c3034');
@@ -245,9 +249,12 @@
           [[-0, 2.9, 5.6], [-hu * .55, 2.3, 5.0], [hu * .55, 2.3, 5.0]].forEach(function (ar) { [-hv - .05, hv + .05].forEach(function (v) { rbox(trad, R, ar[0] - ar[1], ar[0] + ar[1], v - .06, v + .06, 0, ar[2] - ar[1] * .6, rgb('#1d1f22')); for (var s2 = 0; s2 < 5; s2++) { var w2 = ar[1] * Math.cos(s2 / 5 * Math.PI / 2); rbox(trad, R, ar[0] - w2, ar[0] + w2, v - .06, v + .06, ar[2] - ar[1] * .6, ar[2] - ar[1] * .6 + (s2 + 1) * ar[1] * .12, rgb('#1d1f22')); } }); });
           var y1 = hall(trad, R, hu * .62, hv * .62, bh, 4.2, { eave: 1.6, pitch: .35 }); hall(trad, R, hu * .5, hv * .5, y1 - 1.6, 3.4, { eave: 1.8 }); return; }
         if (nm === '경회루') {   // stone pillars over the pond, the upper hall, a broad roof
-          rbox(trad, R, -hu - .6, hu + .6, -hv - .6, hv + .6, 0, 1.1, rgb('#b9b3a6')); var nu = Math.round(hu / 2.6), nv = Math.round(hv / 2.6);
-          for (var i = -nu; i <= nu; i++) for (var j = -nv; j <= nv; j++) rbox(trad, R, i * hu / nu - .45, i * hu / nu + .45, j * hv / nv - .45, j * hv / nv + .45, 1.1, 5.6, rgb('#d2ccbf'));
-          rbox(trad, R, -hu, hu, -hv, hv, 5.6, 6.3, rgb('#7a5a40')); hall(trad, R, hu, hv, 6.3, 4.2, { open: true, eave: 2.4, pitch: .5 }); return; }
+          /* 7 bays by 5 on 48 stone pillars 4.7 m tall - 24 square ones round the outside, 24 round ones within; 34.4 x
+             28.5 m and 21.5 m high (Encyclopedia of Korean Culture; Seoul Metropolitan Government) */
+          rbox(trad, R, -hu - 1, hu + 1, -hv - 1, hv + 1, 0, .9, rgb('#b9b3a6')); var pil = rgb('#d2ccbf');
+          var ring = function (su, sv, w) { for (var i = 0; i <= 7; i++) [-1, 1].forEach(function (sg) { var u = -su + 2 * su * i / 7; rbox(trad, R, u - w, u + w, sg * sv - w, sg * sv + w, .9, 5.6, pil); }); for (var j = 1; j < 5; j++) [-1, 1].forEach(function (sg) { var v = -sv + 2 * sv * j / 5; rbox(trad, R, sg * su - w, sg * su + w, v - w, v + w, .9, 5.6, pil); }); };
+          ring(hu - .5, hv - .5, .5); ring(hu * .66, hv * .58, .42);
+          rbox(trad, R, -hu, hu, -hv, hv, 5.6, 6.3, rgb('#7a5a40')); hall(trad, R, hu, hv, 6.3, 4.4, { open: true, eave: 2.6, pitch: .66 }); return; }
         if (nm === '근정전') {   // a two-tier granite terrace with balustrades, two roofs
           rbox(trad, R, -hu - 9, hu + 9, -hv - 8, hv + 8, 0, 1.4, rgb('#c3bcae')); rbox(trad, R, -hu - 5, hu + 5, -hv - 4.5, hv + 4.5, 1.4, 2.8, rgb('#cbc5b8'));
           var y2 = hall(trad, R, hu, hv, 2.8, 6.2, { eave: 2.2, pitch: .3 }); hall(trad, R, hu * .78, hv * .7, y2 - 2.2, 4.6, { eave: 2.4 }); return; }
@@ -263,6 +270,7 @@
       var shopG = kind === 'office' && h < 22 && (b.k === 'retail' || b.k === 'commercial' || b.k === 'yes') && area < 1500, gH = shopG ? 4 : 0;
       for (var i2 = 0; i2 < c.length; i2++) { var a = c[i2], d = c[(i2 + 1) % c.length]; if (gH) wallq(gs.shop, a, d, 0, gH, [1, 1, 1], 4, 4); wallq(gs[kind], a, d, gH, h, col, kind === 'stone' ? 2.4 : 3.6, kind === 'stone' ? h : 3.3); }
       poly(rf, c.map(function (v) { return [v.x, v.y]; }), h, rgb(kind === 'glass' ? '#8c949b' : '#a4a9ad'));
+      if (kind === 'stone') { var Rs = rect(c); rbox(rf, Rs, -Rs.hu - 2, Rs.hu + 2, -Rs.hv - 2, Rs.hv + 2, h - 1.6, h, rgb('#d8d1c2')); }   // the Sejong Center: thick simplified eaves (추녀) over the colonnade
       if (h > 25 && area > 400) { var R2 = rect(c); rbox(rf, R2, -Math.min(5, R2.hu * .4), Math.min(5, R2.hu * .4), -Math.min(3.5, R2.hv * .4), Math.min(3.5, R2.hv * .4), h, h + 3.2, rgb('#c8ccd0')); }
     });
     Object.keys(gs).forEach(function (k) { if (!gs[k].p.length) return; scene.add(new THR.Mesh(gs[k].geo(), new THR.MeshLambertMaterial({ vertexColors: true, map: tile(TEX[k]), side: THR.DoubleSide }))); });
@@ -280,7 +288,8 @@
     // statues: Admiral Yi Sun-sin (17 m with its plinth), King Sejong seated (6.2 m on a 4.2 m base), the Hammering Man (22 m)
     var sg = new GB(); D.monu.forEach(function (m) { var R = { cx: m.x, cy: m.y, ux: 1, uy: 0 }, stone = rgb('#d9d4c8'), bronze = rgb('#3d4a3e');
       if (/이순신/.test(m.nm)) { rbox(sg, R, -3, 3, -3, 3, 0, 2, stone); rbox(sg, R, -2, 2, -2, 2, 2, 10.5, stone); rbox(sg, R, -.9, .9, -.7, .7, 10.5, 15, bronze); rbox(sg, R, -.45, .45, -.45, .45, 15, 16.2, bronze); rbox(sg, R, .9, 1.2, -.2, .2, 11, 15.5, rgb('#2a302b')); }
-      else if (/세종대왕/.test(m.nm)) { rbox(sg, R, -4, 4, -3.5, 3.5, 0, 4.2, stone); rbox(sg, R, -2.2, 2.2, -1.8, 1.8, 4.2, 7.2, rgb('#8d6d34')); rbox(sg, R, -1.3, 1.3, -1.3, 1.3, 7.2, 9.4, rgb('#9a7a3c')); rbox(sg, R, -.6, .6, -.6, .6, 9.4, 10.4, rgb('#9a7a3c')); }
+      else if (/세종대왕/.test(m.nm)) {   // seated, 5 x 5 m and 6.2 m tall, on a base 11.5 x 9.2 m and 3.3 m high (Seoul, 2009)
+        rbox(sg, R, -5.75, 5.75, -4.6, 4.6, 0, 3.3, stone); rbox(sg, R, -2.5, 2.5, -2.5, 2.5, 3.3, 5.6, rgb('#8d6d34')); rbox(sg, R, -1.6, 1.6, -1.2, 1.2, 5.6, 8.2, rgb('#9a7a3c')); rbox(sg, R, -.7, .7, -.7, .7, 8.2, 9.5, rgb('#9a7a3c')); }
       else if (/Hammering/.test(m.nm)) { rbox(sg, R, -1.2, 1.2, -.4, .4, 0, 19, rgb('#1d1f22')); rbox(sg, R, -.7, .7, -.5, .5, 19, 21, rgb('#1d1f22')); rbox(sg, R, 1.2, 5, -.25, .25, 15, 16, rgb('#1d1f22')); }
       else { rbox(sg, R, -.8, .8, -.8, .8, 0, 1.2, stone); rbox(sg, R, -.4, .4, -.4, .4, 1.2, 2.6, bronze); } });
     scene.add(new THR.Mesh(sg.geo(), new THR.MeshLambertMaterial({ vertexColors: true })));
@@ -291,7 +300,7 @@
     scene.add(new THR.HemisphereLight(0xe4f0ff, 0x6a7258, .8)); sun = new THR.DirectionalLight(0xffffff, .7); sun.position.set(-300, 500, 250); scene.add(sun);
     var g = new GB(), grass = rgb('#93ad6e'), walk = rgb('#cfc8b8'), asph = rgb('#4a4d53'), yel = rgb('#f2c230'), wht = rgb('#eeeeee');
     g.quad([0, 0, 0], [0, 0, GH], [GW, 0, GH], [GW, 0, 0], grass, UP);
-    D.parks.forEach(function (pp) { poly(g, pp, .02, rgb('#6fa152')); }); D.plazas.forEach(function (pp) { poly(g, pp, .04, rgb('#d9d2c4')); }); D.water.forEach(function (pp) { poly(g, pp, .03, rgb('#4f8fd0')); });
+    D.parks.forEach(function (pp) { poly(g, pp, .02, rgb('#6fa152')); }); D.plazas.forEach(function (pp) { poly(g, pp, .04, rgb('#d9d2c4')); }); (D.islands || []).forEach(function (pp) { poly(g, pp, .035, rgb('#8fae6a')); }); D.water.forEach(function (pp) { poly(g, pp, .03, rgb('#4f8fd0')); });
     segs.forEach(function (s) { ribbon(g, s.pts, s.w + 6, .05, walk); s.pts.forEach(function (p) { disc(g, p[0], p[1], (s.w + 6) / 2, .05, walk, 8); }); });
     junctions.forEach(function (J) { if (J.r > 0) disc(g, J.c[0], J.c[1], J.r + 3, .05, walk, 20); });
     segs.forEach(function (s) { ribbon(g, s.pts, s.w, .08, asph); s.pts.forEach(function (p, i) { if (i && i < s.pts.length - 1) disc(g, p[0], p[1], s.w / 2, .08, asph, 10); }); });

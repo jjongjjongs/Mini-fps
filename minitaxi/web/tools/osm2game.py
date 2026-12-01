@@ -14,7 +14,7 @@ S, W, N, E = float(b.get('minlat')), float(b.get('minlon')), float(b.get('maxlat
 kx = 111320 * math.cos(math.radians((S + N) / 2)); ky = 110540
 def xy(lat, lon): return (round((lon - W) * kx, 1), round((N - lat) * ky, 1))
 nodes, sigs, pois, trees, monu = {}, set(), [], [], []
-ways = []
+ways = []; wayrefs = {}; rels = []
 for e in root:
     if e.tag == 'node':
         p = xy(float(e.get('lat')), float(e.get('lon'))); nodes[e.get('id')] = p
@@ -24,11 +24,14 @@ for e in root:
         if tags.get('name') and (tags.get('tourism') == 'artwork' or tags.get('historic') in ('memorial', 'monument')): monu.append({'x': p[0], 'y': p[1], 'nm': tags['name']})
         if tags.get('name') and (tags.get('amenity') or tags.get('shop') or tags.get('tourism') or tags.get('railway') == 'station' or tags.get('public_transport') == 'station'):
             pois.append({'x': p[0], 'y': p[1], 'nm': tags['name'], 'k': tags.get('amenity') or tags.get('shop') or tags.get('tourism') or 'station'})
+    elif e.tag == 'relation':
+        rels.append(({t.get('k'): t.get('v') for t in e.findall('tag')}, [(m.get('ref'), m.get('role')) for m in e.findall('member') if m.get('type') == 'way']))
     elif e.tag == 'way':
+        wayrefs[e.get('id')] = [n.get('ref') for n in e.findall('nd')]
         ways.append(({t.get('k'): t.get('v') for t in e.findall('tag')}, [n.get('ref') for n in e.findall('nd')]))
 LANES = {'motorway': 3, 'trunk': 3, 'primary': 4, 'secondary': 3, 'tertiary': 2, 'unclassified': 2, 'residential': 2, 'living_street': 1, 'service': 1,
          'motorway_link': 1, 'trunk_link': 1, 'primary_link': 1, 'secondary_link': 1, 'tertiary_link': 1}
-roads, blds, parks, water, walls, plazas = [], [], [], [], [], []
+roads, blds, parks, water, walls, plazas, islands = [], [], [], [], [], [], []
 for tags, refs in ways:
     refs = [r for r in refs if r in nodes]
     if len(refs) < 2: continue
@@ -55,6 +58,22 @@ for tags, refs in ways:
     elif refs[0] == refs[-1] and ((tags.get('highway') == 'pedestrian' and tags.get('area') == 'yes') or tags.get('place') == 'square' or tags.get('area:highway') == 'pedestrian'):
         plazas.append([nodes[r] for r in refs[:-1]])
     if tags.get('barrier') in ('wall', 'city_wall'): walls.append([nodes[r] for r in refs])
+# water and parks drawn as multipolygons (Gyeonghoeru's pond): the outer rings, joined end to end
+def rings(members, roles=('outer', '')):
+    segs = [list(wayrefs[w]) for w, role in members if role in roles and w in wayrefs]; out = []
+    while segs:
+        ring = segs.pop(0)
+        while ring[0] != ring[-1]:
+            for i, sg in enumerate(segs):
+                if sg[0] == ring[-1]: ring += sg[1:]; segs.pop(i); break
+                if sg[-1] == ring[-1]: ring += sg[::-1][1:]; segs.pop(i); break
+            else: break
+        if ring[0] == ring[-1] and len(ring) > 3: out.append([nodes[r] for r in ring[:-1] if r in nodes])
+    return out
+for tags, mem in rels:
+    if tags.get('type') != 'multipolygon': continue
+    if tags.get('natural') == 'water' or tags.get('water'): water.extend(rings(mem)); islands.extend(rings(mem, ('inner',)))
+    elif tags.get('leisure') in ('park', 'garden') or tags.get('landuse') in ('grass', 'park', 'forest') or tags.get('natural') == 'wood': parks.extend(rings(mem))
 used = {r for rd in roads for r in rd['n']}
 ids = {k: i for i, k in enumerate(sorted(used))}
 for rd in roads: rd['n'] = [ids[r] for r in rd['n']]
@@ -62,7 +81,7 @@ pts = [None] * len(ids)
 for k, i in ids.items(): pts[i] = nodes[k]
 data = {'name': '광화문~시청', 'w': round((E - W) * kx), 'h': round((N - S) * ky), 'pts': pts, 'sig': sorted(ids[s] for s in sigs if s in ids),
         'roads': roads, 'blds': blds, 'parks': parks, 'water': water, 'pois': [q for q in pois if q['k'] in ('station', 'museum', 'attraction', 'hotel', 'hospital', 'townhall', 'police', 'cinema', 'theatre', 'bank', 'cafe', 'restaurant', 'convenience')][:400],
-        'walls': walls, 'plazas': plazas, 'trees': trees, 'monu': monu, 'credit': '© OpenStreetMap contributors (ODbL)'}
+        'walls': walls, 'plazas': plazas, 'islands': islands, 'trees': trees, 'monu': monu, 'credit': '© OpenStreetMap contributors (ODbL)'}
 txt = json.dumps(data, ensure_ascii=False, separators=(',', ':'))
 open(out, 'w', encoding='utf-8').write(txt)
 print('KB', len(txt.encode()) // 1024, 'roads', len(roads), 'blds', len(blds), 'pois', len(pois), 'size m', data['w'], data['h'])
