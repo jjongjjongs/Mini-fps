@@ -240,7 +240,7 @@
   function beamTex() {
     var W = 64, H = 128, c = MT.canvas(W, H), x = c.x, img = x.createImageData(W, H);   // across: 9 m (car's right on the right); along: 30 m ahead (row 0 = far)
     for (var y = 0; y < H; y++) for (var i = 0; i < W; i++) {
-      var f = 1 - (y + .5) / H, xn = (i + .5) / W * 2 - 1, reach = xn < .05 ? .45 : .45 + .55 * Math.min(1, (xn - .05) * 2.2);   // forward 0..1; the kick-up on the right
+      var f = 1 - (y + .5) / H, xn = (i + .5) / W * 2 - 1, reach = .78 - .18 * xn * xn;   // forward 0..1; the same both sides (a real dipped beam's longer kerb side read as lopsided on screen)
       var spread = .18 + f * 1.1, lob = Math.exp(-Math.pow((xn + .16) / spread, 2) * 1.4) + Math.exp(-Math.pow((xn - .16) / spread, 2) * 1.4), near = Math.min(1, f / .07);
       var fall = f > reach ? 0 : Math.pow(1 - f / reach, .9) * (f < .1 ? .55 + 4.5 * f : 1), edge = f > reach - .04 ? (reach - f) / .04 : 1;   // a crisp cut-off line
       var a = Math.min(1, lob * .55 * fall * near * Math.max(0, edge)), o = (y * W + i) * 4; img.data[o] = img.data[o + 1] = img.data[o + 2] = Math.round(a * 255); img.data[o + 3] = 255; }
