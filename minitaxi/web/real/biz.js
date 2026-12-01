@@ -75,7 +75,7 @@ window.RR = window.RR || {};
   setInterval(function () { if (playing) save(); }, 8000);
 
   // ---------- waiting until the map is built ----------
-  var THR = window.THREE, occ = null, fares = [], route = null, routeMesh = null, dest = null, destM = null, groups = null, hash = null, mini = null, miniT = 0, spawnT = 0, guideT = 0, rerouteT = 0, titleA = 0, lastV = 0, harshT = 0;
+  var THR = window.THREE, occ = null, fares = [], route = null, routeMesh = null, dest = null, destM = null, groups = null, hash = null, mini = null, miniT = 0, spawnT = 0, guideT = 0, rerouteT = 0, titleA = 0, lastV = 0, harshT = 0, lightsWas = null;
   (function wait() { if (!ready()) { setLoading(); return setTimeout(wait, 200); } setLoading(); init(); })();
 
   function init() {
@@ -182,6 +182,7 @@ window.RR = window.RR || {};
     if (!playing) { cabC.hidden = true; titleA += dt * .12; RR.setCam('free'); RR.freeCam([t.x + Math.cos(titleA) * 16, 6, t.y + Math.sin(titleA) * 16], [t.x, 1.2, t.y]); return; }
     if (RR.paused) { cabC.hidden = true; return; }
     RR.career.tick(dt);
+    if (lightsWas !== null && !!RR.lightsOn !== lightsWas) toast(RR.lightsOn ? (RR.rain > .45 ? '비가 와서 전조등을 켰어요' : '어두워져서 전조등을 켰어요') : '밝아져서 전조등을 껐어요', 2.5); lightsWas = !!RR.lightsOn;
     /* hard braking with a passenger (over 6.5 m/s2 from above 18 km/h) loses a star or so */
     if (occ) { var dec = (lastV - t.v) / dt; harshT -= dt; if (dec > 6.5 && lastV > 5 && harshT <= 0) { occ.harsh++; harshT = 2; } } lastV = t.v;
     // fares: up to four waiting near; the far ones go home
@@ -227,7 +228,8 @@ window.RR = window.RR || {};
     x.fillStyle = occ ? '#3cc070' : '#d8342c'; x.fillRect(mx + 2 * u, my + 2 * u, (tag.width + 2) * u, mh - 4 * u); dr(tag, mx + 3 * u, my + 2 * u); dr(fare, mx + (tag.width + 9) * u, my + 2 * u);
     var wa = (RR.wheelDeg || 0) * Math.PI / 180, wx = Math.round(W * .3), wy = Math.round(H * .98), r = Math.round(H * .26);   // the wheel: left-hand drive
     x.save(); x.translate(wx, wy); x.rotate(wa); x.strokeStyle = '#121316'; x.lineWidth = Math.max(4, r * .2); x.beginPath(); x.arc(0, 0, r, 0, Math.PI * 2); x.stroke(); x.fillStyle = '#121316'; x.fillRect(-r, -3, r * 2, 6); x.fillRect(-3, -2, 6, r); x.fillStyle = '#2b2e34'; x.beginPath(); x.arc(0, 0, r * .28, 0, 6.3); x.fill(); x.restore();
-    dr(MT.pixText(kmh + ' km/h', 7, '#9fe0ff', true), mx + 4, dy + 12); }
+    dr(MT.pixText(kmh + ' km/h', 7, '#9fe0ff', true), mx + 4, dy + 12);
+    if (RR.lightsOn) { var lx = mx + 2, ly = my - 11; x.fillStyle = '#3cd070'; x.beginPath(); x.arc(lx + 4, ly + 4, 4, Math.PI / 2, Math.PI * 1.5, true); x.fill(); for (var b = 0; b < 3; b++) x.fillRect(lx + 9, ly + 1 + b * 3, 5, 1); } }   /* the green headlight lamp on the dash */
   // the horn button, and sound on or off in the pause screen
   var hornEl = $('horn'), hornSet = function (v) { return function (e) { e.preventDefault(); hornEl.classList.toggle('on', v); RR.audio && RR.audio.horn(v); }; };
   hornEl.addEventListener('pointerdown', hornSet(true)); ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) { hornEl.addEventListener(ev, hornSet(false)); });
