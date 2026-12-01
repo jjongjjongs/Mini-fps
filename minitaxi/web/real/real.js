@@ -342,6 +342,32 @@
   var hash = {}; segs.forEach(function (s) { var c = cumOf(s.pts), L = c[c.length - 1]; for (var d = 0; d <= L; d += 6) { var p = cut(s.pts, d, d + .01)[0], k = Math.floor(p[0] / 25) + ',' + Math.floor(p[1] / 25); (hash[k] = hash[k] || []).push([p, s]); } });
   function roadAt(x, y) { var best = null, bd = 400; for (var i = -1; i <= 1; i++) for (var j = -1; j <= 1; j++) (hash[(Math.floor(x / 25) + i) + ',' + (Math.floor(y / 25) + j)] || []).forEach(function (q) { var d = (q[0][0] - x) * (q[0][0] - x) + (q[0][1] - y) * (q[0][1] - y); if (d < bd) { bd = d; best = q[1]; } }); return best; }
 
+  /* ---------- Cheonggyecheon: a stream sunk below the street ----------
+     Seoul's figures for the restored stream (서울시설공단): the high revetment 3-7 m, the low one 1-3.7 m, a walkway on the
+     berm along it, the walk surfaced with hardened yellow earth; about 40 cm of water. Here: the street-level edge, a
+     granite wall down 4.2 m to the walkway, the walkway as wide as the room to the road allows (2-8 m), a 0.8 m low wall
+     to the water, the water 0.4 m deep. OSM maps only the water; the channel is cut round it. Long thin water (over 300 m
+     round) is taken for the stream; ponds stay ponds */
+  var DEEP = 4.2, LOW = .8, chans = [];
+  function ringArea(r) { var a = 0; for (var i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] - r[i][0]) * (r[j][1] + r[i][1]); return a / 2; }
+  function clipBox(r) { var edges = [[0, 1, 0], [0, -1, -GH], [1, 0, 0], [-1, 0, -GW]], out = r; edges.forEach(function (E) { var inp = out; out = []; for (var i = 0; i < inp.length; i++) { var A = inp[i], B = inp[(i + 1) % inp.length], da = A[0] * E[0] + A[1] * E[1] - E[2], db = B[0] * E[0] + B[1] * E[1] - E[2];
+      if (da >= 0) out.push(A); if ((da >= 0) !== (db >= 0)) { var t = da / (da - db); out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); } } }); return out; }
+  (D.water || []).forEach(function (w0) { var per = 0; for (var i = 0; i < w0.length; i++) per += len2(w0[i], w0[(i + 1) % w0.length]); if (per < 300 || w0.length < 6) return;
+    var w = clipBox(w0); if (w.length < 4) return; var per2 = 0; for (var i4 = 0; i4 < w.length; i4++) per2 += len2(w[i4], w[(i4 + 1) % w.length]); if (4 * Math.PI * Math.abs(ringArea(w)) / (per2 * per2) > .15) return;   /* a stream is long and thin; a pond (Gyeonghoeru's) is not */
+    var sg = ringArea(w) > 0 ? 1 : -1, n = w.length;
+    var nrm = w.map(function (p, i) { var a = w[(i - 1 + n) % n], b = w[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [dy / l * sg, -dx / l * sg]; });
+    // which way is out: the side away from the polygon's middle
+    var cxm = 0, cym = 0; w.forEach(function (p) { cxm += p[0]; cym += p[1]; }); cxm /= n; cym /= n;
+    var test = w[0], tn = nrm[0]; if (Math.hypot(test[0] + tn[0] - cxm, test[1] + tn[1] - cym) < Math.hypot(test[0] - tn[0] - cxm, test[1] - tn[1] - cym)) nrm = nrm.map(function (v) { return [-v[0], -v[1]]; });
+    var gap = w.map(function (p, i) { var e = .5; for (; e < 14; e += .5) { var x = Math.floor(p[0] + nrm[i][0] * e), y = Math.floor(p[1] + nrm[i][1] * e); if (x < 0 || y < 0 || x >= GW || y >= GH) break; var v = ras[(y * GW + x) * 4]; if (v !== 255) break; } return e; });
+    var walk = gap.map(function (g2) { return Math.max(2, Math.min(8, g2 - 3.4 - .5)); }); for (var it = 0; it < 3; it++) walk = walk.map(function (v, i) { return (walk[(i - 1 + n) % n] + v * 2 + walk[(i + 1) % n]) / 4; });
+    var lowR = w.map(function (p, i) { return [p[0] + nrm[i][0] * .5, p[1] + nrm[i][1] * .5]; }), topR = w.map(function (p, i) { var d = .5 + walk[i]; return [p[0] + nrm[i][0] * d, p[1] + nrm[i][1] * d]; });
+    chans.push({ water: w, low: lowR, top: topR, src: w0 });
+    // the taxi cannot drive into it: the channel is solid in the ground map, but for the roads that bridge it
+    var xs = topR.map(function (p) { return p[0]; }), ys = topR.map(function (p) { return p[1]; });
+    for (var y = Math.max(0, Math.floor(Math.min.apply(null, ys))); y < Math.min(GH, Math.max.apply(null, ys)); y++) for (var x = Math.max(0, Math.floor(Math.min.apply(null, xs))); x < Math.min(GW, Math.max.apply(null, xs)); x++) { var k = (y * GW + x) * 4; if (ras[k] === 255 && inPoly(x + .5, y + .5, topR)) ras[k] = 0; } });
+  RR.chans = chans;
+
   // ---------- traffic ----------
   var cars = [], taxi = { x: 0, y: 0, a: 0, v: 0, steer: 0, gas: 0, brake: 0, hp: 1, knocks: 0, fines: 0 }, T = 0, CL = 4.9;
   /* spacing: stopped, 2.5 m bumper to bumper; moving, that plus 1.5 s of travel (about the "two-second" headway drivers
@@ -514,6 +540,7 @@
   GB.prototype.quad = function (a, b, c, d, col, n, uv) { this.tri(a, b, c, col, n, uv && [uv[0], uv[1], uv[2], uv[1], uv[2], uv[3]]); this.tri(a, c, d, col, n, uv && [uv[0], uv[1], uv[2], uv[3], uv[0], uv[3]]); };
   GB.prototype.geo = function () { var g = new THR.BufferGeometry(); g.setAttribute('position', new THR.Float32BufferAttribute(this.p, 3)); g.setAttribute('color', new THR.Float32BufferAttribute(this.c, 3)); g.setAttribute('normal', new THR.Float32BufferAttribute(this.n, 3)); g.setAttribute('uv', new THR.Float32BufferAttribute(this.u, 2)); return g; };
   var UP = [0, 1, 0];
+  function polyH(g, pts, holes, y, col) { var c = pts.map(function (p) { return new THR.Vector2(p[0], p[1]); }), hs = holes.map(function (h) { return h.map(function (p) { return new THR.Vector2(p[0], p[1]); }); }), all = c.concat.apply(c, hs); THR.ShapeUtils.triangulateShape(c, hs).forEach(function (t) { var A = all[t[0]], B = all[t[1]], C = all[t[2]], cr = (B.x - A.x) * (C.y - A.y) - (B.y - A.y) * (C.x - A.x); if (cr > 0) { var T = B; B = C; C = T; } g.tri([A.x, y, A.y], [B.x, y, B.y], [C.x, y, C.y], col, UP); }); }
   function poly(g, pts, y, col) { var c = pts.map(function (p) { return new THR.Vector2(p[0], p[1]); }); if (THR.ShapeUtils.isClockWise(c)) c.reverse(); THR.ShapeUtils.triangulateShape(c, []).forEach(function (t) { g.tri([c[t[0]].x, y, c[t[0]].y], [c[t[2]].x, y, c[t[2]].y], [c[t[1]].x, y, c[t[1]].y], col, UP); }); return c; }
   function disc(g, x, z, r, y, col, n) { n = n || 14; for (var k = 0; k < n; k++) { var a = k / n * 6.283, b = (k + 1) / n * 6.283; g.tri([x, y, z], [x + Math.cos(b) * r, y, z + Math.sin(b) * r], [x + Math.cos(a) * r, y, z + Math.sin(a) * r], col, UP); } }
   function ribbon(g, pts, w, y, col) { for (var i = 0; i < pts.length - 1; i++) { var a = pts[i], b = pts[i + 1], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1, nx = -dz / l * w / 2, nz = dx / l * w / 2;
@@ -675,8 +702,9 @@
     /* sun shadows in a 240 m square round the taxi (moved with it), 2048 texels: buildings on the street, cars on the road */
     ren.shadowMap.enabled = true; ren.shadowMap.type = THR.PCFSoftShadowMap; sun.castShadow = true; var sc2 = sun.shadow.camera; sc2.left = -120; sc2.right = 120; sc2.top = 120; sc2.bottom = -120; sc2.near = 10; sc2.far = 600; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .4;
     var g = new GB(), grass = rgb('#93ad6e'), walk = rgb('#b9b8b3'), asph = rgb('#4a4d53'), yel = rgb('#f2c230'), wht = rgb('#eeeeee');
-    var pavedC = rgb('#a19d94'); g.quad([-400, -.05, -400], [-400, -.05, GH + 400], [GW + 400, -.05, GH + 400], [GW + 400, -.05, -400], pavedC, UP); g.quad([0, 0, 0], [0, 0, GH], [GW, 0, GH], [GW, 0, 0], pavedC, UP);   /* the ground between buildings: paved, as it is downtown (forecourts, yards, car parks); grass only where OSM maps a park or a lawn */
-    var lawn = rgb('#6fa152'); D.parks.forEach(function (pp) { poly(g, pp, .02, lawn); }); D.plazas.forEach(function (pp) { poly(g, pp, .04, rgb('#d9d2c4')); }); (D.islands || []).forEach(function (pp) { poly(g, pp, .035, rgb('#8fae6a')); }); D.water.forEach(function (pp) { poly(g, pp, .03, rgb('#4f8fd0')); });
+    var pavedC = rgb('#a19d94'); [[-400, -400, GW + 400, -2], [-400, GH + 2, GW + 400, GH + 400], [-400, -2, -2, GH + 2], [GW + 2, -2, GW + 400, GH + 2]].forEach(function (r) { g.quad([r[0], -.05, r[1]], [r[0], -.05, r[3]], [r[2], -.05, r[3]], [r[2], -.05, r[1]], pavedC, UP); });   /* the ground beyond the box, a frame round it */
+    polyH(g, [[-2, -2], [GW + 2, -2], [GW + 2, GH + 2], [-2, GH + 2]], chans.map(function (c) { return c.top; }), 0, pavedC);   /* the box's ground, with the stream cut out of it */   /* the ground between buildings: paved, as it is downtown (forecourts, yards, car parks); grass only where OSM maps a park or a lawn */
+    var lawn = rgb('#6fa152'); D.parks.forEach(function (pp) { poly(g, pp, .02, lawn); }); D.plazas.forEach(function (pp) { poly(g, pp, .04, rgb('#d9d2c4')); }); (D.islands || []).forEach(function (pp) { poly(g, pp, .035, rgb('#8fae6a')); }); D.water.forEach(function (pp) { if (!chans.some(function (c) { return c.src === pp; })) poly(g, pp, .03, rgb('#4f8fd0')); });
     /* pavements: 3 m, less where the buildings stand closer (down to the 1.5 m strip of an old street), none in an alley */
     segs.forEach(function (s) { var pw = ALLEY[s.r.k] ? .4 : Math.max(1.5, Math.min(3, (s.clear || 16) - s.w / 2)); ribbon(g, s.pts, s.w + 2 * pw, .05, walk); s.pts.forEach(function (p) { disc(g, p[0], p[1], s.w / 2 + pw, .05, walk, 8); }); });
     junctions.forEach(function (J) { (J.ribs || []).forEach(function (pts) { ribbon(g, pts, LW * 1.6 + 6, .05, walk); pts.forEach(function (p) { disc(g, p[0], p[1], LW * .8 + 3, .05, walk, 10); }); }); if (paved(J)) poly(g, J.hull.map(function (p) { var dx = p[0] - J.c[0], dy = p[1] - J.c[1], l = Math.hypot(dx, dy) || 1; return [p[0] + dx / l * 3, p[1] + dy / l * 3]; }), .05, walk); });
@@ -760,6 +788,31 @@
       grass: grain(function (x) { x.fillStyle = '#f0f0f0'; x.fillRect(0, 0, 128, 128); for (var i = 0; i < 2200; i++) { var v = 205 + rnd(i + 5) * 50 | 0; x.fillStyle = 'rgb(' + (v - 10) + ',' + v + ',' + (v - 20) + ')'; x.fillRect(rnd(i + .1) * 128 | 0, rnd(i + .2) * 128 | 0, 1, 2); } }) };
     worldMesh(take([asph]), TX.asphalt, 6); worldMesh(take([walk]), TX.blocks, 1.2); worldMesh(take([pavedC]), TX.slabs, 1.2); worldMesh(take([lawn, rgb('#8fae6a')]), TX.grass, 4);
     var gm = new THR.Mesh(g.geo(), new THR.MeshLambertMaterial({ vertexColors: true })); gm.receiveShadow = true; scene.add(gm);
+    /* the stream's channel: granite walls down from the street, the yellow-earth walkway, the low wall, the stream bed,
+       the water (its ripples drifting downstream, east), stepping stones across every 60 m or so, a railing along the top,
+       and where a road crosses, a bridge: a deck under the road and stone parapets */
+    if (chans.length) { var cg = new GB(), stoneW = rgb('#a8a296'), earth = rgb('#bfa57c'), bedC = rgb('#4a5a52'), rail = rgb('#4b5157'), parap = rgb('#bdb6a8'), stepC = rgb('#c9c2b4');
+      var wallStrip = function (r, y0, y1, col) { var u = 0; for (var i = 0; i < r.length; i++) { var A = r[i], B = r[(i + 1) % r.length], L = len2(A, B); if (L < .05) continue; var nx = B[1] - A[1], nz = -(B[0] - A[0]); cg.quad([A[0], y0, A[1]], [B[0], y0, B[1]], [B[0], y1, B[1]], [A[0], y1, A[1]], col, [nx / L, 0, nz / L], [u / 1.2, y0 / .6, (u + L) / 1.2, y1 / .6]); u += L; } };
+      chans.forEach(function (ch) { var T = ch.top, Lr = ch.low, n = T.length;
+        wallStrip(T, -DEEP, .01, stoneW); wallStrip(Lr, -DEEP - LOW, -DEEP, stoneW);
+        for (var i = 0; i < n; i++) { var j = (i + 1) % n, Q = [[T[i][0], -DEEP, T[i][1]], [T[j][0], -DEEP, T[j][1]], [Lr[j][0], -DEEP, Lr[j][1]], [Lr[i][0], -DEEP, Lr[i][1]]], cr = (Q[1][0] - Q[0][0]) * (Q[3][2] - Q[0][2]) - (Q[1][2] - Q[0][2]) * (Q[3][0] - Q[0][0]); if (cr > 0) Q.reverse(); cg.quad(Q[0], Q[1], Q[2], Q[3], earth, UP); }   /* wound to face up, so it is lit from above */
+        poly(cg, Lr, -DEEP - LOW, bedC);
+        // stepping stones: from a point of one bank straight across, every 60 m along it
+        var run = 0; for (var k = 0; k < n; k++) { var A = ch.water[k], B = ch.water[(k + 1) % n], L = len2(A, B); run += L; if (run < 60) continue; run = 0;
+          var mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2, ux = (B[0] - A[0]) / (L || 1), uy = (B[1] - A[1]) / (L || 1), dirs = [[-uy, ux], [uy, -ux]];
+          dirs.forEach(function (d2) { var e = .3; while (e < 16 && inPoly(mx + d2[0] * e, my + d2[1] * e, ch.water)) e += .3; if (e < 2.5 || e >= 16) return; for (var t = .5; t < e - .3; t += .95) rbox(cg, { cx: mx + d2[0] * t, cy: my + d2[1] * t, ux: ux, uy: uy }, -.32, .32, -.3, .3, -DEEP - LOW, -DEEP - LOW + .55, stepC); }); }
+        // the railing along the top, not where a road crosses
+        for (var q = 0; q < n; q++) { var P1 = T[q], P2 = T[(q + 1) % n], L2 = len2(P1, P2), ux2 = (P2[0] - P1[0]) / (L2 || 1), uy2 = (P2[1] - P1[1]) / (L2 || 1);
+          for (var t2 = 0; t2 < L2; t2 += 2) { var x = P1[0] + ux2 * t2, y = P1[1] + uy2 * t2; if (ground(x, y) === 128 || ground(x + uy2, y - ux2) === 128) continue; var R0 = { cx: x, cy: y, ux: ux2, uy: uy2 }; rbox(cg, R0, -.04, .04, -.04, .04, 0, 1.1, rail); rbox(cg, R0, 0, Math.min(2, L2 - t2), -.03, .03, 1.05, 1.12, rail); } } });
+      // bridges: a road over the channel stands on a deck with stone parapets
+      segs.forEach(function (sx) { var c = cumOf(sx.pts), L = c[c.length - 1], inside = function (p) { return chans.some(function (ch) { return inPoly(p[0], p[1], ch.top); }); };
+        for (var d = 0; d < L; d += 1) { var p0 = cut(sx.pts, d, Math.min(L, d + 1)); if (p0.length < 2) continue; var a2 = p0[0], b2 = p0[p0.length - 1]; if (!inside(a2) && !inside(b2)) continue; var l2 = len2(a2, b2) || 1, R1 = { cx: (a2[0] + b2[0]) / 2, cy: (a2[1] + b2[1]) / 2, ux: (b2[0] - a2[0]) / l2, uy: (b2[1] - a2[1]) / l2 };
+          rbox(cg, R1, -l2 / 2 - .05, l2 / 2 + .05, -sx.w / 2 - 2.2, sx.w / 2 + 2.2, -1.1, -.01, parap); [-1, 1].forEach(function (sg2) { rbox(cg, R1, -l2 / 2 - .05, l2 / 2 + .05, sg2 * (sx.w / 2 + 2.2) - .25, sg2 * (sx.w / 2 + 2.2) + .25, -.01, 1.05, parap); }); } });
+      var cm = new THR.Mesh(cg.geo(), new THR.MeshLambertMaterial({ vertexColors: true, side: THR.DoubleSide, map: TX.slabs })); cm.receiveShadow = cm.castShadow = true; scene.add(cm);
+      // the water, 0.4 m deep, its ripples drifting east with the current
+      var wg2 = new GB(); chans.forEach(function (ch) { poly(wg2, ch.low, -DEEP - LOW + .4, rgb('#ffffff')); }); wg2.u = []; for (var i3 = 0; i3 < wg2.p.length; i3 += 3) wg2.u.push(wg2.p[i3] / 6, wg2.p[i3 + 2] / 6);
+      var wtex = grain(function (x) { x.fillStyle = '#3e6a6c'; x.fillRect(0, 0, 128, 128); for (var i = 0; i < 260; i++) { x.fillStyle = 'rgba(200,225,225,' + (.1 + rnd(i) * .3) + ')'; x.fillRect(rnd(i + .4) * 128 | 0, rnd(i + .8) * 128 | 0, 4 + (rnd(i + .2) * 10 | 0), 1); } });
+      RR.waterTex = wtex; var wm2 = new THR.Mesh(wg2.geo(), new THR.MeshLambertMaterial({ map: wtex, transparent: true, opacity: .88 })); wm2.receiveShadow = true; scene.add(wm2); }
     buildPlaces();
     // signal heads: one per road coming into a signal, over the outermost lane, lit by its phase
     var mats = { G: new THR.MeshBasicMaterial({ color: 0x3cff78 }), Y: new THR.MeshBasicMaterial({ color: 0xffc21a }), R: new THR.MeshBasicMaterial({ color: 0xff3a2a }), A: new THR.MeshBasicMaterial({ color: 0x3cff78 }), off: new THR.MeshBasicMaterial({ color: 0x262626 }) }, pole = new THR.MeshLambertMaterial({ color: 0x4a5058 }), done = new Set();
@@ -790,7 +843,7 @@
   var cgrid = {};
   RR.step = function (dt) { T += dt; links.forEach(function (k) { k.res = 0; }); cars.forEach(function (c) { if (c.p.kind === 'link') c.p.res++; else if (c.go && c.next) c.next.res++; }); taxiStep(dt); cgrid = {}; cars.forEach(function (c) { if (!c.q) return; var k = Math.floor(c.q.x / 12) + ',' + Math.floor(c.q.y / 12); (cgrid[k] = cgrid[k] || []).push(c); }); for (var i = 0; i < cars.length; i++) { carStep(cars[i], dt); cars[i].q = posOn(cars[i].p, cars[i].s); } cars.forEach(function (c) { c.q = posOn(c.p, c.s); }); };
   RR.sim = function (sec) { for (var i = 0; i < sec * 60; i++) RR.step(1 / 60); };
-  function frame(now) { requestAnimationFrame(frame); var dt = Math.min(.05, (now - (last || now)) / 1000); last = now; if (!RR.paused) RR.step(dt);
+  function frame(now) { requestAnimationFrame(frame); var dt = Math.min(.05, (now - (last || now)) / 1000); last = now; if (RR.waterTex) RR.waterTex.offset.x -= dt * .05; if (!RR.paused) RR.step(dt);
     var zero = new THR.Vector3(0, 0, 0), cpos = cam.position;
     cars.forEach(function (c, k) { var q = c.q || posOn(c.p, c.s), near = Math.hypot(q.x - cpos.x, q.y - cpos.z) < 140;
       if (near && !c.m) { c.m = MT.carModel(c.kind, c.col, c.body); if (c.m.children.length > 2) c.m.children[c.m.children.length - 1].visible = false; scene.add(c.m); }
