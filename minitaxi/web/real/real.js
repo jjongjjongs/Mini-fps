@@ -990,8 +990,6 @@
     /* near the camera, the game's painted car models (cars.js: Sonata taxis, sedans, SUVs, light cars, buses, trucks) */
     taxiMesh = MT.carModel('taxi', '#e8762c'); taxiMesh.children[taxiMesh.children.length - 1].visible = false; scene.add(taxiMesh);
     /* the taxi as the garage has it (career.js): its body, paint, lamp, wheels, tint */
-    /* the taxi's own headlights light the road ahead (one spotlight for both lamps, no shadows: cheap on a phone) */
-    headL = new THR.SpotLight(0xfff1d6, 0, 70, .5, .55, 1.2); headL.visible = false; scene.add(headL); scene.add(headL.target);
     RR.setTaxiLook = function (opt) { var vis = taxiMesh.visible; scene.remove(taxiMesh); taxiMesh = MT.carModel('taxi', '#e8762c', null, opt); taxiMesh.children[taxiMesh.children.length - 1].visible = false; taxiMesh.visible = vis; scene.add(taxiMesh); };   // (the head-lamp beam: day)
     cars.forEach(function (c, i) { var r = (c.id * 2654435761 >>> 0) % 100; c.kind = r < 5 ? 'bus' : r < 12 ? 'truck' : r < 30 ? 'taxi' : 'car'; c.col = c.kind === 'bus' ? (r % 2 ? '#3b9b48' : '#2f6fc0') : c.kind === 'truck' ? '#2f5fae' : c.kind === 'taxi' ? (r % 5 ? '#d9dde0' : '#e8762c') : CC[r % CC.length]; c.body = ['sedan', 'sedan', 'suv', 'suv', 'small'][r % 5]; c.len = MT.carSize(c.kind === 'taxi' ? 'car' : c.kind, c.body).L; c.wd = MT.carSize(c.kind === 'taxi' ? 'car' : c.kind, c.body).W; c.k *= c.kind === 'bus' || c.kind === 'truck' ? .85 : 1; carMesh.setColorAt(i, new THR.Color(c.col)); });
   }
@@ -1009,7 +1007,7 @@
      windows, the lamp pools and the cars' beams fade in; rain greys the sky, brings the haze in, darkens the wet road */
   var d0 = new Date(); RR.clock = d0.getHours() * 60 + d0.getMinutes(); RR.hold = null; RR.rain = 0; RR.rainTo = 0;
   function nightK(clock) { var h = (clock / 60) % 24; return h < 5 ? 1 : h < 6.5 ? 1 - (h - 5) / 1.5 : h < 18.5 ? 0 : h < 20 ? (h - 18.5) / 1.5 : 1; }
-  var headL = null, skyDay = new THR.Color(0xb9d4ea), skyDusk = new THR.Color(0xe8a070), skyNight = new THR.Color(0x0d1428), tmpC = new THR.Color();
+  var skyDay = new THR.Color(0xb9d4ea), skyDusk = new THR.Color(0xe8a070), skyNight = new THR.Color(0x0d1428), tmpC = new THR.Color();
   function light() { var clock = RR.hold != null ? RR.hold : RR.clock, nk = nightK(clock), h = (clock / 60) % 24, dusk = Math.max(0, 1 - Math.abs(h - 19) / 1.3) + Math.max(0, 1 - Math.abs(h - 5.8) / 1.1), rn = RR.rain;
     tmpC.copy(skyDay).lerp(skyNight, nk).lerp(skyDusk, Math.min(.6, dusk * .6)); var grey = new THR.Color(nk > .5 ? 0x101318 : 0x7d8590); if (rn > 0) tmpC.lerp(grey, rn * .65);
     scene.background = tmpC.clone(); scene.fog.color.copy(tmpC); RR.sky.material.uniforms.hz.value.copy(tmpC); RR.sky.material.uniforms.top.value.setRGB(.31, .56, .84).lerp(new THR.Color(0x050914), nk).lerp(grey, rn * .6);
@@ -1023,7 +1021,6 @@
     if (!RR.lightsOn && (nk > .3 || rn > .45)) RR.lightsOn = true; else if (RR.lightsOn && nk < .2 && rn < .25) RR.lightsOn = false;
     var lg = RR.lightsOn ? Math.max(glow, .35 + rn * .2) : 0;
     if (MT.beamMat) { MT.beamMat.opacity = lg * (.5 + rn * .3); MT.glareMat.opacity = lg * .95; MT.tailMat.opacity = lg * .75; }
-    if (headL) { headL.intensity = RR.lightsOn ? .6 + glow * 1.4 : 0; headL.visible = !!RR.lightsOn; }
     if (NM.road) { var wet = 1 - rn * .38; NM.road.color.setRGB(wet, wet, wet * (1 + rn * .06)); }
     if (RR.waterMat) RR.waterMat.color.setRGB(1 - nk * .7, 1 - nk * .7, 1 - nk * .6); if (RR.riverMat) RR.riverMat.color.setRGB(1 - nk * .7, 1 - nk * .7, 1 - nk * .6); }
   var rainL = null, RN = 1600, RB = [60, 30, 60];
@@ -1049,8 +1046,8 @@
       if (!near && c.m) { scene.remove(c.m); c.m = null; }
       if (c.m) { c.m.position.set(q.x, 0, q.y); c.m.rotation.y = Math.atan2(-q.hx, -q.hy); mt.compose(zero, qt.identity(), zero); }
       else { qt.setFromAxisAngle(up, Math.atan2(q.hx, q.hy)); mt.compose(new THR.Vector3(q.x, 0, q.y), qt, new THR.Vector3((c.wd || 1.86) / 1.8, c.kind === 'bus' ? 2 : 1, lenOf(c) / 4.5)); }   /* the far box the car's own size (it is drawn 1.8 x 4.5 m) */ carMesh.setMatrixAt(k, mt); }); carMesh.count = cars.length; carMesh.instanceMatrix.needsUpdate = true;
-    taxiMesh.visible = camMode === 'chase'; taxiMesh.children[taxiMesh.children.length - 1].visible = !!RR.lightsOn;
-    if (headL && RR.lightsOn) { var shx = Math.sin(taxi.a), shy = -Math.cos(taxi.a); headL.position.set(taxi.x + shx * 2.2, .75, taxi.y + shy * 2.2); headL.target.position.set(taxi.x + shx * 22, 0, taxi.y + shy * 22); } taxiMesh.position.set(taxi.x, 0, taxi.y); taxiMesh.rotation.y = Math.atan2(-Math.sin(taxi.a), Math.cos(taxi.a));
+    /* from the driver's seat the taxi's body is not drawn, but its headlamps' light on the road ahead still is */
+    taxiMesh.visible = camMode !== 'free'; var tch = taxiMesh.children; for (var ci = 0; ci < tch.length - 1; ci++) tch[ci].visible = camMode === 'chase'; tch[tch.length - 1].visible = !!RR.lightsOn; taxiMesh.position.set(taxi.x, 0, taxi.y); taxiMesh.rotation.y = Math.atan2(-Math.sin(taxi.a), Math.cos(taxi.a));
     var so = RR.sunOff || [-120, 200, 90]; sun.position.set(taxi.x + so[0], so[1], taxi.y + so[2]); sun.target.position.set(taxi.x, 0, taxi.y); if (RR.sky) RR.sky.position.set(cpos.x, 0, cpos.z);
     lightMs.forEach(function (l) { var st = lightFor(l.L, 0, T), ar = l.lamps.A ? lightFor(l.L, -1, T) : null; ['R', 'Y', 'G'].forEach(function (c) { var on = st === c || (c === 'Y' && ar === 'Y'); l.lamps[c].material = on ? RR.lightMats[c] : RR.offMats[c]; }); if (l.lamps.A) l.lamps.A.material = ar === 'G' ? RR.lightMats.A : RR.offMats.A; });
     if (RR.onFrame) RR.onFrame(dt);   /* the game (biz.js): fares, the meter, the route, the title's camera */
