@@ -122,8 +122,32 @@
     if (role === 'outer') return r < .7 ? 0 : 1;
     return 0;
   }
+  /* do two ways through a junction cross? a: entry heading, t: -1 left, 0 straight, 1 right (right-hand traffic) */
+  function conflict(d1, t1, d2, t2) {
+    if (d1 === d2) return false;                                    // the same approach: they queue, lane by lane
+    if (t1 === 1 && t2 === 1) return false;                         // two right turns keep to their own corners
+    if ((d1 + 2) % 4 === d2) return t1 === -1 || t2 === -1;         // from opposite sides: only a left turn crosses (or meets) the other
+    if (t1 === 1) return t2 !== -1 && d2 === (d1 + 1) % 4 ? true : t2 === -1;   // a right turn merges into the lane a car from its left drives on
+    if (t2 === 1) return t1 !== -1 && d1 === (d2 + 1) % 4 ? true : t1 === -1;
+    return true;                                                    // otherwise crossing paths
+  }
+  /* a car is let into a junction only when nobody already let in is on a crossing path: the box is shared out by the
+     way each car is going, so a car left over from the last phase or the left turn from the other side is waited for */
+  function pathClear(n, J) {
+    var now = G.sigT || 0, q = J.lreq; if (q && (q.c.dead || q.c.cmt === J.id || now - q.t > 20)) q = J.lreq = null;
+    if (q && n.turn === -1 && q.c !== n && q.d === (n.d + 2) % 4) { n.blockBy = q.c; return false; }   // the other side asked first
+    for (var i = 0; i < G.npcs.length; i++) { var o = G.npcs[i]; if (o === n || o.cmt !== J.id || o.dead) continue; if (Math.abs(o.x - J.cx) > 8 || Math.abs(o.y - J.cy) > 8) continue;
+      var od = o.jd0 != null ? o.jd0 : o.d;
+      if (conflict(n.d, n.turn || 0, od, o.turn || 0)) { n.blockBy = o;
+        /* opposite left turns on the same arrow cross each other's path, so they take turns: a car kept waiting by one
+           from the other side asks for the next go, and that side's next car holds back for it */
+        if (n.turn === -1 && o.turn === -1 && (n.d + 2) % 4 === od && !(J.lreq && !J.lreq.c.dead && J.lreq.c.cmt !== J.id && now - J.lreq.t < 20)) J.lreq = { d: n.d, c: n, t: now };
+        return false; } }
+    return true;
+  }
   function mayGo(n, J, stopAt, dt) {
     if (!boxClear(n, J)) return false;
+    if (!pathClear(n, J)) return false;
     if (!J.sig) return true;
     var st = sigOf(J)[n.d % 2 ? 'ew' : 'ns'], close = stopAt < .9 && n.v > 1;
     /* turning right, as Korean law has it since 2022-23: stop for anyone crossing, or about to cross, on either crosswalk
