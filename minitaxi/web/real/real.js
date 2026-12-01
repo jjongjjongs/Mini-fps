@@ -46,7 +46,12 @@
   var deg = {}; segs.forEach(function (s) { deg[s.a] = (deg[s.a] || 0) + 1; deg[s.b] = (deg[s.b] || 0) + 1; });
   var par = {}; var find = function (x) { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
   Object.keys(deg).forEach(function (k) { par[k] = +k; });
-  segs.forEach(function (s) { if (s.len < 26 && deg[s.a] >= 3 && deg[s.b] >= 3 && s.r.k !== 'service') { var ra = find(s.a), rb = find(s.b); if (ra !== rb) par[ra] = rb; } });
+  /* joining stops before a junction grows wider than a real crossing (a chain of joins once made Gwanghwamun's crossing
+     a 90 m disc that swallowed the roads round it) */
+  var mem = {}; Object.keys(par).forEach(function (k) { mem[k] = [+k]; });
+  var join = function (a, b, lim) { var ra = find(a), rb = find(b); if (ra === rb) return false; var all = mem[ra].concat(mem[rb]), cx0 = 0, cy0 = 0; all.forEach(function (n) { cx0 += P[n][0]; cy0 += P[n][1]; }); cx0 /= all.length; cy0 /= all.length;
+    for (var i = 0; i < all.length; i++) if (Math.hypot(P[all[i]][0] - cx0, P[all[i]][1] - cy0) > lim) return false; par[ra] = rb; mem[rb] = all; return true; };
+  segs.forEach(function (s) { if (s.len < 26 && deg[s.a] >= 3 && deg[s.b] >= 3 && s.r.k !== 'service') join(s.a, s.b, 20); });
   var JS = {}, junctions = [];
   Object.keys(deg).forEach(function (k) { var root = find(+k); var J = JS[root]; if (!J) { J = JS[root] = { id: junctions.length, nodes: [], in: [], out: [], links: [] }; junctions.push(J); } J.nodes.push(+k); });
   var JOf = function (n) { return JS[find(n)]; };
@@ -57,7 +62,7 @@
   junctions.forEach(function (J) { J.r = J.dead ? 0 : J.r + (J.wmax || 6) * .55 + 1; });
   /* two junctions whose road between them would be under 8 m once both are cut back are one junction (a car waiting on
      such a stub would stand inside the box) */
-  var again = false; segs.forEach(function (s) { if (s.A !== s.B && !s.A.dead && !s.B.dead && s.len < s.A.r + s.B.r + 8) { var ra = find(s.A.nodes[0]), rb = find(s.B.nodes[0]); if (ra !== rb) { par[ra] = rb; again = true; } } });
+  var again = false; segs.forEach(function (s) { if (s.A !== s.B && !s.A.dead && !s.B.dead && s.len < s.A.r + s.B.r + 8) { if (join(s.A.nodes[0], s.B.nodes[0], 24)) again = true; } });
   if (again) { var JS2 = {}, js2 = []; junctions.forEach(function (J) { var root = find(J.nodes[0]), K = JS2[root]; if (!K) { K = JS2[root] = { id: js2.length, nodes: [], in: [], out: [], links: [] }; js2.push(K); } K.nodes = K.nodes.concat(J.nodes); });
     junctions = js2; JS = JS2; junctions.forEach(function (J) { var x = 0, y = 0; J.nodes.forEach(function (n) { x += P[n][0]; y += P[n][1]; }); J.c = [x / J.nodes.length, y / J.nodes.length]; J.r = 0; J.nodes.forEach(function (n) { J.r = Math.max(J.r, len2(J.c, P[n])); }); J.dead = J.nodes.length === 1 && deg[J.nodes[0]] === 1; });
     segs = segs.filter(function (s) { s.A = JOf(s.a); s.B = JOf(s.b); return s.A !== s.B; }); segs.forEach(function (s, i) { s.id = i; [s.A, s.B].forEach(function (J) { J.wmax = Math.max(J.wmax || 0, s.w); }); });
@@ -69,6 +74,14 @@
     var mk = function (line, A, B, n, i, rev) { var L = { kind: 'lane', pts: line, cum: cumOf(line), A: A, B: B, i: i, n: n, seg: s, rev: rev, cars: [], links: [], max: SPEED[s.r.k] || 10 }; L.len = L.cum[L.cum.length - 1]; L.hS = dirAt(line, false); L.hE = dirAt(line, true); lanes.push(L); A.out.push(L); B.in.push(L); return L; };
     if (s.r.o) for (var i = 0; i < s.r.l; i++) mk(offset(core, (i - (s.r.l - 1) / 2) * s.lw), s.A, s.B, s.r.l, i, false);
     else { var n = Math.max(1, Math.floor(s.r.l / 2)), back = core.slice().reverse(); for (var j = 0; j < n; j++) { mk(offset(core, (j + .5) * s.lw + .2), s.A, s.B, n, j, false); mk(offset(back, (j + .5) * s.lw + .2), s.B, s.A, n, j, true); } } });
+  /* the paved area of each junction: the hull of where its roads' edges reach it (not a disc, which spilt over the
+     corners onto the footways and, at a big crossing, over the roads round it) */
+  function hull(pts) { pts = pts.slice().sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; }); if (pts.length < 3) return pts; var cr = function (o, a, b) { return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); }, lo = [], up = [];
+    pts.forEach(function (p) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }); for (var i = pts.length - 1; i >= 0; i--) { var p = pts[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
+    lo.pop(); up.pop(); return lo.concat(up); }
+  junctions.forEach(function (J) { J.edge = []; J.nodes.forEach(function (n) { J.edge.push(P[n]); }); });
+  segs.forEach(function (s) { [[s.A, s.core[0], dirAt(s.core, false)], [s.B, s.core[s.core.length - 1], dirAt(s.core, true)]].forEach(function (q) { var J = q[0], p = q[1], d = q[2], w = s.w / 2; J.edge.push([p[0] - d[1] * w, p[1] + d[0] * w], [p[0] + d[1] * w, p[1] - d[0] * w]); }); });
+  junctions.forEach(function (J) { J.hull = J.r > 0 ? hull(J.edge) : []; });
   // moves through each junction
   function bez(p0, d0, p3, d3) { var k = Math.max(2, len2(p0, p3) * .42), c1 = [p0[0] + d0[0] * k, p0[1] + d0[1] * k], c2 = [p3[0] - d3[0] * k, p3[1] - d3[1] * k], out = [], n = Math.max(3, Math.ceil(len2(p0, p3) / 1.2));
     for (var i = 0; i <= n; i++) { var t = i / n, u = 1 - t; out.push([u * u * u * p0[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * p3[0], u * u * u * p0[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * p3[1]]); } return out; }
@@ -97,7 +110,7 @@
   var GW = D.w, GH = D.h, cv = document.createElement('canvas'); cv.width = GW; cv.height = GH; var cx = cv.getContext('2d');
   cx.fillStyle = 'rgb(255,0,0)'; cx.fillRect(0, 0, GW, GH); cx.lineCap = 'round'; cx.lineJoin = 'round';
   segs.forEach(function (s) { cx.strokeStyle = 'rgb(128,0,0)'; cx.lineWidth = s.w + .6; cx.beginPath(); s.pts.forEach(function (p, i) { if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }); cx.stroke(); });
-  junctions.forEach(function (J) { if (J.r > 0) { cx.fillStyle = 'rgb(128,0,0)'; cx.beginPath(); cx.arc(J.c[0], J.c[1], J.r, 0, 7); cx.fill(); } });
+  junctions.forEach(function (J) { if (J.hull.length > 2) { cx.fillStyle = 'rgb(128,0,0)'; cx.beginPath(); J.hull.forEach(function (p, i) { if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }); cx.closePath(); cx.fill(); } });
   cx.fillStyle = 'rgb(0,0,0)'; D.blds.forEach(function (b) { cx.beginPath(); b.p.forEach(function (p, i) { if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }); cx.closePath(); cx.fill(); });
   var ras = cx.getImageData(0, 0, GW, GH).data; cv = null;
   function ground(x, y) { x = Math.floor(x); y = Math.floor(y); if (x < 0 || y < 0 || x >= GW || y >= GH) return 0; return ras[(y * GW + x) * 4]; }   // 0 building / outside, 128 road, 255 open ground
@@ -302,9 +315,9 @@
     g.quad([0, 0, 0], [0, 0, GH], [GW, 0, GH], [GW, 0, 0], grass, UP);
     D.parks.forEach(function (pp) { poly(g, pp, .02, rgb('#6fa152')); }); D.plazas.forEach(function (pp) { poly(g, pp, .04, rgb('#d9d2c4')); }); (D.islands || []).forEach(function (pp) { poly(g, pp, .035, rgb('#8fae6a')); }); D.water.forEach(function (pp) { poly(g, pp, .03, rgb('#4f8fd0')); });
     segs.forEach(function (s) { ribbon(g, s.pts, s.w + 6, .05, walk); s.pts.forEach(function (p) { disc(g, p[0], p[1], (s.w + 6) / 2, .05, walk, 8); }); });
-    junctions.forEach(function (J) { if (J.r > 0) disc(g, J.c[0], J.c[1], J.r + 3, .05, walk, 20); });
+    junctions.forEach(function (J) { if (J.hull.length > 2) poly(g, J.hull.map(function (p) { var dx = p[0] - J.c[0], dy = p[1] - J.c[1], l = Math.hypot(dx, dy) || 1; return [p[0] + dx / l * 3, p[1] + dy / l * 3]; }), .05, walk); });
     segs.forEach(function (s) { ribbon(g, s.pts, s.w, .08, asph); s.pts.forEach(function (p, i) { if (i && i < s.pts.length - 1) disc(g, p[0], p[1], s.w / 2, .08, asph, 10); }); });
-    junctions.forEach(function (J) { if (J.r > 0) disc(g, J.c[0], J.c[1], J.r, .08, asph, 24); });
+    junctions.forEach(function (J) { if (J.hull.length > 2) poly(g, J.hull, .08, asph); });
     segs.forEach(function (s) { if (s.r.k === 'service' || s.core.length < 2) return;
       if (!s.r.o) { ribbon(g, offset(s.core, .12), .12, .1, yel); ribbon(g, offset(s.core, -.12), .12, .1, yel); var n = Math.max(1, Math.floor(s.r.l / 2)); for (var i = 1; i < n; i++) { dashes(g, offset(s.core, i * s.lw + .2), .1, wht, 3, 5); dashes(g, offset(s.core, -i * s.lw - .2), .1, wht, 3, 5); } }
       else for (var j = 1; j < s.r.l; j++) dashes(g, offset(s.core, (j - s.r.l / 2) * s.lw), .1, wht, 3, 5); });

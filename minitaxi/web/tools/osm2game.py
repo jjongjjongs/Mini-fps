@@ -68,7 +68,7 @@ def rings(members, roles=('outer', '')):
                 if sg[0] == ring[-1]: ring += sg[1:]; segs.pop(i); break
                 if sg[-1] == ring[-1]: ring += sg[::-1][1:]; segs.pop(i); break
             else: break
-        if ring[0] == ring[-1] and len(ring) > 3: out.append([nodes[r] for r in ring[:-1] if r in nodes])
+        if ring[0] == ring[-1] and len(ring) > 3 and all(r in nodes for r in ring): out.append([nodes[r] for r in ring[:-1]])   # whole rings only (one running out of the box would be drawn across it)
     return out
 for tags, mem in rels:
     if tags.get('type') != 'multipolygon': continue
