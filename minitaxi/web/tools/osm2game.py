@@ -13,7 +13,7 @@ root = ET.parse(src).getroot(); b = root.find('bounds')
 S, W, N, E = float(b.get('minlat')), float(b.get('minlon')), float(b.get('maxlat')), float(b.get('maxlon'))
 kx = 111320 * math.cos(math.radians((S + N) / 2)); ky = 110540
 def xy(lat, lon): return (round((lon - W) * kx, 1), round((N - lat) * ky, 1))
-nodes, sigs, pois, trees, monu, restrs = {}, set(), [], [], [], []
+nodes, sigs, pois, trees, monu, restrs, stops, exits = {}, set(), [], [], [], [], [], []
 ways = []; wayrefs = {}; rels = []
 for e in root:
     if e.tag == 'node':
@@ -23,7 +23,9 @@ for e in root:
         if tags.get('natural') == 'tree': trees.append(p)
         if tags.get('name') and (tags.get('tourism') == 'artwork' or tags.get('historic') in ('memorial', 'monument')): monu.append({'x': p[0], 'y': p[1], 'nm': tags['name']})
         if tags.get('name') and (tags.get('amenity') or tags.get('shop') or tags.get('tourism') or tags.get('railway') == 'station' or tags.get('public_transport') == 'station'):
-            pois.append({'x': p[0], 'y': p[1], 'nm': tags['name'], 'k': tags.get('amenity') or tags.get('shop') or tags.get('tourism') or 'station'})
+            pois.append({'x': p[0], 'y': p[1], 'nm': tags['name'], 'k': tags.get('amenity') or tags.get('shop') or tags.get('tourism') or 'station', 'sh': 1 if tags.get('shop') else 0})
+        if tags.get('highway') == 'bus_stop' or (tags.get('public_transport') == 'platform' and tags.get('bus') == 'yes'): stops.append({'x': p[0], 'y': p[1], 'nm': tags.get('name', '')})   # bus stops, for their shelters
+        if tags.get('railway') == 'subway_entrance': exits.append({'x': p[0], 'y': p[1], 'nm': tags.get('name', ''), 'ref': tags.get('ref', '')})   # subway entrances
     elif e.tag == 'relation':
         rels.append(({t.get('k'): t.get('v') for t in e.findall('tag')}, [(m.get('ref'), m.get('role')) for m in e.findall('member') if m.get('type') == 'way']))
         rt = {t.get('k'): t.get('v') for t in e.findall('tag')}
@@ -90,7 +92,8 @@ for rd in roads: rd['n'] = [ids[r] for r in rd['n']]
 pts = [None] * len(ids)
 for k, i in ids.items(): pts[i] = nodes[k]
 data = {'restr': [dict(r, v=ids[r['v']]) for r in restrs if r['v'] in ids], 'name': '광화문~시청', 'w': round((E - W) * kx), 'h': round((N - S) * ky), 'pts': pts, 'sig': sorted(ids[s] for s in sigs if s in ids),
-        'roads': roads, 'blds': blds, 'parks': parks, 'water': water, 'pois': [q for q in pois if q['k'] in ('station', 'museum', 'attraction', 'hotel', 'hospital', 'townhall', 'police', 'cinema', 'theatre', 'bank', 'cafe', 'restaurant', 'convenience')][:400],
+        'roads': roads, 'blds': blds, 'parks': parks, 'water': water, 'pois': [q for q in pois if q['k'] in ('station', 'museum', 'attraction', 'hotel', 'hospital', 'townhall', 'police', 'cinema', 'theatre', 'bank', 'cafe', 'restaurant', 'convenience') or q.get('sh')][:700],
+        'stops': [q for q in stops if 0 <= q['x'] <= (E - W) * kx and 0 <= q['y'] <= (N - S) * ky], 'exits': [q for q in exits if 0 <= q['x'] <= (E - W) * kx and 0 <= q['y'] <= (N - S) * ky],
         'walls': walls, 'plazas': plazas, 'islands': islands, 'trees': trees, 'monu': monu, 'credit': '© OpenStreetMap contributors (ODbL)'}
 txt = json.dumps(data, ensure_ascii=False, separators=(',', ':'))
 open(out, 'w', encoding='utf-8').write(txt)

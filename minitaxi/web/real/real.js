@@ -565,7 +565,7 @@
   /* facades for night: a 4 x 4 block of bays drawn from the tile (shop signs varying), and beside it the same block with
      only the windows that have a light on - about two in five, more in shops - for the material's emissive map. As the
      sun goes down the lit ones glow (light(), below) */
-  var WIN = { office: [9, 17, 46, 27, .4], glass: [2, 2, 60, 46, .5], apt: [6, 12, 52, 30, .45], brick: [16, 18, 32, 24, .4], shop: [3, 19, 58, 42, .9], stone: [22, 8, 20, 52, .25] };
+  var WIN = { office: [9, 17, 46, 27, .4], glass: [2, 2, 60, 46, .3], apt: [6, 12, 52, 30, .45], brick: [16, 18, 32, 24, .4], shop: [3, 19, 58, 42, .9], stone: [22, 8, 20, 52, .25] };
   function facadeSet(kind) { var a = document.createElement('canvas'), e = document.createElement('canvas'); a.width = a.height = e.width = e.height = 256; var ax = a.getContext('2d'), ex = e.getContext('2d'), one = document.createElement('canvas'); one.width = one.height = 64;
     ex.fillStyle = '#000'; ex.fillRect(0, 0, 256, 256); var w = WIN[kind] || WIN.office;
     for (var i = 0; i < 4; i++) for (var j = 0; j < 4; j++) { var ox = one.getContext('2d'); ox.clearRect(0, 0, 64, 64); TEX[kind](ox); ax.drawImage(one, i * 64, j * 64);
@@ -702,6 +702,43 @@
       var pg3 = new THR.PlaneGeometry(12, 12); pg3.rotateX(-Math.PI / 2); pg3.translate(0, .12, -2);
       NM.pool = new THR.MeshBasicMaterial({ map: new THR.CanvasTexture(gc), color: 0xffd9a0, transparent: true, opacity: 0, blending: THR.AdditiveBlending, depthWrite: false });
       var plI = new THR.InstancedMesh(pg3, NM.pool, lampsAt.length); lampsAt.forEach(function (l, i) { lmI.getMatrixAt(i, m4); lhI.setMatrixAt(i, m4); plI.setMatrixAt(i, m4); }); plI.renderOrder = 2; scene.add(lhI); scene.add(plI); }
+    /* ---------- signs and street furniture ----------
+       Shop and office signs: each named place OSM has (a cafe, a convenience store, a bank, any shop) puts its name over
+       the ground floor of the building it is in or beside, on the side facing it, in the colours its kind (or chain)
+       uses; tall named buildings carry their name high on their two longest sides. All on one sheet of labels; they
+       glow faintly by day and brightly at night. Bus shelters stand at OSM's bus stops on the footway beside the road
+       (glass back, blue roof, bench, the stop's pole and a bin), and subway entrances get their canopy and sign */
+    var LB = document.createElement('canvas'); LB.width = LB.height = 2048; var lx = LB.getContext('2d'), lpos = { x: 2, y: 2, row: 0 }, sgn = new GB();
+    var label = function (txt, fg, bg) { var t = MT.pixText(txt, 24, fg, true), w = t.width + 12, h = t.height + 8; if (lpos.x + w > 2046) { lpos.x = 2; lpos.y += lpos.row + 2; lpos.row = 0; } if (lpos.y + h > 2046) return null;
+      lx.fillStyle = bg; lx.fillRect(lpos.x, lpos.y, w, h); lx.drawImage(t, lpos.x + 6, lpos.y + 4); var r = { u0: lpos.x / 2048, v0: 1 - (lpos.y + h) / 2048, u1: (lpos.x + w) / 2048, v1: 1 - lpos.y / 2048, asp: w / h }; lpos.x += w + 2; lpos.row = Math.max(lpos.row, h); return r; };
+    var plate = function (r, cx, cy, ux, uy, nx, ny, y0, hgt, maxW) { ux = ny; uy = -nx;   /* run the text to the right of someone facing the wall, so it reads the right way round */ var w = Math.min(maxW, hgt * r.asp), hw = w / 2, x0 = cx - ux * hw + nx * .07, z0 = cy - uy * hw + ny * .07, x1 = cx + ux * hw + nx * .07, z1 = cy + uy * hw + ny * .07;
+      sgn.p.push(x0, y0, z0, x1, y0, z1, x1, y0 + hgt, z1, x0, y0, z0, x1, y0 + hgt, z1, x0, y0 + hgt, z0); for (var q = 0; q < 6; q++) { sgn.c.push(1, 1, 1); sgn.n.push(nx, 0, ny); } sgn.u.push(r.u0, r.v0, r.u1, r.v0, r.u1, r.v1, r.u0, r.v0, r.u1, r.v1, r.u0, r.v1); };
+    var COLK = { cafe: '#5b3a29', restaurant: '#b8402c', bank: '#1f4e9a', convenience: '#2f9fd8', hotel: '#33363b', hospital: '#2f8a5a', cinema: '#7a2a5a', theatre: '#7a2a5a', police: '#1d3f7a', townhall: '#2b4c6f' };
+    var chain = function (nm, k) { if (/GS25/i.test(nm)) return '#2f9fd8'; if (/^CU|씨유/.test(nm)) return '#6a2c91'; if (/세븐일레븐|7-?Eleven/i.test(nm)) return '#0a7a4a'; if (/이마트24|emart24/i.test(nm)) return '#e0a400'; if (/스타벅스|Starbucks/i.test(nm)) return '#0b6b45'; if (/투썸|이디야|커피|카페/.test(nm)) return '#4a2f22'; if (/은행|Bank/i.test(nm)) return '#1f4e9a'; return COLK[k] || ['#c8462f', '#2f6fc0', '#3c8f5a', '#e08a2a', '#5b4a8a'][nm.length % 5]; };
+    var outward = function (c, A, B) { var mx = 0, my = 0; c.forEach(function (v) { mx += v.x; my += v.y; }); mx /= c.length; my /= c.length; var ux = (B.x - A.x), uy = (B.y - A.y), L = Math.hypot(ux, uy) || 1, nx = uy / L, ny = -ux / L; if ((A.x + B.x) / 2 * 0 + ((A.x + B.x) / 2 - mx) * nx + ((A.y + B.y) / 2 - my) * ny < 0) { nx = -nx; ny = -ny; } return [ux / L, uy / L, nx, ny, L]; };
+    var bldPolys = D.blds.map(function (b) { return b.p.map(function (p) { return new THR.Vector2(p[0], p[1]); }); });
+    (D.pois || []).forEach(function (q) { if (/station|attraction|museum/.test(q.k) || !q.nm) return; var best = null;
+      bldPolys.forEach(function (c, bi) { if (c.length < 3 || (D.blds[bi].H || 0) < 3.5) return; if (Math.abs(c[0].x - q.x) > 120 || Math.abs(c[0].y - q.y) > 120) return;
+        for (var e = 0; e < c.length; e++) { var A = c[e], B = c[(e + 1) % c.length], dx = B.x - A.x, dy = B.y - A.y, l2 = dx * dx + dy * dy; if (l2 < 9) continue; var t = Math.max(.15, Math.min(.85, ((q.x - A.x) * dx + (q.y - A.y) * dy) / l2)), px = A.x + dx * t, py = A.y + dy * t, d = Math.hypot(px - q.x, py - q.y); if (d < 25 && (!best || d < best.d)) best = { d: d, c: c, A: A, B: B, x: px, y: py }; } });
+      if (!best) return; var o = outward(best.c, best.A, best.B); if (ground(best.x + o[2] * 2, best.y + o[3] * 2) === 0) return;   // a side against another building: no sign
+      var r = label(q.nm, '#ffffff', chain(q.nm, q.k)); if (r) plate(r, best.x, best.y, o[0], o[1], o[2], o[3], 3.05, .75, Math.min(o[4] - .6, 7)); });
+    D.blds.forEach(function (b, bi) { if (!b.nm || !(b.H > 20) || /(문|전|각|루|당|재|헌|정|궁)$/.test(b.nm)) return; var c = bldPolys[bi]; if (c.length < 3) return; var edges = [];
+      for (var e = 0; e < c.length; e++) { var A = c[e], B = c[(e + 1) % c.length]; edges.push([A, B, Math.hypot(B.x - A.x, B.y - A.y)]); } edges.sort(function (x, y) { return y[2] - x[2]; });
+      var r = label(b.nm.replace(/\s*\(.*\)/, ''), '#ffffff', 'rgba(30,34,40,.85)'); if (!r) return; edges.slice(0, 2).forEach(function (E) { if (E[2] < 12) return; var o = outward(c, E[0], E[1]); plate(r, (E[0].x + E[1].x) / 2, (E[0].y + E[1].y) / 2, o[0], o[1], o[2], o[3], b.H - 3.4, 2.2, E[2] * .7); }); });
+    var ltex = new THR.CanvasTexture(LB); ltex.magFilter = THR.NearestFilter; ltex.anisotropy = 8; NM.sign = new THR.MeshLambertMaterial({ map: ltex, emissiveMap: ltex, emissive: 0xffffff, emissiveIntensity: .15, transparent: true, side: THR.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
+    if (sgn.p.length) { var sm = new THR.Mesh(sgn.geo(), NM.sign); scene.add(sm); }
+    // bus shelters, bins, subway entrances
+    var fur = new GB(), glassC = rgb('#a9c3d3'), blueC = rgb('#2f6fc0'), steel = rgb('#5a6068'), wood = rgb('#8a6a4a'), binC = rgb('#3a7a4a'), subC = rgb('#3d434b');
+    var onFoot = function (x, y, ang) { var sx = roadAt(x, y); if (!sx) return null; var best = null; for (var i = 1; i < sx.pts.length; i++) { var A = sx.pts[i - 1], B = sx.pts[i], dx = B[0] - A[0], dy = B[1] - A[1], l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - A[0]) * dx + (y - A[1]) * dy) / l2)), px = A[0] + dx * t, py = A[1] + dy * t, d = Math.hypot(px - x, py - y); if (!best || d < best.d) best = { d: d, px: px, py: py, ux: dx / Math.sqrt(l2), uy: dy / Math.sqrt(l2) }; }
+      var side = (x - best.px) * -best.uy + (y - best.py) * best.ux >= 0 ? 1 : -1, nx = -best.uy * side, ny = best.ux * side, e = sx.w / 2 + 1.5; return { cx: best.px + nx * e, cy: best.py + ny * e, ux: best.ux, uy: best.uy, nx: nx, ny: ny }; };
+    (D.stops || []).forEach(function (st) { var f = onFoot(st.x, st.y); if (!f || ground(f.cx, f.cy) !== 255) return; var R = { cx: f.cx, cy: f.cy, ux: f.ux, uy: f.uy }, sv = (f.nx * -f.uy + f.ny * f.ux) > 0 ? 1 : -1;   // v grows away from the road
+      rbox(fur, R, -2, 2, sv * .85 - .03, sv * .85 + .03, .1, 2.35, glassC); rbox(fur, R, -2.25, 2.25, -.35, .35, 2.35, 2.5, blueC); rbox(fur, R, -2.25, 2.25, sv * .3 - .75, sv * .3 + .75, 2.35, 2.5, blueC);
+      [-2, 2].forEach(function (u) { rbox(fur, R, u - .05, u + .05, sv * .85 - .05, sv * .85 + .05, 0, 2.4, steel); }); rbox(fur, R, -1.3, 1.3, sv * .55 - .18, sv * .55 + .18, .42, .5, wood);
+      rbox(fur, R, 2.7, 2.78, -.3, -.22, 0, 2.9, steel); rbox(fur, R, 2.45, 3.05, -.3, -.24, 2.2, 2.85, blueC); rbox(fur, R, -2.9, -2.4, sv * .4 - .25, sv * .4 + .25, 0, .9, binC); });
+    (D.exits || []).forEach(function (ex) { var f = onFoot(ex.x, ex.y); if (!f || ground(f.cx, f.cy) !== 255) return; var R = { cx: f.cx + f.nx * .6, cy: f.cy + f.ny * .6, ux: f.ux, uy: f.uy };
+      rbox(fur, R, -3, 3, -1.3, -1.15, 0, 1.1, subC); rbox(fur, R, -3, 3, 1.15, 1.3, 0, 1.1, subC); rbox(fur, R, -3.1, 3.1, -1.4, 1.4, 2.6, 2.75, glassC); [-3, 3].forEach(function (u) { [-1.3, 1.3].forEach(function (v) { rbox(fur, R, u - .06, u + .06, v - .06, v + .06, 0, 2.6, subC); }); });
+      rbox(fur, R, 3.3, 3.38, -.04, .04, 0, 2.6, steel); rbox(fur, R, 3.05, 3.63, -.06, .06, 2.2, 2.75, rgb('#f2c230')); });
+    if (fur.p.length) { var fm2 = new THR.Mesh(fur.geo(), new THR.MeshLambertMaterial({ vertexColors: true })); fm2.castShadow = fm2.receiveShadow = true; scene.add(fm2); }
     // statues: Admiral Yi Sun-sin (17 m with its plinth), King Sejong seated (6.2 m on a 4.2 m base), the Hammering Man (22 m)
     var sg = new GB(); D.monu.forEach(function (m) { var R = { cx: m.x, cy: m.y, ux: 1, uy: 0 }, stone = rgb('#d9d4c8'), bronze = rgb('#3d4a3e');
       if (/이순신/.test(m.nm)) { rbox(sg, R, -3, 3, -3, 3, 0, 2, stone); rbox(sg, R, -2, 2, -2, 2, 2, 10.5, stone); rbox(sg, R, -.9, .9, -.7, .7, 10.5, 15, bronze); rbox(sg, R, -.45, .45, -.45, .45, 15, 16.2, bronze); rbox(sg, R, .9, 1.2, -.2, .2, 11, 15.5, rgb('#2a302b')); }
@@ -876,7 +913,7 @@
     hemi.intensity = (.72 - nk * .48) * (1 - rn * .2); sun.intensity = (.85 * (1 - nk) + .04) * (1 - rn * .65); sun.color.setHex(dusk > .2 ? 0xffc890 : 0xfff2dc);
     var ang = ((h - 6) / 12) * Math.PI; RR.sunOff = [Math.cos(ang) * -150, 60 + Math.max(0, Math.sin(ang)) * 160, 90];
     scene.fog.near = 180 - rn * 120; scene.fog.far = 950 - rn * 600;
-    nightMats.forEach(function (m) { m.emissiveIntensity = nk * 1.05; });
+    nightMats.forEach(function (m) { m.emissiveIntensity = nk * .8; }); if (NM.sign) NM.sign.emissiveIntensity = .15 + nk * .8;
     var glow = Math.max(0, (nk - .25) / .75); if (NM.pool) NM.pool.opacity = glow * (.6 + rn * .4); if (NM.head) NM.head.color.setHex(nk > .3 ? 0xfff0b8 : 0x8a8a80);
     if (MT.beamMat) { MT.beamMat.opacity = glow * (.5 + rn * .3); MT.glareMat.opacity = glow * .95; MT.tailMat.opacity = glow * .75; }
     if (NM.road) { var wet = 1 - rn * .38; NM.road.color.setRGB(wet, wet, wet * (1 + rn * .06)); }
@@ -891,7 +928,12 @@
       a[o + 1] -= fall; a[o + 4] -= fall; a[o] -= fall * .08; a[o + 3] -= fall * .08; if (a[o + 1] < 0) { a[o + 1] += RB[1]; a[o + 4] += RB[1]; } if (a[o] < 0) { a[o] += RB[0]; a[o + 3] += RB[0]; } }
     rainL.geometry.attributes.position.needsUpdate = true; rainL.position.set(cam.position.x - RB[0] / 2, cam.position.y - RB[1] * .6, cam.position.z - RB[2] / 2); }
   RR.setTime = function (m) { RR.hold = m; light(); }; RR.setRain = function (r) { RR.rainTo = r; RR.rain = r; light(); updRain(0); };
-  function frame(now) { requestAnimationFrame(frame); var dt = Math.min(.05, (now - (last || now)) / 1000); last = now; if (RR.waterTex) RR.waterTex.offset.x -= dt * .05; RR.clock = (RR.clock + dt) % 1440; RR.rain += Math.max(-dt * .2, Math.min(dt * .2, RR.rainTo - RR.rain)); if (NM.wind) { NM.wind.value += dt; NM.gust.value = .3 + RR.rain * .7; } if (scene) { light(); updRain(dt); } if (!RR.paused) RR.step(dt);
+  /* dynamic resolution (as the game's world3d.js): if the phone cannot keep about 40 frames a second, draw a little
+     smaller - down to 60% of the screen's pixels - and come back up when there is time to spare */
+  var ftAvg = 1 / 60, ftT = 0, PRmax = Math.min(2, devicePixelRatio || 1), PR = PRmax;
+  function dynRes(rawDt) { if (!(rawDt > 0) || rawDt > .5 || !ren) return; ftAvg += (rawDt - ftAvg) * .05; ftT += rawDt; if (ftT < 2) return; ftT = 0;
+    var np = PR; if (ftAvg > 1 / 38) np = Math.max(PRmax * .6, PR * .85); else if (ftAvg < 1 / 52) np = Math.min(PRmax, PR * 1.1); if (Math.abs(np - PR) > .02) { PR = np; ren.setPixelRatio(PR); ren.setSize(innerWidth, innerHeight); } RR.pr = PR; }
+  function frame(now) { requestAnimationFrame(frame); var dt = Math.min(.05, (now - (last || now)) / 1000); last = now; dynRes((now - (RR._lastRaw || now)) / 1000); RR._lastRaw = now; if (RR.waterTex) RR.waterTex.offset.x -= dt * .05; RR.clock = (RR.clock + dt) % 1440; RR.rain += Math.max(-dt * .2, Math.min(dt * .2, RR.rainTo - RR.rain)); if (NM.wind) { NM.wind.value += dt; NM.gust.value = .3 + RR.rain * .7; } if (scene) { light(); updRain(dt); } if (!RR.paused) RR.step(dt);
     var zero = new THR.Vector3(0, 0, 0), cpos = cam.position;
     cars.forEach(function (c, k) { var q = c.q || posOn(c.p, c.s), near = Math.hypot(q.x - cpos.x, q.y - cpos.z) < 140;
       if (near && !c.m) { c.m = MT.carModel(c.kind, c.col, c.body); if (c.m.children.length > 2) c.m.children[c.m.children.length - 1].visible = false; scene.add(c.m); }
