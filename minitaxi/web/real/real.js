@@ -391,6 +391,15 @@
     for (var a = -1; a <= 1 && !bad; a++) for (var b = -1; b <= 1 && !bad; b++) (cgrid[(gx + a) + ',' + (gy + b)] || []).forEach(function (o) { if (o !== c && o.q && !bad) test(obb(o.q, lenOf(o), o.wd || 1.86)); });
     if (!bad) test({ x: taxi.x, y: taxi.y, ux: Math.sin(taxi.a), uy: -Math.cos(taxi.a), l: TL / 2, w: TW / 2 });
     return bad; }
+  /* (for tests) why a car is standing: what each of the rules above says about it right now */
+  RR.why = function (c) { var p = c.p, rem = p.len - c.s, q0 = c.q || posOn(p, c.s), o = { id: c.id, at: [Math.round(q0.x), Math.round(q0.y)], on: p.kind, wait: Math.round(c.wait || 0), go: !!c.go, rem: +rem.toFixed(1) };
+    var qa = p.cars.filter(function (x) { return x !== c && x.s > c.s; }).sort(function (a, b) { return a.s - b.s; })[0]; if (qa) o.queue = { id: qa.id, gap: +(qa.s - c.s - room(c, qa)).toFixed(1) };
+    if (p.kind === 'lane' && c.next) { var K = c.next; o.turn = K.turn; o.light = p.B.sig ? lightFor(p, K.turn, T) : '-';
+      o.confBusy = K.conf.filter(function (k) { return k.res > 0; }).map(function (k) { return { cars: k.cars.map(function (x) { return x.id; }), turn: k.turn }; });
+      o.exitFull = K.to.cars.some(function (x) { return x.s < room(c, x) + 1 && x.v < 3; }); if (K.turn === -1 && p.B.sig && !p.B.four) o.oncoming = oncoming(c, K); }
+    var look = Math.min(32, 5 + c.v * HEAD + c.v * c.v / (2 * DEC)), gx = Math.floor(q0.x / 12), gy = Math.floor(q0.y / 12); o.body = [];
+    for (var a1 = -2; a1 <= 2; a1++) for (var b1 = -2; b1 <= 2; b1++) (cgrid[(gx + a1) + ',' + (gy + b1)] || []).forEach(function (x) { if (x === c || !x.q || x.p === p) return; var g = inWay(c, q0, x, x.q, look); if (g != null) o.body.push({ id: x.id, g: +g.toFixed(1), on: x.p.kind, wait: Math.round(x.wait || 0) }); });
+    var q1 = rem > .3 ? posOn(p, c.s + .3) : (p.kind === 'lane' ? (c.next && c.go ? posOn(c.next, .3) : null) : posOn(p.to, .3)); o.hard = q1 ? blocked(c, q0, q1) : null; return o; };
   function carStep(c, dt) {
     var p = c.p, ahead = 1e9, rem = p.len - c.s;
     for (var i = 0; i < p.cars.length; i++) { var o = p.cars[i]; if (o !== c && o.s > c.s) ahead = Math.min(ahead, o.s - c.s - room(c, o)); }
