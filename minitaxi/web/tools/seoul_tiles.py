@@ -9,12 +9,14 @@ so tiles put side by side meet. A tile holds:
   ways   the roads cars use that touch it, whole (so a road crossing tiles is the same road in each), with their nodes
   nodes  {osm node id: [x, y]} for those ways; sig: the ids of traffic signals among them; restr: turn restrictions
   blds   buildings whose middle is in it (rings, height, kind, name, roof and colour tags, building:part pieces)
+  rails   railway lines above ground (rail, subway, light rail), whole, with bridges (viaducts) marked
+  woods   forest and wood areas (also in parks), clipped like them
   parks, plazas   areas clipped to the tile's square (a forest spans many tiles); water, islands: whole, with an id
   walls, trees, monu, pois, stops, exits
 Only tiles that touch Seoul's boundary (relation 2297418, 서울특별시) are written. Map data (c) OpenStreetMap contributors,
 under the ODbL; the mode shows the credit on screen.
 """
-import sys, os, json, math, collections
+import sys, os, json, math, collections, re
 import osmium
 
 src, outdir = sys.argv[1], sys.argv[2]
@@ -140,6 +142,17 @@ class H(osmium.SimpleHandler):
                 if k not in seoul: continue
                 tl = tiles[k]; tl['ways'].append(way); nd = tl.setdefault('nodes', {})
                 for r, p in pts: nd[r] = p
+        rw = t.get('railway')
+        if rw in ('rail', 'subway', 'light_rail', 'narrow_gauge', 'monorail') and t.get('tunnel') not in ('yes', 'building_passage') and not (t.get('layer', '0').lstrip('-').isdigit() and int(t.get('layer', '0')) < 0) and t.get('location') != 'underground':
+            try: pts = [xy(n.lon, n.lat) for n in w.nodes]
+            except osmium.InvalidLocationError: return
+            if len(pts) > 1:   # whole, in every tile it touches, as the roads (the region cuts it)
+                rr = {'id': w.id, 'k': rw, 'p': pts, 'br': 1 if t.get('bridge') in ('yes', 'viaduct') else 0, 'sv': t.get('service', '')}
+                ks = {tkey(*p) for p in pts}
+                for i in range(1, len(pts)):
+                    a, c = pts[i - 1], pts[i]; L = math.hypot(c[0] - a[0], c[1] - a[1])
+                    for j in range(1, int(L // 200) + 1): ks.add(tkey(a[0] + (c[0] - a[0]) * j * 200 / L, a[1] + (c[1] - a[1]) * j * 200 / L))
+                for k in ks & seoul: tiles[k]['rails'].append(rr)
         if t.get('barrier') in ('wall', 'city_wall'):
             try: pts = [xy(n.lon, n.lat) for n in w.nodes]
             except osmium.InvalidLocationError: return
@@ -151,6 +164,8 @@ class H(osmium.SimpleHandler):
         except osmium.InvalidLocationError: return
         outers = [o[:-1] for o in outers if len(o) > 3]
         if not outers: return
+        if ('building' in t or 'building:part' in t) and (t.get('location') == 'underground' or t.get('building') == 'underground' or re.search('지하(쇼핑|상가|도시|광장)', t.get('name', ''))
+                or t.get('layer', '0').strip() in ('-2', '-3', '-4') or t.get('level', '0').strip().startswith('-')): return   # underground arcades (강남역지하쇼핑센터...) are not drawn on the street
         if 'building' in t or 'building:part' in t:
             part = 'building:part' in t and 'building' not in t
             for o in outers:
@@ -170,6 +185,8 @@ class H(osmium.SimpleHandler):
             return
         if t.get('leisure') in ('park', 'garden', 'pitch') or t.get('landuse') in ('grass', 'park', 'forest', 'recreation_ground', 'meadow') or t.get('natural') in ('wood', 'scrub', 'grassland'):
             for o in outers: put_area('parks', o)
+            if t.get('landuse') == 'forest' or t.get('natural') in ('wood', 'scrub'):
+                for o in outers: put_area('woods', o)   # woods get trees (Namsan, Inwangsan, the parks' groves)
         elif t.get('natural') == 'water' or t.get('waterway') == 'riverbank' or t.get('landuse') in ('reservoir', 'basin'):
             for o in outers: put_whole('water', o)
             try:
