@@ -364,7 +364,7 @@
   function hidden(q) { if (!cam) return true; var cx = cam.position.x, cz = cam.position.z, fx = q.x - cx, fz = q.y - cz, d = Math.hypot(fx, fz) || 1, dir = new THR.Vector3(); cam.getWorldDirection(dir);
     if ((fx * dir.x + fz * dir.z) / (d * (Math.hypot(dir.x, dir.z) || 1)) < .2) return true;   // behind, or well off to the side of, the view
     for (var t = 3; t < d - 3; t += 2) if (ground(cx + fx / d * t, cz + fz / d * t) === 0) return true; return false; }   // a building in between
-  function spawn(c, near) { var R = 300, pool = [], tot = 0;
+  function spawn(c, near) { var R = 450, pool = [], tot = 0;
     lanes.forEach(function (L) { if (L.len < 12 || L.seg.r.k === 'service') return; var m = L.pts[L.pts.length >> 1]; if (Math.hypot(m[0] - taxi.x, m[1] - taxi.y) > R + L.len / 2) return; var w = KW[L.seg.r.k] || .5;
       for (var s0 = 4; s0 < L.len - 4; s0 += 6) { var q0 = posOn(L, s0); if (Math.hypot(q0.x - taxi.x, q0.y - taxi.y) > R) continue; tot += w; pool.push([L, tot, s0]); } });   /* every 6 m of lane inside the ring, a main road's counted more */
     for (var t = 0; t < 240 && pool.length; t++) { var r = Math.random() * tot, k = 0; if (t >= 120) k = (Math.random() * pool.length) | 0; else while (pool[k][1] < r) k++; var L = pool[k][0], s = Math.max(4, Math.min(L.len - 4, pool[k][2] + Math.random() * 6 - 3)), q = posOn(L, s);   /* the second half of the tries any place alike: the main roads may be full */
@@ -466,7 +466,7 @@
       if (pc.kind === 'lane') { if (!c.next || !c.go) { c.s = pc.len; if (!c.next) spawn(c, true); break; } enter(c, c.next, over); }
       else { pc.res = Math.max(0, pc.res - 1); enter(c, pc.to, over); } }
     if (c.stuck > 90) { if (c.p.kind === 'lane' && c.go && c.next) c.next.res = Math.max(0, c.next.res - 1); if (c.p.kind === 'link') c.p.res = Math.max(0, c.p.res - 1); spawn(c, true); c.wait = 0; c.stuck = 0; RR.jams = (RR.jams || 0) + 1; }
-    if (Math.hypot(q.x - taxi.x, q.y - taxi.y) > 320) {   /* wandered beyond the ring round the taxi: put back near it */ if (c.p.kind === 'lane' && c.go && c.next) c.next.res = Math.max(0, c.next.res - 1); if (c.p.kind === 'link') c.p.res = Math.max(0, c.p.res - 1); spawn(c, true); }
+    if (Math.hypot(q.x - taxi.x, q.y - taxi.y) > 470) {   /* wandered beyond the ring round the taxi: put back near it */ if (c.p.kind === 'lane' && c.go && c.next) c.next.res = Math.max(0, c.next.res - 1); if (c.p.kind === 'link') c.p.res = Math.max(0, c.p.res - 1); spawn(c, true); }
   }
 
   // ---------- the taxi ----------
@@ -740,7 +740,7 @@
     box(-.9, .3, -2.25, .9, 1.0, 2.25, [1, 1, 1]); box(-.8, 1.0, -1.1, .8, 1.5, 1.2, [.55, .6, .66]); box(-.92, 0, -1.7, .92, .4, -1.1, [.1, .1, .1]); box(-.92, 0, 1.1, .92, .4, 1.7, [.1, .1, .1]);
     var cgeo = cg.geo(); carMesh = new THR.InstancedMesh(cgeo, new THR.MeshLambertMaterial({ vertexColors: true }), 260); carMesh.instanceMatrix.setUsage(THR.DynamicDrawUsage); scene.add(carMesh);
     var CC = ['#eceae4', '#eceae4', '#1f2226', '#1f2226', '#a9adb2', '#7b8087', '#2f5f9e', '#6a2a2a', '#d9dde0', '#e8762c'];
-    for (var i = 0; i < 100; i++) { var c = { k: .8 + Math.random() * .35, id: i };   /* 100 cars round the taxi: fewer than the 160 before, so the game runs smoothly on a phone */ if (spawn(c, false)) { cars.push(c); carMesh.setColorAt(cars.length - 1, new THR.Color(CC[i % CC.length])); } }
+    for (var i = 0; i < 70; i++) { var c = { k: .8 + Math.random() * .35, id: i };   /* 70 cars round the taxi: fewer than the 160 before, so the game runs smoothly on a phone */ if (spawn(c, false)) { cars.push(c); carMesh.setColorAt(cars.length - 1, new THR.Color(CC[i % CC.length])); } }
     carMesh.castShadow = true;
     /* near the camera, the game's painted car models (cars.js: Sonata taxis, sedans, SUVs, light cars, buses, trucks) */
     taxiMesh = MT.carModel('taxi', '#e8762c'); taxiMesh.children[taxiMesh.children.length - 1].visible = false; scene.add(taxiMesh);   // (the head-lamp beam: day)
