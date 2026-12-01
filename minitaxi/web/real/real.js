@@ -274,9 +274,18 @@
         else if (turn === -1 && al.L && M.i === 0) addLink(M, -1); });
       L.allow = al;
       if (!made) { var cand = outs.filter(function (o) { return !o.uturn; }).sort(function (a, b) { return Math.abs(a.a) - Math.abs(b.a); })[0] || outs[0]; if (cand) addLink(cand.M, cand.uturn ? 2 : 0); } });
+    /* a car waiting at a lane's end must not stand in another move's way: its body there (front 1.35 m short of the end,
+       4.9 m long) is tried against every other move through the junction, and where one passes over it the lane is cut
+       back until it is clear (OSM's lines, and the guessed junctions round Gwanghwamun, can put the end of one road's
+       lane across another's path) - the moves out of that lane are then drawn again from its new end */
+    J.in.forEach(function (L) { var others = J.links.filter(function (k) { return k.from !== L; }); if (!others.length || !L.links.length) return;
+      var busy = function (len) { var e = posOn(L, len - 1.35 - 2.45), B = obb(e, 4.9 + .4, 1.86 + 2 * (.93 + .25)); return others.some(function (k) { return k.pts.some(function (p) { return hits(B, { x: p[0], y: p[1], ux: 1, uy: 0, l: .01, w: .01 }); }); }); };
+      var len = L.len; while (len > 10 && busy(len) && L.len - len < 12) len -= .5; if (len === L.len || busy(len)) return;
+      L.pts = cut(L.pts, 0, len); L.cum = cumOf(L.pts); L.len = L.cum[L.cum.length - 1]; L.hE = dirAt(L.pts, true); L.cutBack = true;
+      L.links.forEach(function (k) { k.pts = bez(L.pts[L.pts.length - 1], L.hE, k.to.pts[0], k.to.hS); k.cum = cumOf(k.pts); k.len = k.cum[k.cum.length - 1]; }); });
     // which moves cross or merge: any two points closer than 2 m, unless both leave the same lane
     for (var i = 0; i < J.links.length; i++) for (var j = i + 1; j < J.links.length; j++) { var a = J.links[i], b = J.links[j]; if (a.from === b.from) continue; var hit = a.to === b.to;
-      for (var p = 0; p < a.pts.length && !hit; p += 1) for (var q = 0; q < b.pts.length; q += 1) if (Math.abs(a.pts[p][0] - b.pts[q][0]) < 2.7 && Math.abs(a.pts[p][1] - b.pts[q][1]) < 2.7) { hit = true; break; }
+      for (var p = 0; p < a.pts.length && !hit; p += 1) for (var q = 0; q < b.pts.length; q += 1) if (Math.abs(a.pts[p][0] - b.pts[q][0]) < 3.4 && Math.abs(a.pts[p][1] - b.pts[q][1]) < 3.4 && Math.hypot(a.pts[p][0] - b.pts[q][0], a.pts[p][1] - b.pts[q][1]) < 3.4) { hit = true; break; }   /* paths closer than two car widths and a margin (a turning car sweeps wider than its path) */
       if (hit) { a.conf.push(b); b.conf.push(a); } }
     // two signal phases, by the direction traffic comes in
   });
@@ -352,8 +361,13 @@
       var d = Math.hypot(q.x - taxi.x, q.y - taxi.y); if (near ? d < 60 || d > 380 : d < 25) continue; if (L.cars.some(function (o) { return Math.abs(o.s - s) < 14; })) continue; var me = obb(q, lenOf(c) + 4, (c.wd || 1.86) + 1); if (cars.some(function (o) { return o !== c && o.q && hits(me, obb(o.q, lenOf(o), o.wd || 1.86)); })) continue; c.v = 0; enter(c, L, s); c.q = posOn(L, s); return true; }   /* clear of every car near, whatever its lane */ return false; }
   /* is any car standing on this move's path right now? (checked before a car takes a move another holds: only a path
      that is physically clear may be shared) */
-  function pathBusy(K, self) { for (var i = 0; i < K.pts.length; i += 3) { var p = K.pts[i], gx = Math.floor(p[0] / 12), gy = Math.floor(p[1] / 12);
-      for (var a = -1; a <= 1; a++) for (var b = -1; b <= 1; b++) { var l = cgrid[(gx + a) + ',' + (gy + b)]; if (l) for (var j = 0; j < l.length; j++) { var o = l[j]; if (o !== self && o.q && Math.hypot(o.q.x - p[0], o.q.y - p[1]) < (lenOf(o) / 2 + 1.2)) return true; } } } return false; }
+  /* is any car's body on the way through a junction this car would take - its own body tried at every metre of the move,
+     against each car near, rectangle against rectangle (stillOnly: only those standing, the ones that will not clear) */
+  function pathBusy(K, self, stillOnly) { var L = lenOf(self), W = (self.wd || 1.86) + .3;
+    for (var s1 = 0; s1 <= K.len; s1 += 1) { var q = posOn(K, s1), B = obb(q, L, W), gx = Math.floor(q.x / 12), gy = Math.floor(q.y / 12);
+      for (var a = -1; a <= 1; a++) for (var b = -1; b <= 1; b++) { var l = cgrid[(gx + a) + ',' + (gy + b)]; if (l) for (var j = 0; j < l.length; j++) { var o = l[j]; if (o === self || !o.q || (stillOnly && o.v > 1)) continue; if ((o.p === self.p && o.s > self.s) || o.p === K || o.p === K.to) continue;   /* the queue ahead in its own lane, and cars ahead on the same way, are not in the way */   /* the queue ahead in its own lane is not in the junction */
+        if (hits(B, obb(o.q, lenOf(o), o.wd || 1.86))) return true; } } }
+    return false; }
   /* a left turn on a plain green gives way to whatever comes the other way, straight or right, within 40 m */
   function oncoming(c, K) { var L = c.p, J = L.B; return J.in.some(function (M) { if (M === L || M.ph !== L.ph || M.hE[0] * L.hE[0] + M.hE[1] * L.hE[1] > -.7) return false;
       return M.cars.some(function (o) { return (M.len - o.s) < 40 && o.v > 1 && !(o.next && o.next.turn === -1); }) || M.links.some(function (k) { return k.turn !== -1 && k.cars.length; }); }); }
@@ -371,6 +385,7 @@
       if (!stuckHold || pathBusy(K, c)) return false; }
     if (K.to.cars.some(function (o) { return o.s < room(c, o) + 1 && o.v < 3; })) return false;   // no entering a junction you cannot get out of (꼬리물기)
     var mid = K.pts[Math.floor(K.pts.length / 2)]; if (Math.hypot(taxi.x - mid[0], taxi.y - mid[1]) < K.len / 2 + 3 && taxi.v < 3) return false;   // the taxi standing in the way
+    if (pathBusy(K, c, true)) return false;   /* a car standing anywhere on the way through (one stuck in the junction, one waiting at another road's stop line that the move passes over): wait for it, as a driver would, rather than drive in and be stuck behind it */
     return true; }
   /* how far ahead (from this car's front bumper) another car's body first comes into the strip this car will drive
      through: its corners and edge midpoints are tried against a rectangle as wide as this car and 0.35 m either side;
@@ -405,6 +420,8 @@
     for (var i = 0; i < p.cars.length; i++) { var o = p.cars[i]; if (o !== c && o.s > c.s) ahead = Math.min(ahead, o.s - c.s - room(c, o)); }
     if (p.kind === 'lane') {
       if (c.next && !c.go && rem < 16) { if (canEnter(c, c.next, rem)) { c.go = true; c.next.res++; if (c.p.B.sig) { var gs = RR.goStats || (RR.goStats = {}), k3 = (c.next.turn === -1 ? 'L' : c.next.turn === 1 ? 'R' : 'S') + (c.p.B.four ? '4' : '2') + lightFor(c.p, c.next.turn, T); gs[k3] = (gs[k3] || 0) + 1; } } }   /* (RR.goStats: for tests) */
+      if (c.go && c.next && rem > 2 && rem < 16 && pathBusy(c.next, c, true)) { c.go = false; c.next.res = Math.max(0, c.next.res - 1); }
+      var atLine = rem - 3.6 - lenOf(c) / 2 + 2.25; if (c.go && c.next && atLine > -.3 && atLine < 12 && pathBusy(c.next, c, false)) ahead = Math.min(ahead, atLine);   /* free to go, but a car is crossing its way through just now: hold at the line until it has passed, rather than nose into it */
       if (!c.go) ahead = Math.min(ahead, rem - 3.6 - lenOf(c) / 2 + 2.25);   // the front bumper behind the stop line
       else if (c.next) { c.next.cars.forEach(function (o) { ahead = Math.min(ahead, rem + o.s - room(c, o)); }); c.next.to.cars.forEach(function (o) { ahead = Math.min(ahead, rem + c.next.len + o.s - room(c, o)); }); }
       if (!c.next) ahead = Math.min(ahead, rem - 1);
@@ -414,7 +431,7 @@
        other in their way (crossing at an angle, or side by side where two roads' lanes run close) settle it as drivers
        do: the one nearer the meeting point goes, a tie by number; a car already alongside and ahead is let go first */
     var q0 = c.q || posOn(p, c.s), gx = Math.floor(q0.x / 12), gy = Math.floor(q0.y / 12), look = Math.min(32, 5 + c.v * HEAD + c.v * c.v / (2 * DEC));
-    for (var a1 = -2; a1 <= 2; a1++) for (var b1 = -2; b1 <= 2; b1++) (cgrid[(gx + a1) + ',' + (gy + b1)] || []).forEach(function (o) { if (o === c || !o.q || o.p === p) return;
+    for (var a1 = -2; a1 <= 2; a1++) for (var b1 = -2; b1 <= 2; b1++) (cgrid[(gx + a1) + ',' + (gy + b1)] || []).forEach(function (o) { if (o === c || !o.q || o.p === p) return; if (p.kind === 'link' && o.p === p.from) return;   /* the car following out of the lane this move began in: behind, though a sharp turn points this car at it */
       var dx0 = o.q.x - q0.x, dy0 = o.q.y - q0.y; if (dx0 * dx0 + dy0 * dy0 > (look + 8) * (look + 8)) return;
       var g1 = inWay(c, q0, o, o.q, look); if (g1 == null) return;
       var g2 = inWay(o, o.q, c, q0, Math.min(32, 5 + o.v * HEAD + o.v * o.v / (2 * DEC)));
@@ -431,10 +448,11 @@
       if (s1 <= p.len) q1 = posOn(p, s1); else if (p.kind === 'lane') { if (c.next && c.go) q1 = posOn(c.next, Math.min(c.next.len, s1 - p.len)); } else q1 = posOn(p.to, Math.min(p.to.len, s1 - p.len));
       if (q1 && blocked(c, q0, q1)) { c.v = 0; } }
     c.s += c.v * dt; c.wait = c.v < .2 ? (c.wait || 0) + dt : 0;
+    var atRed = c.p.kind === 'lane' && c.p.B.sig && c.next && lightFor(c.p, c.next.turn, T) !== 'G'; c.stuck = c.v < .2 && !atRed ? (c.stuck || 0) + dt : 0;   /* standing for no reason a light gives: what counts as stuck (a red can last a 100 s cycle) */
     while (c.s >= c.p.len) { var pc = c.p, over = c.s - pc.len;
       if (pc.kind === 'lane') { if (!c.next || !c.go) { c.s = pc.len; if (!c.next) spawn(c, true); break; } enter(c, c.next, over); }
       else { pc.res = Math.max(0, pc.res - 1); enter(c, pc.to, over); } }
-    if (c.wait > 90) { if (c.p.kind === 'lane' && c.go && c.next) c.next.res = Math.max(0, c.next.res - 1); if (c.p.kind === 'link') c.p.res = Math.max(0, c.p.res - 1); spawn(c, true); c.wait = 0; RR.jams = (RR.jams || 0) + 1; }
+    if (c.stuck > 90) { if (c.p.kind === 'lane' && c.go && c.next) c.next.res = Math.max(0, c.next.res - 1); if (c.p.kind === 'link') c.p.res = Math.max(0, c.p.res - 1); spawn(c, true); c.wait = 0; c.stuck = 0; RR.jams = (RR.jams || 0) + 1; }
     if (Math.hypot(q.x - taxi.x, q.y - taxi.y) > 450) { if (c.p.kind === 'lane' && c.go && c.next) c.next.res = Math.max(0, c.next.res - 1); if (c.p.kind === 'link') c.p.res = Math.max(0, c.p.res - 1); spawn(c, true); }
   }
 
