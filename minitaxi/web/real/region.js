@@ -9,7 +9,11 @@
   function gunzip(buf) {
     if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('no DecompressionStream'));
     return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text().then(JSON.parse); }
-  function getTile(ix, iy) { return fetch('seoul/' + ix + '_' + iy + '.json.gz').then(function (r) { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(gunzip).catch(function () { return null; }); }
+  /* a file of the map: gzipped in the web build; the Android build un-gzips assets and drops the '.gz' (aapt), so the app
+     has the plain .json - try that when the .gz is not there */
+  function getJ(path) { return fetch(path + '.gz').then(function (r) { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(gunzip)
+    .catch(function () { return fetch(path).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }); }); }
+  function getTile(ix, iy) { return getJ('seoul/' + ix + '_' + iy + '.json').catch(function () { return null; }); }
   var st = null; try { st = JSON.parse(sessionStorage.getItem('minitaxi.region') || 'null'); } catch (e) {}
   fetch('seoul/index.json').then(function (r) { return r.json(); }).then(function (IX) {
     var T = IX.T, have = {}; IX.tiles.forEach(function (t) { have[t[0] + '_' + t[1]] = 1; }); RG.index = IX; RG.have = have;
@@ -18,11 +22,11 @@
     var tx0 = Math.round(cx / T) - 1, ty0 = Math.round(cy / T) - 1; RG.X0 = tx0 * T; RG.Y0 = ty0 * T; RG.tx0 = tx0; RG.ty0 = ty0;
     RG.start = st ? { x: st.x - RG.X0, y: st.y - RG.Y0, a: st.a, v: st.v || 0, keep: st.keep || null } : null;
     var want = []; for (var i = 0; i < RG.n; i++) for (var j = 0; j < RG.n; j++) if (have[(tx0 + i) + '_' + (ty0 + j)]) want.push([tx0 + i, ty0 + j]);
-    return Promise.all(want.map(function (t) { return getTile(t[0], t[1]); })).then(function (tl) { tl = tl.filter(Boolean);
+    return Promise.all(want.map(function (t) { return getTile(t[0], t[1]); })).then(function (tl) { tl = tl.filter(Boolean); if (!tl.length) throw new Error('구역 데이터 없음');
       /* a big river is kept once, in w/<id>.json.gz; fetch each the region's tiles name */
       var ids = {}; tl.forEach(function (t) { ['water', 'islands'].forEach(function (k) { (t[k] || []).forEach(function (it) { if (it.f) ids[it.id] = 1; }); }); });
       var ks = Object.keys(ids), big = {};
-      return Promise.all(ks.map(function (id) { return fetch('seoul/w/' + id + '.json.gz').then(function (r) { return r.arrayBuffer(); }).then(gunzip).then(function (p) { big[id] = p; }).catch(function () {}); }))
+      return Promise.all(ks.map(function (id) { return getJ('seoul/w/' + id + '.json').then(function (p) { big[id] = p; }).catch(function () {}); }))
         .then(function () { tl.forEach(function (t) { ['water', 'islands'].forEach(function (k) { (t[k] || []).forEach(function (it) { if (it.f) it.p = big[it.id]; }); t[k] = (t[k] || []).filter(function (it) { return !it.f || it.p; }); }); }); build(tl, IX); }); });
   }).catch(function (e) { document.body.insertAdjacentHTML('beforeend', '<div class="chip" style="left:50%;top:45%;transform:translateX(-50%)">지도를 불러오지 못했어요: ' + e + '</div>'); });
   function build(tl, IX) {
