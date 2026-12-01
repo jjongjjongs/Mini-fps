@@ -32,6 +32,7 @@ for e in root:
 LANES = {'motorway': 3, 'trunk': 3, 'primary': 4, 'secondary': 3, 'tertiary': 2, 'unclassified': 2, 'residential': 2, 'living_street': 1, 'service': 1,
          'motorway_link': 1, 'trunk_link': 1, 'primary_link': 1, 'secondary_link': 1, 'tertiary_link': 1}
 roads, blds, parks, water, walls, plazas, islands = [], [], [], [], [], [], []
+Wm, Hm = (E - W) * kx, (N - S) * ky
 for tags, refs in ways:
     refs = [r for r in refs if r in nodes]
     if len(refs) < 2: continue
@@ -40,8 +41,13 @@ for tags, refs in ways:
         ln = tags.get('lanes'); ln = int(ln) if ln and ln.isdigit() else LANES[h]
         one = 1 if tags.get('oneway') in ('yes', '1') or (h.endswith('_link') and tags.get('oneway') != 'no') or h == 'motorway' else -1 if tags.get('oneway') == '-1' else 0
         if one == -1: refs = refs[::-1]; one = 1
-        roads.append({'k': h, 'l': max(1, min(ln, 10)), 'o': one, 'n': refs, 'nm': tags.get('name', ''), 'br': 1 if tags.get('bridge') == 'yes' else 0, 'tn': 1 if tags.get('tunnel') == 'yes' else 0})
-    elif 'building' in tags and refs[0] == refs[-1] and len(refs) > 3:
+        # only the parts inside the box (the API returns whole ways, which run on far beyond it)
+        inside = lambda r: -2 <= nodes[r][0] <= Wm + 2 and -2 <= nodes[r][1] <= Hm + 2; run = []
+        for r in refs + [None]:
+            if r is not None and inside(r): run.append(r); continue
+            if len(run) > 1: roads.append({'k': h, 'l': max(1, min(ln, 10)), 'o': one, 'n': run, 'nm': tags.get('name', ''), 'br': 1 if tags.get('bridge') == 'yes' else 0, 'tn': 1 if tags.get('tunnel') == 'yes' else 0})
+            run = []
+    elif 'building' in tags and refs[0] == refs[-1] and len(refs) > 3 and any(-5 <= nodes[r][0] <= Wm + 5 and -5 <= nodes[r][1] <= Hm + 5 for r in refs):
         ht, lv = tags.get('height'), tags.get('building:levels')
         try: hh = float(ht.split()[0].replace('m', '')) if ht else (float(lv) * 3.3 if lv else 0)
         except ValueError: hh = 0

@@ -25,7 +25,8 @@
   var SPEED = { primary: 14, secondary: 13, tertiary: 11, trunk: 16, motorway: 20, residential: 8, unclassified: 9, living_street: 5, service: 6 };
 
   // node-level edges, each way's consecutive pairs
-  var adj = {}; D.roads.forEach(function (r, ri) { for (var i = 0; i < r.n.length - 1; i++) { var a = r.n[i], b = r.n[i + 1]; if (a === b) continue; (adj[a] = adj[a] || []).push({ to: b, r: ri, fw: 1 }); (adj[b] = adj[b] || []).push({ to: a, r: ri, fw: 0 }); } });
+  /* roads in tunnels (Gwanghwamun's underpass) run under the junctions above: left out, so they make no false crossings */
+  var adj = {}; D.roads.forEach(function (r, ri) { if (r.tn) return; for (var i = 0; i < r.n.length - 1; i++) { var a = r.n[i], b = r.n[i + 1]; if (a === b) continue; (adj[a] = adj[a] || []).push({ to: b, r: ri, fw: 1 }); (adj[b] = adj[b] || []).push({ to: a, r: ri, fw: 0 }); } });
   var sigSet = new Set(D.sig);
   var key = function (n) { var e = adj[n]; if (!e || e.length !== 2) return true; var r0 = D.roads[e[0].r], r1 = D.roads[e[1].r]; return r0.k !== r1.k || r0.l !== r1.l || r0.o !== r1.o || (r0.o && e[0].fw === e[1].fw) || sigSet.has(n); };
   // chains between key nodes: a segment keeps the attributes of its first way, and runs the way that way's traffic goes
@@ -41,6 +42,14 @@
   segs.forEach(function (s) { var c = cumOf(s.pts), L = c[c.length - 1]; s.smp = []; for (var d = Math.min(10, L / 2); d < L - Math.min(10, L / 2) + .01; d += 4) { var p = cut(s.pts, d, d + .01)[0]; s.smp.push(p); var k = Math.floor(p[0] / 20) + ',' + Math.floor(p[1] / 20); (sh[k] = sh[k] || []).push([p, s]); } });
   segs.forEach(function (s) { s.smp.forEach(function (p) { for (var i = -1; i <= 1; i++) for (var j = -1; j <= 1; j++) (sh[(Math.floor(p[0] / 20) + i) + ',' + (Math.floor(p[1] / 20) + j)] || []).forEach(function (q) { var o = q[1]; if (o === s) return;
     var d = len2(p, q[0]), need = half(s) + half(o); if (d < need) { var k = Math.max(2.5 / LW, (d - .3) / need); s.lw = Math.min(s.lw, LW * k); o.lw = Math.min(o.lw, LW * k); } }); }); });
+  /* the lanes of an alley fit between its buildings: the clear width either side is measured on a building map and the
+     lanes narrowed (to 2.3 m at least) - in Seochon's alleys the mapped lane counts were wider than the street */
+  var bcv = document.createElement('canvas'); bcv.width = D.w; bcv.height = D.h; var bx = bcv.getContext('2d'); bx.fillStyle = '#000'; D.blds.forEach(function (b) { bx.beginPath(); b.p.forEach(function (p, i) { if (i) bx.lineTo(p[0], p[1]); else bx.moveTo(p[0], p[1]); }); bx.closePath(); bx.fill(); });
+  var bdat = bx.getImageData(0, 0, D.w, D.h).data; bcv = null; var isB = function (x, y) { x = Math.floor(x); y = Math.floor(y); return x >= 0 && y >= 0 && x < D.w && y < D.h && bdat[(y * D.w + x) * 4 + 3] > 128; };
+  segs.forEach(function (s) { var nl = s.r.o ? s.r.l : Math.max(1, Math.floor(s.r.l / 2)) * 2, c = cumOf(s.pts), L = c[c.length - 1], clear = 99;
+    for (var d = Math.min(6, L / 2); d < L - Math.min(6, L / 2) + .01; d += 3) { var q = cut(s.pts, d, d + .01), p = q[0], dd = dirAt(s.pts.length > 1 ? cut(s.pts, Math.max(0, d - 1), Math.min(L, d + 1)) : s.pts, false);
+      [1, -1].forEach(function (sg) { for (var e = .5; e < 14; e += .5) if (isB(p[0] - dd[1] * e * sg, p[1] + dd[0] * e * sg)) { clear = Math.min(clear, e); break; } }); }
+    if (clear < 99) s.lw = Math.min(s.lw, Math.max(2.3, (2 * clear - .6) / nl)); s.clear = clear; });
   segs.forEach(function (s) { s.w = s.r.o ? s.r.l * s.lw : Math.max(1, Math.floor(s.r.l / 2)) * 2 * s.lw + .4; });
   // junctions: key nodes, with those joined by a short segment between two real junctions made one
   var deg = {}; segs.forEach(function (s) { deg[s.a] = (deg[s.a] || 0) + 1; deg[s.b] = (deg[s.b] || 0) + 1; });
@@ -70,7 +79,7 @@
   junctions.forEach(function (J) { J.sig = D.sig.some(function (n) { return len2(P[n], J.c) < J.r + 14; }) && !J.dead && J.nodes.length + 0 >= 1; });
   // lanes
   var lanes = [];
-  segs.forEach(function (s) { var t0 = Math.min(s.A.r, s.len * .4), t1 = Math.min(s.B.r, s.len * .4), core = cut(s.pts, t0, s.len - t1); s.core = core;
+  segs.forEach(function (s) { if (s.r.k === 'service') { s.core = s.pts; return; } var t0 = Math.min(s.A.r, s.len * .4), t1 = Math.min(s.B.r, s.len * .4), core = cut(s.pts, t0, s.len - t1); s.core = core;
     var mk = function (line, A, B, n, i, rev) { var L = { kind: 'lane', pts: line, cum: cumOf(line), A: A, B: B, i: i, n: n, seg: s, rev: rev, cars: [], links: [], max: SPEED[s.r.k] || 10 }; L.len = L.cum[L.cum.length - 1]; L.hS = dirAt(line, false); L.hE = dirAt(line, true); lanes.push(L); A.out.push(L); B.in.push(L); return L; };
     if (s.r.o) for (var i = 0; i < s.r.l; i++) mk(offset(core, (i - (s.r.l - 1) / 2) * s.lw), s.A, s.B, s.r.l, i, false);
     else { var n = Math.max(1, Math.floor(s.r.l / 2)), back = core.slice().reverse(); for (var j = 0; j < n; j++) { mk(offset(core, (j + .5) * s.lw + .2), s.A, s.B, n, j, false); mk(offset(back, (j + .5) * s.lw + .2), s.B, s.A, n, j, true); } } });
@@ -127,8 +136,16 @@
       var d = Math.hypot(q.x - taxi.x, q.y - taxi.y); if (near ? d < 60 || d > 380 : d < 25) continue; if (L.cars.some(function (o) { return Math.abs(o.s - s) < 10; })) continue; c.v = 0; enter(c, L, s); return true; } return false; }
   function canEnter(c, K, rem) {
     var L = c.p, st = light(L, T); if (st === 'R') return false; if (st === 'Y' && !(rem < 4 && c.v > 5)) return false;
-    for (var i = 0; i < K.conf.length; i++) if (K.conf[i].res > 0) return false;
-    if (K.to.cars.some(function (o) { return o.s < CL + 3 && o.v < 3; })) return false;
+    /* a car kept at a green light for long by moves or a lane that are themselves stuck (a ring of short slip roads can
+       lock up) goes anyway, as drivers do */
+    var patient = (c.wait || 0) > 18;
+    for (var i = 0; i < K.conf.length; i++) { var Kc = K.conf[i]; if (!(Kc.res > 0)) continue;
+      if (Kc.cars.length) { if (!(patient && Kc.cars.every(function (o) { return (o.wait || 0) > 10; }))) return false; continue; }
+      /* reserved only by cars still at their stop lines: block unless they are themselves stuck waiting (a ring of such
+         waits is a deadlock: the one that has waited longest goes) */
+      var holders = Kc.wait4 || []; if (!RR._hold) RR._hold = 0; var stuckHold = cars.some(function (o) { return o.go && o.next === Kc && o.p.kind === 'lane' && o.v < .3 && (o.wait || 0) > 6 && (o.wait || 0) < (c.wait || 0); });
+      if (!stuckHold) return false; }
+    if (K.to.cars.some(function (o) { return o.s < CL + 2 && (o.v < 3 && !(patient && (o.wait || 0) > 10)); })) return false;
     var mid = K.pts[Math.floor(K.pts.length / 2)]; if (Math.hypot(taxi.x - mid[0], taxi.y - mid[1]) < K.len / 2 + 3 && taxi.v < 3) return false;   // the taxi standing in the way
     return true; }
   function carStep(c, dt) {
@@ -282,12 +299,12 @@
       var pal = PAL[kind] || PAL.office, col = b.bc && /^#/.test(b.bc) ? b.bc : nm === '교보생명빌딩' ? '#5d4b3d' : /정부서울청사/.test(nm) ? '#eeeeea' : kind === 'stone' ? '#e8e2d4' : pal[k % pal.length]; col = rgb(col);
       var shopG = kind === 'office' && h < 22 && (b.k === 'retail' || b.k === 'commercial' || b.k === 'yes') && area < 1500, gH = shopG ? 4 : 0;
       for (var i2 = 0; i2 < c.length; i2++) { var a = c[i2], d = c[(i2 + 1) % c.length]; if (gH) wallq(gs.shop, a, d, 0, gH, [1, 1, 1], 4, 4); wallq(gs[kind], a, d, gH, h, col, kind === 'stone' ? 2.4 : 3.6, kind === 'stone' ? h : 3.3); }
-      poly(rf, c.map(function (v) { return [v.x, v.y]; }), h, rgb(kind === 'glass' ? '#8c949b' : '#a4a9ad'));
+      var rh2 = (k * 2654435761) >>> 0; poly(rf, c.map(function (v) { return [v.x, v.y]; }), h, rgb(kind === 'glass' ? '#8c949b' : h < 20 && rh2 % 10 < 6 ? (rh2 % 3 ? '#3f8a70' : '#4b967b') : '#a4a9ad'));   // low roofs mostly green waterproofing, as Seoul's are
       if (kind === 'stone') { var Rs = rect(c); rbox(rf, Rs, -Rs.hu - 2, Rs.hu + 2, -Rs.hv - 2, Rs.hv + 2, h - 1.6, h, rgb('#d8d1c2')); }   // the Sejong Center: thick simplified eaves (추녀) over the colonnade
       if (h > 25 && area > 400) { var R2 = rect(c); rbox(rf, R2, -Math.min(5, R2.hu * .4), Math.min(5, R2.hu * .4), -Math.min(3.5, R2.hv * .4), Math.min(3.5, R2.hv * .4), h, h + 3.2, rgb('#c8ccd0')); }
     });
-    Object.keys(gs).forEach(function (k) { if (!gs[k].p.length) return; scene.add(new THR.Mesh(gs[k].geo(), new THR.MeshLambertMaterial({ vertexColors: true, map: tile(TEX[k]), side: THR.DoubleSide }))); });
-    scene.add(new THR.Mesh(rf.geo(), new THR.MeshLambertMaterial({ vertexColors: true, side: THR.DoubleSide }))); scene.add(new THR.Mesh(trad.geo(), new THR.MeshLambertMaterial({ vertexColors: true, side: THR.DoubleSide })));
+    Object.keys(gs).forEach(function (k) { if (!gs[k].p.length) return; var bm2 = new THR.Mesh(gs[k].geo(), new THR.MeshLambertMaterial({ vertexColors: true, map: tile(TEX[k]), side: THR.DoubleSide })); bm2.castShadow = bm2.receiveShadow = true; scene.add(bm2); });
+    [rf, trad].forEach(function (gg) { var m5 = new THR.Mesh(gg.geo(), new THR.MeshLambertMaterial({ vertexColors: true, side: THR.DoubleSide })); m5.castShadow = m5.receiveShadow = true; scene.add(m5); });
     // walls: the palace's (granite below, ochre plaster, a tiled cap) near its halls, plain ones elsewhere
     var wg = new GB(); D.walls.forEach(function (w) { var mid = w[Math.floor(w.length / 2)], pal2 = tradAt.some(function (t) { return Math.hypot(t[0] - mid[0], t[1] - mid[1]) < 70; });
       for (var i = 0; i < w.length - 1; i++) { var a = w[i], b2 = w[i + 1], L = Math.hypot(b2[0] - a[0], b2[1] - a[1]); if (L < .2) continue; var R = { cx: (a[0] + b2[0]) / 2, cy: (a[1] + b2[1]) / 2, ux: (b2[0] - a[0]) / L, uy: (b2[1] - a[1]) / L };
@@ -297,7 +314,13 @@
     // trees (the mapped ones: the palace's pines, the avenue's ginkgoes)
     var tg = new GB(), tR = { cx: 0, cy: 0, ux: 1, uy: 0 }; rbox(tg, tR, -.2, .2, -.2, .2, 0, 2.6, rgb('#6b4a2f')); rbox(tg, tR, -1.7, 1.7, -1.7, 1.7, 2.4, 4.6, rgb('#4f8a3c')); rbox(tg, tR, -1.1, 1.1, -1.1, 1.1, 4.6, 5.8, rgb('#63a24c'));
     var tm = new THR.InstancedMesh(tg.geo(), new THR.MeshLambertMaterial({ vertexColors: true }), D.trees.length), m4 = new THR.Matrix4(), q4 = new THR.Quaternion(), up4 = new THR.Vector3(0, 1, 0);
-    D.trees.forEach(function (t, i) { var sc = .8 + ((i * 7) % 5) * .1; q4.setFromAxisAngle(up4, i); m4.compose(new THR.Vector3(t[0], 0, t[1]), q4, new THR.Vector3(sc, sc, sc)); tm.setMatrixAt(i, m4); }); scene.add(tm);
+    /* and the avenues' street trees (ginkgoes) every 13 m on both footways, and street lamps every 36 m, where there is room */
+    var allT = D.trees.slice(), lampsAt = []; segs.forEach(function (s) { if (!/primary|secondary|tertiary/.test(s.r.k) || s.len < 30) return; var c = cumOf(s.pts);
+      for (var d = 8; d < s.len - 8; d += 13) { var p0 = cut(s.pts, d, d + .01)[0], dd = dirAt(cut(s.pts, Math.max(0, d - 1), Math.min(s.len, d + 1)), false); [1, -1].forEach(function (sg) { var e = s.w / 2 + 1.6, x = p0[0] - dd[1] * e * sg, y = p0[1] + dd[0] * e * sg; if ([[0, 0], [1.4, 0], [-1.4, 0], [0, 1.4], [0, -1.4]].some(function (o) { return ground(x + o[0], y + o[1]) !== 255; })) return;   /* on open footway only: not on a road, a junction or in a building */  if ((d / 13 | 0) % 3 === 1) lampsAt.push([x, y, Math.atan2(dd[1] * sg, -dd[0] * sg)]); else allT.push([x, y]); }); } });
+    var tm = new THR.InstancedMesh(tg.geo(), new THR.MeshLambertMaterial({ vertexColors: true }), allT.length); tm.castShadow = true;
+    allT.forEach(function (t, i) { var sc = .8 + ((i * 7) % 5) * .1; q4.setFromAxisAngle(up4, i); m4.compose(new THR.Vector3(t[0], 0, t[1]), q4, new THR.Vector3(sc, sc, sc)); tm.setMatrixAt(i, m4); }); scene.add(tm);
+    var lg = new GB(), lR = { cx: 0, cy: 0, ux: 1, uy: 0 }; rbox(lg, lR, -.1, .1, -.1, .1, 0, 8, rgb('#5a6068')); rbox(lg, lR, -.08, .08, -2, .1, 7.8, 8, rgb('#5a6068')); rbox(lg, lR, -.22, .22, -2.4, -1.6, 7.6, 7.85, rgb('#e8e4d6'));
+    var lmI = new THR.InstancedMesh(lg.geo(), new THR.MeshLambertMaterial({ vertexColors: true }), Math.max(1, lampsAt.length)); lampsAt.forEach(function (l, i) { q4.setFromAxisAngle(up4, l[2]); m4.compose(new THR.Vector3(l[0], 0, l[1]), q4, new THR.Vector3(1, 1, 1)); lmI.setMatrixAt(i, m4); }); lmI.count = lampsAt.length; lmI.castShadow = true; scene.add(lmI);
     // statues: Admiral Yi Sun-sin (17 m with its plinth), King Sejong seated (6.2 m on a 4.2 m base), the Hammering Man (22 m)
     var sg = new GB(); D.monu.forEach(function (m) { var R = { cx: m.x, cy: m.y, ux: 1, uy: 0 }, stone = rgb('#d9d4c8'), bronze = rgb('#3d4a3e');
       if (/이순신/.test(m.nm)) { rbox(sg, R, -3, 3, -3, 3, 0, 2, stone); rbox(sg, R, -2, 2, -2, 2, 2, 10.5, stone); rbox(sg, R, -.9, .9, -.7, .7, 10.5, 15, bronze); rbox(sg, R, -.45, .45, -.45, .45, 15, 16.2, bronze); rbox(sg, R, .9, 1.2, -.2, .2, 11, 15.5, rgb('#2a302b')); }
@@ -308,16 +331,22 @@
     scene.add(new THR.Mesh(sg.geo(), new THR.MeshLambertMaterial({ vertexColors: true })));
   }
   function build() {
-    scene = new THR.Scene(); scene.background = new THR.Color(0x9cc4e4); scene.fog = new THR.Fog(0x9cc4e4, 320, 1100);
+    scene = new THR.Scene(); scene.background = new THR.Color(0xa9cde8); scene.fog = new THR.Fog(0xb8d4e8, 320, 1100);
+    /* a sky dome: deep blue overhead fading to a pale haze at the horizon, as over Seoul on a clear day */
+    var sg2 = new THR.SphereGeometry(2400, 24, 12), cols = [], top = new THR.Color(0x4f8fd6), hor = new THR.Color(0xc9dff0); for (var i = 0; i < sg2.attributes.position.count; i++) { var yy = sg2.attributes.position.getY(i) / 2400, c3 = hor.clone().lerp(top, Math.max(0, Math.min(1, yy * 2.2))); cols.push(c3.r, c3.g, c3.b); }
+    sg2.setAttribute('color', new THR.Float32BufferAttribute(cols, 3)); var sky = new THR.Mesh(sg2, new THR.MeshBasicMaterial({ vertexColors: true, side: THR.BackSide, fog: false, depthWrite: false })); sky.renderOrder = -1; RR.sky = sky;
     cam = new THR.PerspectiveCamera(60, innerWidth / innerHeight, .3, 3000); ren = new THR.WebGLRenderer({ antialias: true }); ren.setPixelRatio(Math.min(2, devicePixelRatio || 1)); ren.setSize(innerWidth, innerHeight); document.body.insertBefore(ren.domElement, document.body.firstChild);
-    scene.add(new THR.HemisphereLight(0xe4f0ff, 0x6a7258, .8)); sun = new THR.DirectionalLight(0xffffff, .7); sun.position.set(-300, 500, 250); scene.add(sun);
+    scene.add(sky); scene.add(new THR.HemisphereLight(0xdcecff, 0x6f6a58, .72)); sun = new THR.DirectionalLight(0xfff2dc, .85); sun.position.set(-120, 200, 90); scene.add(sun); scene.add(sun.target);
+    /* sun shadows in a 240 m square round the taxi (moved with it), 2048 texels: buildings on the street, cars on the road */
+    ren.shadowMap.enabled = true; ren.shadowMap.type = THR.PCFSoftShadowMap; sun.castShadow = true; var sc2 = sun.shadow.camera; sc2.left = -120; sc2.right = 120; sc2.top = 120; sc2.bottom = -120; sc2.near = 10; sc2.far = 600; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .4;
     var g = new GB(), grass = rgb('#93ad6e'), walk = rgb('#cfc8b8'), asph = rgb('#4a4d53'), yel = rgb('#f2c230'), wht = rgb('#eeeeee');
-    g.quad([0, 0, 0], [0, 0, GH], [GW, 0, GH], [GW, 0, 0], grass, UP);
+    g.quad([-400, -.05, -400], [-400, -.05, GH + 400], [GW + 400, -.05, GH + 400], [GW + 400, -.05, -400], rgb('#8aa66a'), UP); g.quad([0, 0, 0], [0, 0, GH], [GW, 0, GH], [GW, 0, 0], grass, UP);   // ground running on past the mapped box
     D.parks.forEach(function (pp) { poly(g, pp, .02, rgb('#6fa152')); }); D.plazas.forEach(function (pp) { poly(g, pp, .04, rgb('#d9d2c4')); }); (D.islands || []).forEach(function (pp) { poly(g, pp, .035, rgb('#8fae6a')); }); D.water.forEach(function (pp) { poly(g, pp, .03, rgb('#4f8fd0')); });
     segs.forEach(function (s) { ribbon(g, s.pts, s.w + 6, .05, walk); s.pts.forEach(function (p) { disc(g, p[0], p[1], (s.w + 6) / 2, .05, walk, 8); }); });
     junctions.forEach(function (J) { if (J.hull.length > 2) poly(g, J.hull.map(function (p) { var dx = p[0] - J.c[0], dy = p[1] - J.c[1], l = Math.hypot(dx, dy) || 1; return [p[0] + dx / l * 3, p[1] + dy / l * 3]; }), .05, walk); });
     segs.forEach(function (s) { ribbon(g, s.pts, s.w, .08, asph); s.pts.forEach(function (p, i) { if (i && i < s.pts.length - 1) disc(g, p[0], p[1], s.w / 2, .08, asph, 10); }); });
     junctions.forEach(function (J) { if (J.hull.length > 2) poly(g, J.hull, .08, asph); });
+    segs.forEach(function (s) { if (s.r.k !== 'service' && s.pts.length > 1) [s.w / 2 + .15, -s.w / 2 - .15].forEach(function (e) { ribbon(g, offset(s.pts, e), .3, .085, rgb('#bdb7aa')); }); });   // granite kerbs
     segs.forEach(function (s) { if (s.r.k === 'service' || s.core.length < 2) return;
       if (!s.r.o) { ribbon(g, offset(s.core, .12), .12, .1, yel); ribbon(g, offset(s.core, -.12), .12, .1, yel); var n = Math.max(1, Math.floor(s.r.l / 2)); for (var i = 1; i < n; i++) { dashes(g, offset(s.core, i * s.lw + .2), .1, wht, 3, 5); dashes(g, offset(s.core, -i * s.lw - .2), .1, wht, 3, 5); } }
       else for (var j = 1; j < s.r.l; j++) dashes(g, offset(s.core, (j - s.r.l / 2) * s.lw), .1, wht, 3, 5); });
@@ -325,7 +354,7 @@
     lanes.forEach(function (L) { if (!L.B.sig) return; var e = L.pts[L.pts.length - 1], h = L.hE, r = [-h[1], h[0]], a = [e[0] - h[0] * 3.2, e[1] - h[1] * 3.2];
       g.quad([a[0] - r[0] * LW / 2, .11, a[1] - r[1] * LW / 2], [a[0] + r[0] * LW / 2, .11, a[1] + r[1] * LW / 2], [a[0] + r[0] * LW / 2 + h[0] * .45, .11, a[1] + r[1] * LW / 2 + h[1] * .45], [a[0] - r[0] * LW / 2 + h[0] * .45, .11, a[1] - r[1] * LW / 2 + h[1] * .45], wht, UP);
       for (var k = -LW / 2 + .3; k < LW / 2; k += 1) { var b0 = [e[0] - h[0] * 2.4 + r[0] * k, e[1] - h[1] * 2.4 + r[1] * k]; g.quad([b0[0], .11, b0[1]], [b0[0] + r[0] * .5, .11, b0[1] + r[1] * .5], [b0[0] + r[0] * .5 + h[0] * 2.6, .11, b0[1] + r[1] * .5 + h[1] * 2.6], [b0[0] + h[0] * 2.6, .11, b0[1] + h[1] * 2.6], wht, UP); } });
-    var gm = new THR.Mesh(g.geo(), new THR.MeshLambertMaterial({ vertexColors: true })); scene.add(gm);
+    var gm = new THR.Mesh(g.geo(), new THR.MeshLambertMaterial({ vertexColors: true })); gm.receiveShadow = true; scene.add(gm);
     buildPlaces();
     // signal heads: one per road coming into a signal, over the outermost lane, lit by its phase
     var mats = { G: new THR.MeshBasicMaterial({ color: 0x3cff78 }), Y: new THR.MeshBasicMaterial({ color: 0xffc21a }), R: new THR.MeshBasicMaterial({ color: 0xff3a2a }) }, pole = new THR.MeshLambertMaterial({ color: 0x4a5058 }), done = new Set();
@@ -341,7 +370,10 @@
     var cgeo = cg.geo(); carMesh = new THR.InstancedMesh(cgeo, new THR.MeshLambertMaterial({ vertexColors: true }), 260); carMesh.instanceMatrix.setUsage(THR.DynamicDrawUsage); scene.add(carMesh);
     var CC = ['#eceae4', '#eceae4', '#1f2226', '#1f2226', '#a9adb2', '#7b8087', '#2f5f9e', '#6a2a2a', '#d9dde0', '#e8762c'];
     for (var i = 0; i < 160; i++) { var c = { k: .8 + Math.random() * .35, id: i }; if (spawn(c, false)) { cars.push(c); carMesh.setColorAt(cars.length - 1, new THR.Color(CC[i % CC.length])); } }
-    taxiMesh = new THR.Mesh(cgeo, new THR.MeshLambertMaterial({ vertexColors: true, color: 0xf08a2a })); var sign = new THR.Mesh(new THR.BoxGeometry(.7, .3, .3), new THR.MeshBasicMaterial({ color: 0xffffff })); sign.position.set(0, 1.65, .1); taxiMesh.add(sign); scene.add(taxiMesh);
+    carMesh.castShadow = true;
+    /* near the camera, the game's painted car models (cars.js: Sonata taxis, sedans, SUVs, light cars, buses, trucks) */
+    taxiMesh = MT.carModel('taxi', '#e8762c'); taxiMesh.children[taxiMesh.children.length - 1].visible = false; scene.add(taxiMesh);   // (the head-lamp beam: day)
+    cars.forEach(function (c, i) { var r = (c.id * 2654435761 >>> 0) % 100; c.kind = r < 5 ? 'bus' : r < 12 ? 'truck' : r < 30 ? 'taxi' : 'car'; c.col = c.kind === 'bus' ? (r % 2 ? '#3b9b48' : '#2f6fc0') : c.kind === 'truck' ? '#2f5fae' : c.kind === 'taxi' ? (r % 5 ? '#d9dde0' : '#e8762c') : CC[r % CC.length]; c.body = ['sedan', 'sedan', 'suv', 'suv', 'small'][r % 5]; carMesh.setColorAt(i, new THR.Color(c.col)); });
   }
   RR.cars = cars; RR.lanes = lanes; RR.links = links; RR.junctions = junctions; RR.segs = segs; RR.taxi = taxi; RR.ground = ground; RR.roadAt = roadAt;
 
@@ -349,11 +381,17 @@
   var mt = new THR.Matrix4(), qt = new THR.Quaternion(), up = new THR.Vector3(0, 1, 0), one = new THR.Vector3(1, 1, 1), camMode = 'chase', last = 0, hudT = 0, toastT = 0;
   RR.toast = function (t) { if (toastT > 0) return; var e = $('toast'); e.textContent = t; e.style.opacity = 1; toastT = 1.5; };
   var cgrid = {};
-  RR.step = function (dt) { T += dt; taxiStep(dt); cgrid = {}; cars.forEach(function (c) { if (!c.q) return; var k = Math.floor(c.q.x / 12) + ',' + Math.floor(c.q.y / 12); (cgrid[k] = cgrid[k] || []).push(c); }); for (var i = 0; i < cars.length; i++) carStep(cars[i], dt); cars.forEach(function (c) { c.q = posOn(c.p, c.s); }); };
+  RR.step = function (dt) { T += dt; links.forEach(function (k) { k.res = 0; }); cars.forEach(function (c) { if (c.p.kind === 'link') c.p.res++; else if (c.go && c.next) c.next.res++; }); taxiStep(dt); cgrid = {}; cars.forEach(function (c) { if (!c.q) return; var k = Math.floor(c.q.x / 12) + ',' + Math.floor(c.q.y / 12); (cgrid[k] = cgrid[k] || []).push(c); }); for (var i = 0; i < cars.length; i++) carStep(cars[i], dt); cars.forEach(function (c) { c.q = posOn(c.p, c.s); }); };
   RR.sim = function (sec) { for (var i = 0; i < sec * 60; i++) RR.step(1 / 60); };
   function frame(now) { requestAnimationFrame(frame); var dt = Math.min(.05, (now - (last || now)) / 1000); last = now; if (!RR.paused) RR.step(dt);
-    cars.forEach(function (c, k) { var q = c.q || posOn(c.p, c.s); qt.setFromAxisAngle(up, Math.atan2(q.hx, q.hy)); mt.compose(new THR.Vector3(q.x, 0, q.y), qt, one); carMesh.setMatrixAt(k, mt); }); carMesh.count = cars.length; carMesh.instanceMatrix.needsUpdate = true;
-    taxiMesh.visible = camMode === 'chase'; taxiMesh.position.set(taxi.x, 0, taxi.y); taxiMesh.rotation.y = Math.atan2(Math.sin(taxi.a), -Math.cos(taxi.a));
+    var zero = new THR.Vector3(0, 0, 0), cpos = cam.position;
+    cars.forEach(function (c, k) { var q = c.q || posOn(c.p, c.s), near = Math.hypot(q.x - cpos.x, q.y - cpos.z) < 140;
+      if (near && !c.m) { c.m = MT.carModel(c.kind, c.col, c.body); if (c.m.children.length > 2) c.m.children[c.m.children.length - 1].visible = false; scene.add(c.m); }
+      if (!near && c.m) { scene.remove(c.m); c.m = null; }
+      if (c.m) { c.m.position.set(q.x, 0, q.y); c.m.rotation.y = Math.atan2(-q.hx, -q.hy); mt.compose(zero, qt.identity(), zero); }
+      else { qt.setFromAxisAngle(up, Math.atan2(q.hx, q.hy)); mt.compose(new THR.Vector3(q.x, 0, q.y), qt, one); } carMesh.setMatrixAt(k, mt); }); carMesh.count = cars.length; carMesh.instanceMatrix.needsUpdate = true;
+    taxiMesh.visible = camMode === 'chase'; taxiMesh.position.set(taxi.x, 0, taxi.y); taxiMesh.rotation.y = Math.atan2(-Math.sin(taxi.a), Math.cos(taxi.a));
+    sun.position.set(taxi.x - 120, 200, taxi.y + 90); sun.target.position.set(taxi.x, 0, taxi.y); if (RR.sky) RR.sky.position.set(cpos.x, 0, cpos.z);
     lightMs.forEach(function (l) { l.m.material = RR.lightMats[light(l.L, T)]; });
     var hx = Math.sin(taxi.a), hy = -Math.cos(taxi.a);
     if (camMode === 'free' && freeP) { cam.position.set(freeP[0][0], freeP[0][1], freeP[0][2]); cam.lookAt(freeP[1][0], freeP[1][1], freeP[1][2]); }
