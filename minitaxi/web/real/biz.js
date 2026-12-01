@@ -78,7 +78,8 @@ window.RR = window.RR || {};
   var THR = window.THREE, occ = null, fares = [], route = null, routeMesh = null, dest = null, destM = null, groups = null, hash = null, mini = null, miniT = 0, spawnT = 0, guideT = 0, rerouteT = 0, titleA = 0, lastV = 0, harshT = 0, lightsWas = null;
   (function wait() { if (!ready()) { setLoading(); return setTimeout(wait, 200); } setLoading(); init(); })();
 
-  function init() {
+  var bizGen = 0;
+  function init() { bizGen = RR.gen;
     var sv = load(); RR.career.load(sv && sv.biz); RR.career.apply();
     var keep = REGION.start && REGION.start.keep; if (keep && keep.G) { G.today = keep.G.today || 0; G.todayTrips = keep.G.todayTrips || 0; }
     if (keep && keep.occ) { occ = keep.occ; var dx = occ.dest.ax - REGION.X0, dy = occ.dest.ay - REGION.Y0; setDest({ x: dx, y: dy, nm: occ.dest.nm }); }
@@ -176,7 +177,12 @@ window.RR = window.RR || {};
 
   // ---------- every frame ----------
   var TURN = { '-1': '좌회전', '1': '우회전', '2': '유턴' };
-  function frame(dt) { var t = RR.taxi;
+  /* a new region built on the page (no reload): the old one's road graph, fares and marks are gone with it; the trip in
+     hand goes on (region.js passed it over in REGION.start.keep) */
+  function worldChanged() { bizGen = RR.gen; groups = null; hash = null; fares = []; route = null; routeMesh = null; destM = null; dest = null; occ = null;
+    var keep = REGION.start && REGION.start.keep; if (keep && keep.occ) { occ = keep.occ; setDest({ x: occ.dest.ax - REGION.X0, y: occ.dest.ay - REGION.Y0, nm: occ.dest.nm }); }
+    buildMini(); RR.career.apply(); if (!playing) RR.setCam('free'); }
+  function frame(dt) { var t = RR.taxi; if (RR.gen !== bizGen) worldChanged();
     if (!groups) buildGroups();
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').style.opacity = 0; }
     if (!playing) { cabC.hidden = true; titleA += dt * .12; RR.setCam('free'); RR.freeCam([t.x + Math.cos(titleA) * 16, 6, t.y + Math.sin(titleA) * 16], [t.x, 1.2, t.y]); return; }

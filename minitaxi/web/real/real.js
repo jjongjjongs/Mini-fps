@@ -9,9 +9,12 @@
 //   Junctions: a car commits to a move only when no move crossing it is taken (each move reserved until the car is
 //   through), the lane it goes into has room, and at a signal its light is green - two phases by direction.
 'use strict';
-(function () {
+/* the world is made once per region: realWorld() builds it from window.OSMDATA (region.js), and is called again for the next
+   region without reloading the page - the renderer, its canvas, the controls and the game's state are kept; the old
+   world's frame loop stops (its generation is no longer current) and its scene is freed */
+window.realWorld = function () {
 (window.TM = window.TM || []).push(['real.js start', performance.now()]);   var THR = window.THREE, D = window.OSMDATA, LW = 3.2, $ = function (id) { return document.getElementById(id); };
-  var P = D.pts, RR = window.RR = window.RR || {};
+  var P = D.pts, RR = window.RR = window.RR || {}, GEN = RR.gen = (RR.gen || 0) + 1; RR.ready = false; RR.carried = false;
 
   // ---------- the road graph ----------
   function len2(a, b) { return Math.hypot(b[0] - a[0], b[1] - a[1]); }
@@ -871,12 +874,13 @@
     scene.add(new THR.Mesh(sg.geo(), new THR.MeshLambertMaterial({ vertexColors: true })));
   }
   function build() {
-    scene = new THR.Scene(); scene.background = new THR.Color(0xa9cde8); scene.fog = new THR.Fog(0xc3d6e6, 180, 950);   /* a light haze: the far blocks fade, as they do in a city's air */
+    if (RR._scene) { RR._scene.traverse(function (o) { if (o.geometry) o.geometry.dispose(); var ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []; ms.forEach(function (m) { ['map', 'emissiveMap'].forEach(function (k) { if (m[k]) m[k].dispose(); }); m.dispose(); }); }); RR._scene = null; }   /* the last region's world, freed */
+    scene = new THR.Scene(); RR._scene = scene; scene.background = new THR.Color(0xa9cde8); scene.fog = new THR.Fog(0xc3d6e6, 180, 950);   /* a light haze: the far blocks fade, as they do in a city's air */
     /* a sky dome: deep blue overhead fading to a pale haze at the horizon, as over Seoul on a clear day */
     var sky = new THR.Mesh(new THR.SphereGeometry(2400, 24, 12), new THR.ShaderMaterial({ side: THR.BackSide, depthWrite: false, fog: false, uniforms: { top: { value: new THR.Color(0x4f8fd6) }, hz: { value: new THR.Color(0xc9dff0) } },
       vertexShader: 'varying float h; void main() { h = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
       fragmentShader: 'uniform vec3 top, hz; varying float h; void main() { float k = smoothstep(0., .5, h); gl_FragColor = vec4(mix(hz, top, k), 1.); }' })); sky.renderOrder = -1; RR.sky = sky;   /* the sky: deep overhead, the haze colour at the horizon; both change with the hour (light(), below) */
-    cam = new THR.PerspectiveCamera(60, innerWidth / innerHeight, .3, 3000); ren = new THR.WebGLRenderer({ antialias: true }); ren.setPixelRatio(Math.min(2, devicePixelRatio || 1)); ren.setSize(innerWidth, innerHeight); document.body.insertBefore(ren.domElement, document.body.firstChild);
+    cam = new THR.PerspectiveCamera(60, innerWidth / innerHeight, .3, 3000); if (RR._ren) { ren = RR._ren; ren.renderLists.dispose(); } else { ren = RR._ren = new THR.WebGLRenderer({ antialias: true }); ren.setPixelRatio(Math.min(2, devicePixelRatio || 1)); ren.setSize(innerWidth, innerHeight); document.body.insertBefore(ren.domElement, document.body.firstChild); }   /* one renderer for every region: its shaders stay compiled */
     scene.add(sky); hemi = new THR.HemisphereLight(0xdcecff, 0x6f6a58, .72); scene.add(hemi); sun = new THR.DirectionalLight(0xfff2dc, .85); sun.position.set(-120, 200, 90); scene.add(sun); scene.add(sun.target);
     /* sun shadows in a 240 m square round the taxi (moved with it), 2048 texels: buildings on the street, cars on the road */
     ren.shadowMap.enabled = true; ren.shadowMap.type = THR.PCFSoftShadowMap; sun.castShadow = true; var sc2 = sun.shadow.camera; sc2.left = -120; sc2.right = 120; sc2.top = 120; sc2.bottom = -120; sc2.near = 10; sc2.far = 600; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .4;
@@ -1108,7 +1112,7 @@
   RR.cars = cars; RR.lanes = lanes; RR.links = links; RR.junctions = junctions; RR.segs = segs; RR.taxi = taxi; RR.ground = ground; RR.roadAt = roadAt; RR.posOn = posOn; RR.D = D; RR.LW = LW; RR.scene = function () { return scene; }; RR.camMode = function () { return camMode; }; RR.camera = function () { return cam; };
 
   // ---------- loop ----------
-  var mt = new THR.Matrix4(), qt = new THR.Quaternion(), up = new THR.Vector3(0, 1, 0), one = new THR.Vector3(1, 1, 1), camMode = 'chase', last = 0, hudT = 0, toastT = 0;
+  var mt = new THR.Matrix4(), qt = new THR.Quaternion(), up = new THR.Vector3(0, 1, 0), one = new THR.Vector3(1, 1, 1), camMode = RR._camMode || 'chase', last = 0, hudT = 0, toastT = 0;
   RR.toast = function (t) { if (toastT > 0) return; var e = $('toast'); e.textContent = t; e.style.opacity = 1; toastT = 1.5; };
   var cgrid = {};
   RR.step = function (dt) { T += dt; links.forEach(function (k) { k.res = 0; }); cars.forEach(function (c) { if (c.p.kind === 'link') c.p.res++; else if (c.go && c.next) c.next.res++; }); taxiStep(dt); cgrid = {}; cars.forEach(function (c) { if (!c.q) return; var k = Math.floor(c.q.x / 12) + ',' + Math.floor(c.q.y / 12); (cgrid[k] = cgrid[k] || []).push(c); }); for (var i = 0; i < cars.length; i++) { carStep(cars[i], dt); cars[i].q = posOn(cars[i].p, cars[i].s); } cars.forEach(function (c) { c.q = posOn(c.p, c.s); }); };
@@ -1117,7 +1121,7 @@
      The clock runs a minute of the day each second, from the phone's own time; the 시간 button holds it at noon, dusk or
      night instead, the 날씨 button brings rain. light() sets sky, haze, sun and fill from the hour; at night the lit
      windows, the lamp pools and the cars' beams fade in; rain greys the sky, brings the haze in, darkens the wet road */
-  var d0 = new Date(); RR.clock = d0.getHours() * 60 + d0.getMinutes(); RR.hold = null; RR.rain = 0; RR.rainTo = 0;
+  var d0 = new Date(); if (RR.clock == null) { RR.clock = d0.getHours() * 60 + d0.getMinutes(); RR.hold = null; RR.rain = 0; RR.rainTo = 0; }   /* the hour and the weather go on into the next region */
   function nightK(clock) { var h = (clock / 60) % 24; return h < 5 ? 1 : h < 6.5 ? 1 - (h - 5) / 1.5 : h < 18.5 ? 0 : h < 20 ? (h - 18.5) / 1.5 : 1; }
   var skyDay = new THR.Color(0xb9d4ea), skyDusk = new THR.Color(0xe8a070), skyNight = new THR.Color(0x0d1428), tmpC = new THR.Color();
   function light() { var clock = RR.hold != null ? RR.hold : RR.clock, nk = nightK(clock), h = (clock / 60) % 24, dusk = Math.max(0, 1 - Math.abs(h - 19) / 1.3) + Math.max(0, 1 - Math.abs(h - 5.8) / 1.1), rn = RR.rain;
@@ -1150,7 +1154,7 @@
   var ftAvg = 1 / 60, ftT = 0, PRmax = Math.min(2, devicePixelRatio || 1), PR = PRmax;
   function dynRes(rawDt) { if (!(rawDt > 0) || rawDt > .5 || !ren) return; ftAvg += (rawDt - ftAvg) * .05; ftT += rawDt; if (ftT < 2) return; ftT = 0;
     var np = PR; if (ftAvg > 1 / 38) np = Math.max(PRmax * .6, PR * .85); else if (ftAvg < 1 / 52) np = Math.min(PRmax, PR * 1.1); if (Math.abs(np - PR) > .02) { PR = np; ren.setPixelRatio(PR); ren.setSize(innerWidth, innerHeight); } RR.pr = PR; }
-  function frame(now) { requestAnimationFrame(frame); var dt = Math.min(.05, (now - (last || now)) / 1000); last = now; dynRes((now - (RR._lastRaw || now)) / 1000); RR._lastRaw = now; if (RR.waterTex) RR.waterTex.offset.x -= dt * .05; if (RR.riverTex) RR.riverTex.offset.x -= dt * .02; RR.clock = (RR.clock + dt) % 1440; RR.rain += Math.max(-dt * .2, Math.min(dt * .2, RR.rainTo - RR.rain)); if (NM.wind) { NM.wind.value += dt; NM.gust.value = .3 + RR.rain * .7; } if (scene) { light(); updRain(dt); } if (!RR.paused) RR.step(dt);
+  function frame(now) { if (GEN !== RR.gen) return; requestAnimationFrame(frame); if (RR.carried) { last = now; return; }   /* the next region is being made: this one stands still (the chip says so) */ var dt = Math.min(.05, (now - (last || now)) / 1000); last = now; dynRes((now - (RR._lastRaw || now)) / 1000); RR._lastRaw = now; if (RR.waterTex) RR.waterTex.offset.x -= dt * .05; if (RR.riverTex) RR.riverTex.offset.x -= dt * .02; RR.clock = (RR.clock + dt) % 1440; RR.rain += Math.max(-dt * .2, Math.min(dt * .2, RR.rainTo - RR.rain)); if (NM.wind) { NM.wind.value += dt; NM.gust.value = .3 + RR.rain * .7; } if (scene) { light(); updRain(dt); } if (!RR.paused) RR.step(dt);
     var zero = new THR.Vector3(0, 0, 0), cpos = cam.position;
     cars.forEach(function (c, k) { var q = c.q || posOn(c.p, c.s), near = Math.hypot(q.x - cpos.x, q.y - cpos.z) < 140;
       if (near && !c.m) { c.m = MT.carModel(c.kind, c.col, c.body, c.opt);   /* c.opt: one of the player's company's taxis (career.js) */ if (c.m.children.length > 2) c.m.children[c.m.children.length - 1].visible = false; scene.add(c.m); }
@@ -1178,6 +1182,7 @@
     ren.render(scene, cam);
     hudT -= dt; if (hudT <= 0) { hudT = .25; var rd = roadAt(taxi.x, taxi.y); $('spd').textContent = Math.round(Math.abs(taxi.v) * 3.6) + ' km/h'; $('road').textContent = rd ? (rd.r.nm || '이름 없는 길') : '도로 밖'; }
     toastT -= dt; if (toastT <= 0) $('toast').style.opacity = 0;
+    if (window.REGION && REGION.prefetch && !RR.carried) { pfT -= dt; if (pfT <= 0) { pfT = 2; var mEdge = Math.min(taxi.x, taxi.y, D.w - taxi.x, D.h - taxi.y); if (mEdge < 500) REGION.prefetch(taxi.x, taxi.y, taxi.a); } }   /* near an edge: the next tiles fetched ahead */
     if (window.REGION && REGION.edgeNear && !RR.carried && !RR.paused && RR.start0 && Math.hypot(taxi.x - RR.start0[0], taxi.y - RR.start0[1]) > 30 && REGION.edgeNear(taxi.x, taxi.y)) { RR.carried = true; REGION.carry(taxi.x, taxi.y, taxi.a, taxi.v, RR.keepState ? RR.keepState() : null); }   /* near the region's edge: on into the next one */
   }
   function start() { (window.TM = window.TM || []).push(['build start', performance.now()]); build(); (window.TM = window.TM || []).push(['build done', performance.now()]); attachOrbit();
@@ -1189,20 +1194,21 @@
     if (!q) { var big = { motorway: 6, trunk: 5, primary: 4, secondary: 3, tertiary: 2 }, mid = function (sg) { var m = sg.pts[sg.pts.length >> 1]; return Math.hypot(m[0] - D.w / 2, m[1] - D.h / 2); }, s0 = (RS ? null : segs.filter(function (s) { return s.r.nm === '세종대로' && s.len > 60 && mid(s) < D.w * .3; }).sort(function (a, b) { return b.len - a.len; })[0]) || segs.filter(function (s) { return s.len > 40 && s.r.k !== 'service'; }).sort(function (a, b) { return (mid(a) - (big[a.r.k] || 0) * 120) - (mid(b) - (big[b.r.k] || 0) * 120); })[0] || segs[0], L0 = lanes.filter(function (L) { return L.seg === s0; })[0]; q = posOn(L0, L0.len * .3); }
     taxi.x = q.x; taxi.y = q.y; taxi.a = Math.atan2(q.hx, -q.hy); RR.start0 = [q.x, q.y]; try { sessionStorage.removeItem('minitaxi.region'); } catch (e) {}   /* a big road near the region's middle, not at its edge */
     cam.position.set(taxi.x, 5, taxi.y + 10); requestAnimationFrame(frame); requestAnimationFrame(function () { (window.TM = window.TM || []).push(['first frame', performance.now()]); RR.ready = true; }); }
-  RR.setCam = function (m) { if (m === 'chase' && camMode !== 'chase') camSnap = true; camMode = m; };   /* back to the chase view: straight behind the taxi, no glide from the driver's seat */
-  var camSnap = true, camBack = 10, orbit = RR.orbit = { yaw: 0, tilt: 0, held: false, upAt: 0 };
-  function attachOrbit() { var id = null, lx = 0, ly = 0, cv = ren.domElement;
-    cv.addEventListener('pointerdown', function (e) { if (id != null || camMode !== 'chase') return; id = e.pointerId; lx = e.clientX; ly = e.clientY; orbit.held = true; try { cv.setPointerCapture(id); } catch (x) {} });
+  RR.setCam = function (m) { if (m === 'chase' && camMode !== 'chase') camSnap = true; camMode = m; if (m !== 'free') RR._camMode = m; };   /* back to the chase view: straight behind the taxi, no glide from the driver's seat */
+  var pfT = 0, camSnap = true, camBack = 10, orbit = RR.orbit = RR.orbit || { yaw: 0, tilt: 0, held: false, upAt: 0 };
+  function attachOrbit() { if (RR._orbitOn) return; RR._orbitOn = true; var id = null, lx = 0, ly = 0, cv = ren.domElement;   /* once: the canvas is kept */
+    cv.addEventListener('pointerdown', function (e) { if (id != null || RR.camMode() !== 'chase') return; id = e.pointerId; lx = e.clientX; ly = e.clientY; orbit.held = true; try { cv.setPointerCapture(id); } catch (x) {} });
     cv.addEventListener('pointermove', function (e) { if (e.pointerId !== id) return; orbit.yaw -= (e.clientX - lx) * .008; orbit.tilt = Math.max(-2.5, Math.min(8, orbit.tilt + (e.clientY - ly) * .03)); lx = e.clientX; ly = e.clientY; });
     ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (ev) { cv.addEventListener(ev, function (e) { if (e.pointerId !== id) return; id = null; orbit.held = false; orbit.upAt = performance.now(); }); }); }
   var freeP = null; RR.freeCam = function (pos, look) { freeP = [pos, look]; };   // a fixed camera (for pictures)
-  addEventListener('resize', function () { if (!ren) return; ren.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); });
+  RR._onResize = function () { if (!ren) return; ren.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }; if (!RR._resizeOn) { RR._resizeOn = true; addEventListener('resize', function () { RR._onResize(); }); }
   start();
-})();
+};
+window.realWorld();
 
 /* ---------- controls: a steering wheel (drag round, springs back), pedals by finger height, the keyboard ---------- */
 (function () {
-  var $ = function (id) { return document.getElementById(id); }, t = RR.taxi, rot = 0, wid = null, wl = 0, keys = {}, pd = { gas: 0, brake: 0 };
+  var $ = function (id) { return document.getElementById(id); }, rot = 0, wid = null, wl = 0, keys = {}, pd = { gas: 0, brake: 0 };
   var wEl = $('wheel'), ang = function (e) { var r = wEl.getBoundingClientRect(); return Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2) * 180 / Math.PI; };
   wEl.addEventListener('pointerdown', function (e) { e.preventDefault(); wid = e.pointerId; wl = ang(e); try { wEl.setPointerCapture(wid); } catch (x) {} });
   wEl.addEventListener('pointermove', function (e) { if (e.pointerId !== wid) return; var a = ang(e), d = a - wl; if (d > 180) d -= 360; if (d < -180) d += 360; wl = a; rot = Math.max(-360, Math.min(360, rot + d)); });
@@ -1211,7 +1217,7 @@
     el.addEventListener('pointerdown', function (e) { e.preventDefault(); id = e.pointerId; try { el.setPointerCapture(id); } catch (x) {} set(e); }); el.addEventListener('pointermove', set);
     ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (ev) { el.addEventListener(ev, function (e) { if (e.pointerId === id) { id = null; pd[k] = 0; } }); }); });
   addEventListener('keydown', function (e) { keys[e.key] = true; }); addEventListener('keyup', function (e) { keys[e.key] = false; });
-  (function tick() { requestAnimationFrame(tick); if (wid == null && rot) rot -= Math.sign(rot) * Math.min(Math.abs(rot), 8 + Math.abs(t.v) * .6);
+  (function tick() { requestAnimationFrame(tick); var t = RR.taxi; if (!t) return; if (wid == null && rot) rot -= Math.sign(rot) * Math.min(Math.abs(rot), 8 + Math.abs(t.v) * .6);
     var kb = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0); t.steer = rot ? Math.sign(rot) * Math.pow(Math.abs(rot) / 360, 1.6) : kb * .6;
     RR.wheelDeg = rot; t.gas = keys.ArrowUp ? 1 : pd.gas; t.brake = keys.ArrowDown ? 1 : pd.brake; $('wg').setAttribute('transform', 'rotate(' + rot.toFixed(1) + ')'); })();
   var TODS = [[null, '시간: 지금'], [12 * 60, '시간: 낮'], [19 * 60, '시간: 노을'], [22.5 * 60, '시간: 밤']], todI = 0; $('tod').addEventListener('click', function () { todI = (todI + 1) % TODS.length; RR.hold = TODS[todI][0]; $('tod').textContent = TODS[todI][1]; });
