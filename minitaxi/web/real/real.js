@@ -109,11 +109,33 @@
       for (var p = 0; p < a.pts.length && !hit; p += 1) for (var q = 0; q < b.pts.length; q += 1) if (Math.abs(a.pts[p][0] - b.pts[q][0]) < 2.7 && Math.abs(a.pts[p][1] - b.pts[q][1]) < 2.7) { hit = true; break; }
       if (hit) { a.conf.push(b); b.conf.push(a); } }
     // two signal phases, by the direction traffic comes in
-    if (J.sig) { var ref = J.in[0] ? J.in[0].hE : [1, 0]; J.in.forEach(function (L) { L.ph = Math.abs(L.hE[0] * ref[0] + L.hE[1] * ref[1]) > .7 ? 0 : 1; }); J.t0 = (J.id * 7.3) % 58; }
   });
-  var G = 24, Y = 3, AR = 2, CYC = 2 * (G + Y + AR);
-  function light(L, T) { var J = L.B; if (!J.sig) return 'G'; var t = (T + J.t0) % CYC, h = G + Y + AR; if (L.ph === 1) t = (t + h) % CYC; return t < G ? 'G' : t < G + Y ? 'Y' : 'R'; }
-  RR.light = light;
+  /* ---------- signal plans ----------
+     Seoul's signals have no open timing data (the city opened signal states to navigation firms only), so each junction
+     gets the plan the police's rules give it, as in the main game:
+       - an avenue crossing (two axes, an approach of two or more lanes each way): four phases, straight first then a
+         protected left arrow ("선직진 후좌회전"): axis A straight+right, A left arrow, axis B straight+right, B left arrow;
+       - otherwise two phases, a left turn on the green giving way to traffic coming the other way (비보호 좌회전).
+     Green: long enough to cross on foot - 7 s to step off and 1 s a metre of crosswalk (Seoul's rule), 15 s at least;
+     the left arrow 12 s; amber 3 s; all red 2 s. Offsets: junctions along an axis are staggered by distance at 50 km/h,
+     so a car let through one green meets the next. */
+  var Y = 3, AR = 2, ARROW = 12;
+  junctions.forEach(function (J) { if (!J.sig || !J.in.length) { J.sig = false; return; }
+    var ref = null; J.in.forEach(function (L) { if (!ref || L.n > ref.n) ref = L; }); ref = ref.hE;
+    J.in.forEach(function (L) { L.ph = Math.abs(L.hE[0] * ref[0] + L.hE[1] * ref[1]) > .7 ? 0 : 1; });
+    var w = [0, 0], big = [0, 0]; J.in.forEach(function (L) { w[L.ph] += L.seg.lw; if (L.n >= 2) big[L.ph] = 1; });
+    J.four = big[0] && big[1] && J.in.some(function (L) { return L.links.some(function (k) { return k.turn === -1; }); });
+    var gA = Math.max(15, 7 + w[1]), gB = Math.max(15, 7 + w[0]);   // axis A's green: people cross axis B's roads
+    J.plan = J.four ? [['A', gA], ['Ya', Y], ['AL', ARROW], ['YaL', Y], ['R', AR], ['B', gB], ['Yb', Y], ['BL', ARROW], ['YbL', Y], ['R', AR]] : [['A', gA], ['Ya', Y], ['R', AR], ['B', gB], ['Yb', Y], ['R', AR]];
+    J.cyc = J.plan.reduce(function (a, q) { return a + q[1]; }, 0); J.t0 = ((J.c[0] * ref[0] + J.c[1] * ref[1]) / 14 % J.cyc + J.cyc) % J.cyc; });
+  function phaseOf(J, T) { var t = (T + J.t0) % J.cyc; for (var i = 0; i < J.plan.length; i++) { if (t < J.plan[i][1]) return [J.plan[i][0], J.plan[i][1] - t]; t -= J.plan[i][1]; } return ['R', 1]; }
+  /* the light a move sees: straight and right on its axis' green; left on its arrow at a four-phase junction, on the green
+     (giving way) elsewhere. 'G' / 'Y' / 'R' */
+  function lightFor(L, turn, T) { var J = L.B; if (!J.sig) return 'G'; var ph = phaseOf(J, T)[0], ax = L.ph === 0 ? 'A' : 'B', y = L.ph === 0 ? 'Ya' : 'Yb';
+    if (turn === -1 && J.four) return ph === ax + 'L' ? 'G' : ph === y + 'L' ? 'Y' : 'R';
+    return ph === ax ? 'G' : ph === y ? 'Y' : 'R'; }
+  function light(L, T) { return lightFor(L, 0, T); }
+  RR.light = light; RR.lightFor = lightFor; RR.phaseOf = phaseOf;
 
   // ---------- the ground: what is solid, what is road (a 1 m raster for the taxi) ----------
   var GW = D.w, GH = D.h, cv = document.createElement('canvas'); cv.width = GW; cv.height = GH; var cx = cv.getContext('2d');
@@ -128,45 +150,59 @@
   function roadAt(x, y) { var best = null, bd = 400; for (var i = -1; i <= 1; i++) for (var j = -1; j <= 1; j++) (hash[(Math.floor(x / 25) + i) + ',' + (Math.floor(y / 25) + j)] || []).forEach(function (q) { var d = (q[0][0] - x) * (q[0][0] - x) + (q[0][1] - y) * (q[0][1] - y); if (d < bd) { bd = d; best = q[1]; } }); return best; }
 
   // ---------- traffic ----------
-  var cars = [], taxi = { x: 0, y: 0, a: 0, v: 0, steer: 0, gas: 0, brake: 0, hp: 1, knocks: 0 }, T = 0, CL = 4.5;
+  var cars = [], taxi = { x: 0, y: 0, a: 0, v: 0, steer: 0, gas: 0, brake: 0, hp: 1, knocks: 0, fines: 0 }, T = 0, CL = 4.9;
+  /* spacing: stopped, 2.5 m bumper to bumper; moving, that plus 1.5 s of travel (about the "two-second" headway drivers
+     are taught, 도로교통법 제19조's safe distance); braking 3 m/s2 as a rule, up to 7 in an emergency */
+  var GAP0 = 2.5, HEAD = 1.5, DEC = 3;
+  var lenOf = function (c) { return c.len || CL; };
+  var room = function (c, o) { return (lenOf(c) + lenOf(o)) / 2 + GAP0; };
   function posOn(pc, s) { var c = pc.cum, i = 1; s = Math.max(0, Math.min(pc.len, s)); while (i < c.length - 1 && c[i] < s) i++; var a = pc.pts[i - 1], b = pc.pts[i], t = (s - c[i - 1]) / ((c[i] - c[i - 1]) || 1), dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return { x: a[0] + dx * t, y: a[1] + dy * t, hx: dx / l, hy: dy / l }; }
   function pickNext(L) { if (!L.links.length) return null; var w = L.links.map(function (k) { return k.turn === 0 ? 3 : k.turn === 2 ? .3 : 1; }), tot = w.reduce(function (a, b) { return a + b; }, 0), r = Math.random() * tot; for (var i = 0; i < w.length; i++) { r -= w[i]; if (r <= 0) return L.links[i]; } return L.links[0]; }
   function enter(c, pc, s) { if (c.p) { var i = c.p.cars.indexOf(c); if (i >= 0) c.p.cars.splice(i, 1); } c.p = pc; c.s = s; pc.cars.push(c); if (pc.kind === 'lane') { c.next = pickNext(pc); c.go = false; } }
   function spawn(c, near) { for (var t = 0; t < 60; t++) { var L = lanes[(Math.random() * lanes.length) | 0]; if (L.len < 12 || L.seg.r.k === 'service') continue; var s = Math.random() * (L.len - 8) + 4, q = posOn(L, s);
-      var d = Math.hypot(q.x - taxi.x, q.y - taxi.y); if (near ? d < 60 || d > 380 : d < 25) continue; if (L.cars.some(function (o) { return Math.abs(o.s - s) < 10; })) continue; c.v = 0; enter(c, L, s); return true; } return false; }
+      var d = Math.hypot(q.x - taxi.x, q.y - taxi.y); if (near ? d < 60 || d > 380 : d < 25) continue; if (L.cars.some(function (o) { return Math.abs(o.s - s) < 14; })) continue; c.v = 0; enter(c, L, s); return true; } return false; }
+  /* is any car standing on this move's path right now? (checked before a car takes a move another holds: only a path
+     that is physically clear may be shared) */
+  function pathBusy(K, self) { for (var i = 0; i < K.pts.length; i += 3) { var p = K.pts[i], gx = Math.floor(p[0] / 12), gy = Math.floor(p[1] / 12);
+      for (var a = -1; a <= 1; a++) for (var b = -1; b <= 1; b++) { var l = cgrid[(gx + a) + ',' + (gy + b)]; if (l) for (var j = 0; j < l.length; j++) { var o = l[j]; if (o !== self && o.q && Math.hypot(o.q.x - p[0], o.q.y - p[1]) < (lenOf(o) / 2 + 1.2)) return true; } } } return false; }
+  /* a left turn on a plain green gives way to whatever comes the other way, straight or right, within 40 m */
+  function oncoming(c, K) { var L = c.p, J = L.B; return J.in.some(function (M) { if (M === L || M.ph !== L.ph || M.hE[0] * L.hE[0] + M.hE[1] * L.hE[1] > -.7) return false;
+      return M.cars.some(function (o) { return (M.len - o.s) < 40 && o.v > 1 && !(o.next && o.next.turn === -1); }) || M.links.some(function (k) { return k.turn !== -1 && k.cars.length; }); }); }
   function canEnter(c, K, rem) {
-    var L = c.p, st = light(L, T); if (st === 'R') return false; if (st === 'Y' && !(rem < 4 && c.v > 5)) return false;
+    var L = c.p, st = lightFor(L, K.turn, T); if (st === 'R') return false; if (st === 'Y' && !(rem < 4 && c.v > 5)) return false;
+    if (K.turn === -1 && L.B.sig && !L.B.four && oncoming(c, K)) return false;
     /* a car kept at a green light for long by moves or a lane that are themselves stuck (a ring of short slip roads can
        lock up) goes anyway, as drivers do */
     var patient = (c.wait || 0) > 18;
     for (var i = 0; i < K.conf.length; i++) { var Kc = K.conf[i]; if (!(Kc.res > 0)) continue;
-      if (Kc.cars.length) { if (!(patient && Kc.cars.every(function (o) { return (o.wait || 0) > 10; }))) return false; continue; }
+      if (Kc.cars.length) { if (!(patient && Kc.cars.every(function (o) { return (o.wait || 0) > 10; }) && !pathBusy(K, c))) return false; continue; }
       /* reserved only by cars still at their stop lines: block unless they are themselves stuck waiting (a ring of such
          waits is a deadlock: the one that has waited longest goes) */
       var holders = Kc.wait4 || []; if (!RR._hold) RR._hold = 0; var stuckHold = cars.some(function (o) { return o.go && o.next === Kc && o.p.kind === 'lane' && o.v < .3 && (o.wait || 0) > 6 && (o.wait || 0) < (c.wait || 0); });
-      if (!stuckHold) return false; }
-    if (K.to.cars.some(function (o) { return o.s < CL + 2 && (o.v < 3 && !(patient && (o.wait || 0) > 10)); })) return false;
+      if (!stuckHold || pathBusy(K, c)) return false; }
+    if (K.to.cars.some(function (o) { return o.s < room(c, o) + 1 && o.v < 3; })) return false;   // no entering a junction you cannot get out of (꼬리물기)
     var mid = K.pts[Math.floor(K.pts.length / 2)]; if (Math.hypot(taxi.x - mid[0], taxi.y - mid[1]) < K.len / 2 + 3 && taxi.v < 3) return false;   // the taxi standing in the way
     return true; }
   function carStep(c, dt) {
     var p = c.p, ahead = 1e9, rem = p.len - c.s;
-    for (var i = 0; i < p.cars.length; i++) { var o = p.cars[i]; if (o !== c && o.s > c.s) ahead = Math.min(ahead, o.s - c.s - CL - 2); }
+    for (var i = 0; i < p.cars.length; i++) { var o = p.cars[i]; if (o !== c && o.s > c.s) ahead = Math.min(ahead, o.s - c.s - room(c, o)); }
     if (p.kind === 'lane') {
-      if (c.next && !c.go && rem < 16) { if (canEnter(c, c.next, rem)) { c.go = true; c.next.res++; } }
-      if (!c.go) ahead = Math.min(ahead, rem - 3.6);   // behind the stop line
-      else if (c.next) c.next.cars.forEach(function (o) { ahead = Math.min(ahead, rem + o.s - CL - 2); });
+      if (c.next && !c.go && rem < 16) { if (canEnter(c, c.next, rem)) { c.go = true; c.next.res++; if (c.p.B.sig) { var gs = RR.goStats || (RR.goStats = {}), k3 = (c.next.turn === -1 ? 'L' : c.next.turn === 1 ? 'R' : 'S') + (c.p.B.four ? '4' : '2') + lightFor(c.p, c.next.turn, T); gs[k3] = (gs[k3] || 0) + 1; } } }   /* (RR.goStats: for tests) */
+      if (!c.go) ahead = Math.min(ahead, rem - 3.6 - lenOf(c) / 2 + 2.25);   // the front bumper behind the stop line
+      else if (c.next) { c.next.cars.forEach(function (o) { ahead = Math.min(ahead, rem + o.s - room(c, o)); }); c.next.to.cars.forEach(function (o) { ahead = Math.min(ahead, rem + c.next.len + o.s - room(c, o)); }); }
       if (!c.next) ahead = Math.min(ahead, rem - 1);
-    } else c.next = null, p.to.cars.forEach(function (o) { if (o.s < 20) ahead = Math.min(ahead, rem + o.s - CL - 2); });
+    } else c.next = null, p.to.cars.forEach(function (o) { if (o.s < 40) ahead = Math.min(ahead, rem + o.s - room(c, o)); });
     /* any car in front, on whatever lane or move it is (a slip road merging, ways drawn close together): keep clear; two
        that see each other across an angle settle it by number */
     var q0 = c.q || posOn(p, c.s), gx = Math.floor(q0.x / 12), gy = Math.floor(q0.y / 12);
     for (var a1 = -1; a1 <= 1; a1++) for (var b1 = -1; b1 <= 1; b1++) (cgrid[(gx + a1) + ',' + (gy + b1)] || []).forEach(function (o) { if (o === c || !o.q || o.p === p) return;
-      var ex2 = o.q.x - q0.x, ey2 = o.q.y - q0.y, al2 = ex2 * q0.hx + ey2 * q0.hy, lat2 = Math.abs(ex2 * q0.hy - ey2 * q0.hx); if (al2 <= 0 || al2 > 10 || lat2 > 1.5) return;
-      var dot = o.q.hx * q0.hx + o.q.hy * q0.hy; if (dot < .7) { var bx = -ex2, by = -ey2, al3 = bx * o.q.hx + by * o.q.hy, lat3 = Math.abs(bx * o.q.hy - by * o.q.hx); if (al3 > 0 && al3 < 10 && lat3 < 1.5 && c.id < o.id) return; }
-      ahead = Math.min(ahead, al2 - CL - 1); });
+      var ex2 = o.q.x - q0.x, ey2 = o.q.y - q0.y, al2 = ex2 * q0.hx + ey2 * q0.hy, lat2 = Math.abs(ex2 * q0.hy - ey2 * q0.hx); if (al2 <= 0 || al2 > 24 || lat2 > 1.9) return;
+      var dot = o.q.hx * q0.hx + o.q.hy * q0.hy; if (dot < .7) { var bx = -ex2, by = -ey2, al3 = bx * o.q.hx + by * o.q.hy, lat3 = Math.abs(bx * o.q.hy - by * o.q.hx); if (al3 > 0 && al3 < 24 && lat3 < 1.9 && c.id < o.id) return; }
+      ahead = Math.min(ahead, al2 - room(c, o)); });
     // the taxi in front
-    var q = posOn(p, c.s), ex = taxi.x - q.x, ey = taxi.y - q.y, al = ex * q.hx + ey * q.hy, lat = Math.abs(ex * q.hy - ey * q.hx); if (al > 0 && al < 30 && lat < 2.2) ahead = Math.min(ahead, al - CL - 1.5);
-    var want = ahead < .5 ? 0 : Math.min(p.max * c.k, Math.sqrt(Math.max(0, ahead) * 2 * 4)); c.v += Math.max(-7 * dt, Math.min(2.5 * dt, want - c.v)); if (c.v < 0) c.v = 0;
+    var q = posOn(p, c.s), ex = taxi.x - q.x, ey = taxi.y - q.y, al = ex * q.hx + ey * q.hy, lat = Math.abs(ex * q.hy - ey * q.hx); if (al > 0 && al < 40 && lat < 2.2) ahead = Math.min(ahead, al - (lenOf(c) + 4.8) / 2 - GAP0);
+    /* the speed that still stops in time: ahead >= v x HEAD + v^2 / (2 DEC) */
+    var a2 = Math.max(0, ahead), want = ahead < .3 ? 0 : Math.min(p.max * c.k, -DEC * HEAD + Math.sqrt(DEC * DEC * HEAD * HEAD + 2 * DEC * a2)); c.v += Math.max(-7 * dt, Math.min(2.2 * dt, want - c.v)); if (c.v < 0) c.v = 0;
     c.s += c.v * dt; c.wait = c.v < .2 ? (c.wait || 0) + dt : 0;
     while (c.s >= c.p.len) { var pc = c.p, over = c.s - pc.len;
       if (pc.kind === 'lane') { if (!c.next || !c.go) { c.s = pc.len; if (!c.next) spawn(c, true); break; } enter(c, c.next, over); }
@@ -176,7 +212,7 @@
   }
 
   // ---------- the taxi ----------
-  var TL = 4.8, TW = 1.85;
+  var TL = 4.8, TW = 1.85, sigJs = junctions.filter(function (J) { return J.sig; });
   function taxiStep(dt) {
     var g = ground(taxi.x, taxi.y), max = g === 128 ? 22 : 6;   // 80 km/h on the road, slowly off it
     if (taxi.gas) taxi.v += 3.4 * taxi.gas * dt * (taxi.v < 0 ? 3 : 1);
@@ -191,9 +227,18 @@
     // other cars: boxes their size, the taxi pushed out (separating axes)
     var tu = [hx, hy], tv = [-hy, hx];
     cars.forEach(function (c) { var q = c.q; if (!q) return; var ex = nx - q.x, ey = ny - q.y; if (ex * ex + ey * ey > 64) return; var nu = [q.hx, q.hy], nv = [-q.hy, q.hx], axes = [tu, tv, nu, nv], best = 1e9, ax = null;
-      for (var k = 0; k < 4; k++) { var A = axes[k], rA = TL / 2 * Math.abs(tu[0] * A[0] + tu[1] * A[1]) + TW / 2 * Math.abs(tv[0] * A[0] + tv[1] * A[1]), rB = CL / 2 * Math.abs(nu[0] * A[0] + nu[1] * A[1]) + .9 * Math.abs(nv[0] * A[0] + nv[1] * A[1]), d = ex * A[0] + ey * A[1], ov = rA + rB - Math.abs(d); if (ov <= 0) { ax = null; break; } if (ov < best) { best = ov; ax = [A[0] * (d < 0 ? -1 : 1), A[1] * (d < 0 ? -1 : 1)]; } }
+      for (var k = 0; k < 4; k++) { var A = axes[k], rA = TL / 2 * Math.abs(tu[0] * A[0] + tu[1] * A[1]) + TW / 2 * Math.abs(tv[0] * A[0] + tv[1] * A[1]), rB = lenOf(c) / 2 * Math.abs(nu[0] * A[0] + nu[1] * A[1]) + .9 * Math.abs(nv[0] * A[0] + nv[1] * A[1]), d = ex * A[0] + ey * A[1], ov = rA + rB - Math.abs(d); if (ov <= 0) { ax = null; break; } if (ov < best) { best = ov; ax = [A[0] * (d < 0 ? -1 : 1), A[1] * (d < 0 ? -1 : 1)]; } }
       if (ax) { hit = true; nx += ax[0] * best; ny += ax[1] * best; } });
     if (hit && Math.abs(taxi.v) > 3) { taxi.knocks++; RR.toast('쿵! 조심히 운전하세요'); }
+    /* the signal camera: going into a signal junction past the stop line, the light for the way the taxi goes (straight,
+       left or right - the right turn is free after a stop) is checked as it comes out; a red is a fine (a tenth of the
+       real 70,000 won, as in the main game) */
+    var inJ = null; for (var jj = 0; jj < sigJs.length; jj++) { var J2 = sigJs[jj]; if (Math.abs(J2.c[0] - nx) < J2.r && Math.abs(J2.c[1] - ny) < J2.r && Math.hypot(J2.c[0] - nx, J2.c[1] - ny) < J2.r * .8) { inJ = J2; break; } }
+    if (inJ && taxi.inJ !== inJ) { var bestL = null, bd = 9; inJ.in.forEach(function (L) { var e = L.pts[L.pts.length - 1], d = Math.hypot(e[0] - taxi.x, e[1] - taxi.y), hd = Math.sin(taxi.a) * L.hE[0] - Math.cos(taxi.a) * L.hE[1]; if (hd > .6 && d < bd) { bd = d; bestL = L; } }); taxi.entry = bestL ? { L: bestL, a: taxi.a, T: T } : null; }
+    if (!inJ && taxi.inJ && taxi.entry) { var da = ((taxi.a - taxi.entry.a + Math.PI * 3) % (Math.PI * 2)) - Math.PI, turn = da > .6 ? 1 : da < -.6 ? -1 : 0;
+      if (turn !== 1 && lightFor(taxi.entry.L, turn, taxi.entry.T) === 'R') { taxi.fines++; RR.toast(turn === -1 && taxi.entry.L.B.four ? '좌회전 신호위반 · 과태료 7,000원' : '신호위반 · 과태료 7,000원'); }
+      taxi.entry = null; }
+    taxi.inJ = inJ;
     if (hit) taxi.v *= .5;
     taxi.x = nx; taxi.y = ny;
   }
@@ -357,12 +402,14 @@
     var gm = new THR.Mesh(g.geo(), new THR.MeshLambertMaterial({ vertexColors: true })); gm.receiveShadow = true; scene.add(gm);
     buildPlaces();
     // signal heads: one per road coming into a signal, over the outermost lane, lit by its phase
-    var mats = { G: new THR.MeshBasicMaterial({ color: 0x3cff78 }), Y: new THR.MeshBasicMaterial({ color: 0xffc21a }), R: new THR.MeshBasicMaterial({ color: 0xff3a2a }) }, pole = new THR.MeshLambertMaterial({ color: 0x4a5058 }), done = new Set();
+    var mats = { G: new THR.MeshBasicMaterial({ color: 0x3cff78 }), Y: new THR.MeshBasicMaterial({ color: 0xffc21a }), R: new THR.MeshBasicMaterial({ color: 0xff3a2a }), A: new THR.MeshBasicMaterial({ color: 0x3cff78 }), off: new THR.MeshBasicMaterial({ color: 0x262626 }) }, pole = new THR.MeshLambertMaterial({ color: 0x4a5058 }), done = new Set();
     lanes.forEach(function (L) { if (!L.B.sig || L.i !== L.n - 1) return; var k2 = L.seg.id + (L.rev ? 'r' : 'f'); if (done.has(k2)) return; done.add(k2);
       var e = L.pts[L.pts.length - 1], h = L.hE, r = [-h[1], h[0]], px = e[0] + r[0] * 2.5 + h[0] * 1, pz = e[1] + r[1] * 2.5 + h[1] * 1;
       var m = new THR.Mesh(new THR.BoxGeometry(.25, 6, .25), pole); m.position.set(px, 3, pz); scene.add(m);
       var arm = new THR.Mesh(new THR.BoxGeometry(.18, .18, L.n * LW + 1), pole); arm.position.set(px - r[0] * (L.n * LW + 1) / 2, 5.9, pz - r[1] * (L.n * LW + 1) / 2); arm.rotation.y = Math.atan2(r[0], r[1]); scene.add(arm);
-      var head = new THR.Mesh(new THR.BoxGeometry(.9, .9, .4), mats.G); head.position.set(px - r[0] * (L.n * LW) * .6, 5.4, pz - r[1] * (L.n * LW) * .6); head.rotation.y = Math.atan2(-h[0], -h[1]); scene.add(head); lightMs.push({ m: head, L: L }); });
+      var head = new THR.Mesh(new THR.BoxGeometry(.9, .9, .4), mats.G); head.position.set(px - r[0] * (L.n * LW) * .6, 5.4, pz - r[1] * (L.n * LW) * .6); head.rotation.y = Math.atan2(-h[0], -h[1]); scene.add(head); lightMs.push({ m: head, L: L, t: 0 });
+      /* a four-phase junction's head has a fourth lamp, the green left arrow, beside the green */
+      if (L.B.four) { var ah = new THR.Mesh(new THR.BoxGeometry(.9, .9, .4), mats.off); ah.position.set(px - r[0] * (L.n * LW) * .6 - r[0] * 1, 5.4, pz - r[1] * (L.n * LW) * .6 - r[1] * 1); ah.rotation.y = head.rotation.y; scene.add(ah); lightMs.push({ m: ah, L: L, t: -1 }); } });
     RR.lightMats = mats;
     // cars: one instanced mesh (body and cabin); the taxi on its own
     var cg = new GB(); var box = function (x0, y0, z0, x1, y1, z1, col) { [[[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1]], [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1]], [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0]], [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0]], [[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0]]].forEach(function (f) { cg.quad(f[0], f[1], f[2], f[3], col, f[4]); }); };
@@ -373,7 +420,7 @@
     carMesh.castShadow = true;
     /* near the camera, the game's painted car models (cars.js: Sonata taxis, sedans, SUVs, light cars, buses, trucks) */
     taxiMesh = MT.carModel('taxi', '#e8762c'); taxiMesh.children[taxiMesh.children.length - 1].visible = false; scene.add(taxiMesh);   // (the head-lamp beam: day)
-    cars.forEach(function (c, i) { var r = (c.id * 2654435761 >>> 0) % 100; c.kind = r < 5 ? 'bus' : r < 12 ? 'truck' : r < 30 ? 'taxi' : 'car'; c.col = c.kind === 'bus' ? (r % 2 ? '#3b9b48' : '#2f6fc0') : c.kind === 'truck' ? '#2f5fae' : c.kind === 'taxi' ? (r % 5 ? '#d9dde0' : '#e8762c') : CC[r % CC.length]; c.body = ['sedan', 'sedan', 'suv', 'suv', 'small'][r % 5]; carMesh.setColorAt(i, new THR.Color(c.col)); });
+    cars.forEach(function (c, i) { var r = (c.id * 2654435761 >>> 0) % 100; c.kind = r < 5 ? 'bus' : r < 12 ? 'truck' : r < 30 ? 'taxi' : 'car'; c.col = c.kind === 'bus' ? (r % 2 ? '#3b9b48' : '#2f6fc0') : c.kind === 'truck' ? '#2f5fae' : c.kind === 'taxi' ? (r % 5 ? '#d9dde0' : '#e8762c') : CC[r % CC.length]; c.body = ['sedan', 'sedan', 'suv', 'suv', 'small'][r % 5]; c.len = MT.carSize(c.kind === 'taxi' ? 'car' : c.kind, c.body).L; c.k *= c.kind === 'bus' || c.kind === 'truck' ? .85 : 1; carMesh.setColorAt(i, new THR.Color(c.col)); });
   }
   RR.cars = cars; RR.lanes = lanes; RR.links = links; RR.junctions = junctions; RR.segs = segs; RR.taxi = taxi; RR.ground = ground; RR.roadAt = roadAt;
 
@@ -392,7 +439,7 @@
       else { qt.setFromAxisAngle(up, Math.atan2(q.hx, q.hy)); mt.compose(new THR.Vector3(q.x, 0, q.y), qt, one); } carMesh.setMatrixAt(k, mt); }); carMesh.count = cars.length; carMesh.instanceMatrix.needsUpdate = true;
     taxiMesh.visible = camMode === 'chase'; taxiMesh.position.set(taxi.x, 0, taxi.y); taxiMesh.rotation.y = Math.atan2(-Math.sin(taxi.a), Math.cos(taxi.a));
     sun.position.set(taxi.x - 120, 200, taxi.y + 90); sun.target.position.set(taxi.x, 0, taxi.y); if (RR.sky) RR.sky.position.set(cpos.x, 0, cpos.z);
-    lightMs.forEach(function (l) { l.m.material = RR.lightMats[light(l.L, T)]; });
+    lightMs.forEach(function (l) { var st = lightFor(l.L, l.t, T); l.m.material = l.t === -1 ? (st === 'G' ? RR.lightMats.A : st === 'Y' ? RR.lightMats.Y : RR.lightMats.off) : RR.lightMats[st]; });
     var hx = Math.sin(taxi.a), hy = -Math.cos(taxi.a);
     if (camMode === 'free' && freeP) { cam.position.set(freeP[0][0], freeP[0][1], freeP[0][2]); cam.lookAt(freeP[1][0], freeP[1][1], freeP[1][2]); }
     else if (camMode === 'chase') { var cpx = taxi.x - hx * 10, cpz = taxi.y - hy * 10; cam.position.lerp(new THR.Vector3(cpx, 4.4, cpz), Math.min(1, dt * 6)); cam.lookAt(taxi.x + hx * 6, 1.4, taxi.y + hy * 6); }
