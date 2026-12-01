@@ -1047,14 +1047,14 @@
       if (c.m) { c.m.position.set(q.x, 0, q.y); c.m.rotation.y = Math.atan2(-q.hx, -q.hy); mt.compose(zero, qt.identity(), zero); }
       else { qt.setFromAxisAngle(up, Math.atan2(q.hx, q.hy)); mt.compose(new THR.Vector3(q.x, 0, q.y), qt, new THR.Vector3((c.wd || 1.86) / 1.8, c.kind === 'bus' ? 2 : 1, lenOf(c) / 4.5)); }   /* the far box the car's own size (it is drawn 1.8 x 4.5 m) */ carMesh.setMatrixAt(k, mt); }); carMesh.count = cars.length; carMesh.instanceMatrix.needsUpdate = true;
     /* from the driver's seat the taxi's body is not drawn, but its headlamps' light on the road ahead still is */
-    taxiMesh.visible = camMode !== 'free'; var tch = taxiMesh.children; for (var ci = 0; ci < tch.length - 1; ci++) tch[ci].visible = camMode === 'chase'; tch[tch.length - 1].visible = !!RR.lightsOn; taxiMesh.position.set(taxi.x, 0, taxi.y); taxiMesh.rotation.y = Math.atan2(-Math.sin(taxi.a), Math.cos(taxi.a));
+    taxiMesh.visible = camMode !== 'free' || !!RR.showTaxi; var tch = taxiMesh.children; for (var ci = 0; ci < tch.length - 1; ci++) tch[ci].visible = camMode === 'chase' || !!RR.showTaxi;   /* showTaxi: tests' pictures */ tch[tch.length - 1].visible = !!RR.lightsOn; taxiMesh.position.set(taxi.x, 0, taxi.y); taxiMesh.rotation.y = Math.atan2(-Math.sin(taxi.a), Math.cos(taxi.a));
     var so = RR.sunOff || [-120, 200, 90]; sun.position.set(taxi.x + so[0], so[1], taxi.y + so[2]); sun.target.position.set(taxi.x, 0, taxi.y); if (RR.sky) RR.sky.position.set(cpos.x, 0, cpos.z);
     lightMs.forEach(function (l) { var st = lightFor(l.L, 0, T), ar = l.lamps.A ? lightFor(l.L, -1, T) : null; ['R', 'Y', 'G'].forEach(function (c) { var on = st === c || (c === 'Y' && ar === 'Y'); l.lamps[c].material = on ? RR.lightMats[c] : RR.offMats[c]; }); if (l.lamps.A) l.lamps.A.material = ar === 'G' ? RR.lightMats.A : RR.offMats.A; });
     if (RR.onFrame) RR.onFrame(dt);   /* the game (biz.js): fares, the meter, the route, the title's camera */
     var hx = Math.sin(taxi.a), hy = -Math.cos(taxi.a);
     if (camMode === 'free' && freeP) { cam.position.set(freeP[0][0], freeP[0][1], freeP[0][2]); cam.lookAt(freeP[1][0], freeP[1][1], freeP[1][2]); }
     else if (camMode === 'chase') { var cpx = taxi.x - hx * 10, cpz = taxi.y - hy * 10; if (camSnap) { cam.position.set(cpx, 4.4, cpz); camSnap = false; } else cam.position.lerp(new THR.Vector3(cpx, 4.4, cpz), Math.min(1, dt * 6)); cam.lookAt(taxi.x + hx * 6, 1.4, taxi.y + hy * 6); }
-    else { cam.position.set(taxi.x + hx * .2 - hy * .35, 1.25, taxi.y + hy * .2 + hx * .35); cam.lookAt(taxi.x + hx * 30, 1, taxi.y + hy * 30); }
+    else { cam.position.set(taxi.x + hx * .2 + hy * .37, 1.25, taxi.y + hy * .2 - hx * .37); cam.lookAt(taxi.x + hx * 30 + hy * .37, 1, taxi.y + hy * 30 - hx * .37); }   /* the driver's seat: on the left (Korea drives on the right; the wheel is on the left), looking straight ahead */
     if (NM.camP) { if (camMode === 'chase') { NM.camP.value.copy(cam.position); NM.tgtP.value.set(taxi.x, 1.2, taxi.y); } else NM.camP.value.set(0, -999, 0), NM.tgtP.value.set(0, -999, 0); }
     ren.render(scene, cam);
     hudT -= dt; if (hudT <= 0) { hudT = .25; var rd = roadAt(taxi.x, taxi.y); $('spd').textContent = Math.round(Math.abs(taxi.v) * 3.6) + ' km/h'; $('road').textContent = rd ? (rd.r.nm || '이름 없는 길') : '도로 밖'; }
