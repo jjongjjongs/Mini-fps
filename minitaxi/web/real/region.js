@@ -5,7 +5,7 @@
    together into the one block of data real.js reads (window.OSMDATA, SEOULARROWS, SEOULLINES), in the region's own
    metres (x east, y south from its north-west corner); then real.js is run. */
 (function () {
-  var RG = window.REGION = { T: 1000, n: 2 };
+  var RG = window.REGION = { T: 1000, n: 2 }; (window.TM = window.TM || []).push(['page', performance.now()]);
   function gunzip(buf) {
     if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('no DecompressionStream'));
     return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text().then(JSON.parse); }
@@ -28,7 +28,7 @@
     return Promise.all(want.map(function (t) { return getTile(t[0], t[1]); })).then(function (tl) { tl = tl.filter(Boolean); if (!tl.length) throw new Error('구역 데이터 없음');
       /* a big river is kept once, in w/<id>.json.gz; fetch each the region's tiles name */
       var ids = {}; tl.forEach(function (t) { ['water', 'islands'].forEach(function (k) { (t[k] || []).forEach(function (it) { if (it.f) ids[it.id] = 1; }); }); });
-      var ks = Object.keys(ids), big = {};
+      (window.TM = window.TM || []).push(['tiles got', performance.now()]); var ks = Object.keys(ids), big = {};
       return Promise.all(ks.map(function (id) { return getJ('seoul/w/' + id + '.json').then(function (p) { big[id] = p; }).catch(function () {}); }))
         .then(function () { tl.forEach(function (t) { ['water', 'islands'].forEach(function (k) { (t[k] || []).forEach(function (it) { if (it.f) it.p = big[it.id]; }); t[k] = (t[k] || []).filter(function (it) { return !it.f || it.p; }); }); }); build(tl, IX); }); });
   }).catch(function (e) { document.body.insertAdjacentHTML('beforeend', '<div class="chip" style="left:50%;top:45%;transform:translateX(-50%)">지도를 불러오지 못했어요: ' + e + '</div>'); });
@@ -54,7 +54,7 @@
     Object.keys(rails).forEach(function (id) { var r = rails[id], run = []; r.p.concat([null]).forEach(function (p) { if (p && inside(p)) { run.push(sh(p)); return; } if (run.length > 1) D.rails.push({ k: r.k, br: r.br, sv: r.sv, p: run }); run = []; }); });
     Object.keys(sigs).forEach(function (s) { if (idx[s] != null) D.sig.push(idx[s]); });
     Object.keys(restr).forEach(function (k) { var r = restr[k]; if (idx[r.v] != null) D.restr.push({ t: r.t, f: r.f, v: idx[r.v], to: r.to }); });
-    window.OSMDATA = D; window.SEOULARROWS = arrows; window.SEOULLINES = Object.keys(lines).map(function (k) { return lines[k]; });
+    (window.TM = window.TM || []).push(['tiles fetched+merged', performance.now()]); window.OSMDATA = D; window.SEOULARROWS = arrows; window.SEOULLINES = Object.keys(lines).map(function (k) { return lines[k]; });
     var s = document.createElement('script'); s.src = 'real.js'; document.body.appendChild(s); }
   /* carrying the taxi over: called by real.js when the taxi nears the edge of the region and Seoul goes on that way */
   RG.carry = function (x, y, a, v, keep) { try { sessionStorage.setItem('minitaxi.region', JSON.stringify({ x: x + RG.X0, y: y + RG.Y0, a: a, v: v, keep: keep })); } catch (e) {}
