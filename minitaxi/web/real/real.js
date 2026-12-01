@@ -898,6 +898,12 @@ window.realWorld = function () {
       vertexShader: 'varying float h; void main() { h = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
       fragmentShader: 'uniform vec3 top, hz; varying float h; void main() { float k = smoothstep(0., .5, h); gl_FragColor = vec4(mix(hz, top, k), 1.); }' })); sky.renderOrder = -1; RR.sky = sky;   /* the sky: deep overhead, the haze colour at the horizon; both change with the hour (light(), below) */
     cam = new THR.PerspectiveCamera(60, innerWidth / innerHeight, .3, 3000); if (RR._ren) { ren = RR._ren; ren.renderLists.dispose(); } else { ren = RR._ren = new THR.WebGLRenderer({ antialias: true }); ren.setPixelRatio(Math.min(2, devicePixelRatio || 1)); ren.setSize(innerWidth, innerHeight); document.body.insertBefore(ren.domElement, document.body.firstChild); }   /* one renderer for every region: its shaders stay compiled */
+    /* the sun and the moon on the sky, drawn larger than their true half a degree (the sun about four times with its glow, the moon about seven), or they would be a few pixels on a phone */
+    var discTex = function (draw) { var c = document.createElement('canvas'); c.width = c.height = 128; draw(c.getContext('2d')); var t = new THR.CanvasTexture(c); return t; };
+    var sunT = discTex(function (x) { var gr = x.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,255,240,1)'); gr.addColorStop(.18, 'rgba(255,250,225,1)'); gr.addColorStop(.24, 'rgba(255,236,180,.55)'); gr.addColorStop(1, 'rgba(255,220,150,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); });
+    RR.sunDisc = new THR.Sprite(new THR.SpriteMaterial({ map: sunT, fog: false, depthWrite: false, transparent: true, blending: THR.AdditiveBlending })); RR.sunDisc.scale.set(260, 260, 1); RR.sunDisc.renderOrder = -1; scene.add(RR.sunDisc);
+    var moonC = document.createElement('canvas'); moonC.width = moonC.height = 64; RR.moonTex = new THR.CanvasTexture(moonC); RR.moonTex.userData = { c: moonC, illum: -1 };
+    RR.moonDisc = new THR.Sprite(new THR.SpriteMaterial({ map: RR.moonTex, fog: false, depthWrite: false, transparent: true })); RR.moonDisc.scale.set(130, 130, 1); RR.moonDisc.renderOrder = -1; scene.add(RR.moonDisc);
     scene.add(sky); hemi = new THR.HemisphereLight(0xdcecff, 0x6f6a58, .72); scene.add(hemi); sun = new THR.DirectionalLight(0xfff2dc, .85); sun.position.set(-120, 200, 90); scene.add(sun); scene.add(sun.target);
     /* sun shadows in a 240 m square round the taxi (moved with it), 2048 texels: buildings on the street, cars on the road */
     ren.shadowMap.enabled = true; ren.shadowMap.type = THR.PCFSoftShadowMap; sun.castShadow = true; var sc2 = sun.shadow.camera; sc2.left = -120; sc2.right = 120; sc2.top = 120; sc2.bottom = -120; sc2.near = 10; sc2.far = 600; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .4;
@@ -1145,14 +1151,58 @@ window.realWorld = function () {
      The clock runs a minute of the day each second, from the phone's own time; the 시간 button holds it at noon, dusk or
      night instead, the 날씨 button brings rain. light() sets sky, haze, sun and fill from the hour; at night the lit
      windows, the lamp pools and the cars' beams fade in; rain greys the sky, brings the haze in, darkens the wet road */
-  var d0 = new Date(); if (RR.clock == null) { RR.clock = d0.getHours() * 60 + d0.getMinutes(); RR.hold = null; RR.rain = 0; RR.rainTo = 0; }   /* the hour and the weather go on into the next region */
+  if (RR.clock == null) { RR.clock = ((Date.now() + 9 * 3600000) % 86400000) / 60000; RR.hold = null; RR.rain = 0; RR.rainTo = 0; }   /* the hour and the weather go on into the next region */
+  /* ---------- the sun and the moon where they really are over Seoul (37.566 N, 126.978 E), at the real date and time ----------
+     The sun by the U.S. Naval Observatory's approximate formula (Astronomical Applications, 'Approximate Solar
+     Coordinates': mean anomaly g, mean longitude q, the equation of centre, the obliquity), good to about 0.01 degree;
+     the moon by the Astronomical Almanac's low-precision series (its six largest terms in longitude, four in latitude),
+     good to a few tenths of a degree, and its phase from its elongation from the sun. Altitude and azimuth from the hour
+     angle at Seoul's longitude (the sidereal time by the same Naval Observatory note). With '시간: 지금' the game's clock
+     is the real one; the other times keep today's date. */
+  var RAD = Math.PI / 180, LAT = 37.566 * RAD, LON = 126.978;
+  /* Seoul's time (UTC+9, no summer time) whatever the phone's own time zone */
+  var KST = 9 * 3600000, seoulMidnight = function () { var n = Date.now() + KST; return n - n % 86400000 - KST; };
+  function gameDate() { return RR.hold != null ? new Date(seoulMidnight() + RR.hold * 60000) : new Date(); }
+  RR.seoulMin = function () { var n = (Date.now() + KST) % 86400000; return n / 60000; };
+  function radec2hor(ra, dec, D) { var gmst = (18.697374558 + 24.06570982441908 * D) % 24, H = ((gmst * 15 + LON) * RAD - ra), sa = Math.sin(LAT) * Math.sin(dec) + Math.cos(LAT) * Math.cos(dec) * Math.cos(H), alt = Math.asin(sa);
+    var az = Math.atan2(-Math.sin(H) * Math.cos(dec), Math.sin(dec) * Math.cos(LAT) - Math.cos(dec) * Math.sin(LAT) * Math.cos(H)); return { alt: alt, az: (az + 2 * Math.PI) % (2 * Math.PI) }; }   // az from north, clockwise
+  function sky(date) { var D = date.getTime() / 86400000 + 2440587.5 - 2451545.0, e = (23.439 - .00000036 * D) * RAD;
+    var g = (357.529 + .98560028 * D) * RAD, q = 280.459 + .98564736 * D, Ls = (q + 1.915 * Math.sin(g) + .020 * Math.sin(2 * g)) * RAD;
+    var sun = radec2hor(Math.atan2(Math.cos(e) * Math.sin(Ls), Math.cos(Ls)), Math.asin(Math.sin(e) * Math.sin(Ls)), D);
+    var T = D / 36525, Lp = 218.32 + 481267.881 * T, Mm = (134.9 + 477198.85 * T) * RAD, Ms = (357.5 + 35999.05 * T) * RAD, F = (93.3 + 483202.03 * T) * RAD, Dm = (297.9 + 445267.11 * T) * RAD;
+    var lam = (Lp + 6.29 * Math.sin(Mm) - 1.27 * Math.sin(Mm - 2 * Dm) + .66 * Math.sin(2 * Dm) + .21 * Math.sin(2 * Mm) - .19 * Math.sin(Ms) - .11 * Math.sin(2 * F)) * RAD;
+    var bet = (5.13 * Math.sin(F) + .28 * Math.sin(Mm + F) - .28 * Math.sin(F - Mm) - .17 * Math.sin(F - 2 * Dm)) * RAD;
+    var ra = Math.atan2(Math.sin(lam) * Math.cos(e) - Math.tan(bet) * Math.sin(e), Math.cos(lam)), dec = Math.asin(Math.sin(bet) * Math.cos(e) + Math.cos(bet) * Math.sin(e) * Math.sin(lam));
+    var moon = radec2hor(ra, dec, D), el = lam - Ls; moon.illum = (1 - Math.cos(el)) / 2; moon.waxing = Math.sin(el) > 0; return { sun: sun, moon: moon }; }
+  function dirOf(h) { return [Math.sin(h.az) * Math.cos(h.alt), Math.sin(h.alt), -Math.cos(h.az) * Math.cos(h.alt)]; }   // x east, y up, z south
+  RR.sky0 = function (d) { return sky(d || gameDate()); };
+  /* today's sunset and noon (for the time buttons): the minute the sun's altitude crosses -0.8 degree in the evening */
+  RR.sunTimes = function () { var d = new Date(seoulMidnight()); var set = null, noon = 720, best = -9; for (var m = 0; m < 1440; m += 2) { var a = sky(new Date(d.getTime() + m * 60000)).sun.alt; if (a > best) { best = a; noon = m; } if (m > 720 && set == null && a < -.8 * RAD) set = m; } return { noon: noon, set: set || 1140 }; };
+  /* the moon's face: lit on the side towards the sun (the sprite is turned so on screen), as much of it as is lit */
+  function moonFace(illum) { var u = RR.moonTex.userData; if (Math.abs(u.illum - illum) < .01) return; u.illum = illum; var x = u.c.getContext('2d'), im = x.createImageData(64, 64), th = 1 - 2 * illum;
+    for (var j = 0; j < 64; j++) for (var i = 0; i < 64; i++) { var X = ((i + .5) / 32 - 1) / .62, Y = ((j + .5) / 32 - 1) / .62, r2 = X * X + Y * Y, o = (j * 64 + i) * 4; if (r2 > 1) { var hal = Math.max(0, 1 - (Math.sqrt(r2) - 1) / .6); im.data[o] = 200; im.data[o + 1] = 210; im.data[o + 2] = 235; im.data[o + 3] = Math.round(hal * hal * 70 * illum); continue; }   /* a faint halo round it */ var lit = X >= th * Math.sqrt(1 - Y * Y), mar = .82 + .18 * Math.sin(i * .9 + j * 1.7) * Math.cos(j * .6);   /* a little mottling: the maria */
+      var v = lit ? 236 * mar : 40; im.data[o] = v; im.data[o + 1] = v; im.data[o + 2] = lit ? v * .96 : 52; im.data[o + 3] = lit ? 255 : 70; }
+    x.putImageData(im, 0, 0); RR.moonTex.needsUpdate = true; }
+  var prj = new THR.Vector3(), prj2 = new THR.Vector3();
+  function placeBodies(SK, nk, rn) { var cp = cam.position, sd = dirOf(SK.sun), md = dirOf(SK.moon), R = 2000;
+    RR.sunDisc.position.set(cp.x + sd[0] * R, cp.y + sd[1] * R, cp.z + sd[2] * R); RR.sunDisc.visible = SK.sun.alt > -1.5 * RAD && rn < .6; RR.sunDisc.material.opacity = Math.max(0, Math.min(1, (SK.sun.alt / RAD + 1.5) / 3)) * (1 - rn);
+    RR.moonDisc.position.set(cp.x + md[0] * R, cp.y + md[1] * R, cp.z + md[2] * R); RR.moonDisc.visible = SK.moon.alt > -1.5 * RAD && rn < .6 && SK.moon.illum > .02; RR.moonDisc.material.opacity = (.35 + .65 * nk) * (1 - rn);   /* faint by day, as the moon is */
+    moonFace(SK.moon.illum);
+    prj.copy(RR.moonDisc.position).project(cam); prj2.set(cp.x + sd[0] * R, cp.y + sd[1] * R, cp.z + sd[2] * R).project(cam); if (prj2.z > 1) prj2.set(-prj2.x, -prj2.y, prj2.z);
+    RR.moonDisc.material.rotation = Math.atan2((prj2.y - prj.y) * innerHeight, (prj2.x - prj.x) * innerWidth); }
   function nightK(clock) { var h = (clock / 60) % 24; return h < 5 ? 1 : h < 6.5 ? 1 - (h - 5) / 1.5 : h < 18.5 ? 0 : h < 20 ? (h - 18.5) / 1.5 : 1; }
   var skyDay = new THR.Color(0xb9d4ea), skyDusk = new THR.Color(0xe8a070), skyNight = new THR.Color(0x0d1428), tmpC = new THR.Color();
-  function light() { var clock = RR.hold != null ? RR.hold : RR.clock, nk = nightK(clock), h = (clock / 60) % 24, dusk = Math.max(0, 1 - Math.abs(h - 19) / 1.3) + Math.max(0, 1 - Math.abs(h - 5.8) / 1.1), rn = RR.rain;
+  function light() { var clock = RR.hold != null ? RR.hold : RR.clock, SK = sky(gameDate()), altD = SK.sun.alt / RAD, rn = RR.rain;
+    /* day above 6 degrees of sun, night below -6 (civil twilight between); dusk light while the sun is low */
+    var nk = Math.max(0, Math.min(1, (6 - altD) / 12)), dusk = Math.max(0, 1 - Math.abs(altD - 1) / 7), h = (clock / 60) % 24; RR.skyNow = SK;
     tmpC.copy(skyDay).lerp(skyNight, nk).lerp(skyDusk, Math.min(.6, dusk * .6)); var grey = new THR.Color(nk > .5 ? 0x101318 : 0x7d8590); if (rn > 0) tmpC.lerp(grey, rn * .65);
     scene.background = tmpC.clone(); scene.fog.color.copy(tmpC); RR.sky.material.uniforms.hz.value.copy(tmpC); RR.sky.material.uniforms.top.value.setRGB(.31, .56, .84).lerp(new THR.Color(0x050914), nk).lerp(grey, rn * .6);
     hemi.intensity = (.72 - nk * .48) * (1 - rn * .2); sun.intensity = (.85 * (1 - nk) + .04) * (1 - rn * .65); sun.color.setHex(dusk > .2 ? 0xffc890 : 0xfff2dc);
-    var ang = ((h - 6) / 12) * Math.PI; RR.sunOff = [Math.cos(ang) * -150, 60 + Math.max(0, Math.sin(ang)) * 160, 90];
+    /* the key light from the sun while it is up; at night from the moon, faint and blue, as bright as she is full */
+    var sd = dirOf(SK.sun), md = dirOf(SK.moon), byMoon = SK.sun.alt < 0 && SK.moon.alt > 0, kd = byMoon ? md : sd, ky = Math.max(.25, kd[1]);
+    RR.sunOff = [kd[0] / Math.hypot(kd[0], ky, kd[2]) * 300, ky / Math.hypot(kd[0], ky, kd[2]) * 300, kd[2] / Math.hypot(kd[0], ky, kd[2]) * 300];
+    if (byMoon) { sun.intensity = (.05 + .16 * SK.moon.illum) * (1 - rn * .8); sun.color.setHex(0xb8c8ff); } else if (SK.sun.alt < 0) sun.intensity = .04;
+    if (RR.sunDisc) placeBodies(SK, nk, rn);
     scene.fog.near = 180 - rn * 120; scene.fog.far = 950 - rn * 600;
     nightMats.forEach(function (m) { m.emissiveIntensity = nk * .8; }); if (NM.sign) NM.sign.emissiveIntensity = .15 + nk * .8;
     var glow = Math.max(0, (nk - .25) / .75); if (NM.pool) NM.pool.opacity = glow * (.6 + rn * .4); if (NM.head) NM.head.color.setHex(nk > .3 ? 0xfff0b8 : 0x8a8a80);
@@ -1178,7 +1228,7 @@ window.realWorld = function () {
   var ftAvg = 1 / 60, ftT = 0, PRmax = Math.min(2, devicePixelRatio || 1), PR = PRmax;
   function dynRes(rawDt) { if (!(rawDt > 0) || rawDt > .5 || !ren) return; ftAvg += (rawDt - ftAvg) * .05; ftT += rawDt; if (ftT < 2) return; ftT = 0;
     var np = PR; if (ftAvg > 1 / 38) np = Math.max(PRmax * .6, PR * .85); else if (ftAvg < 1 / 52) np = Math.min(PRmax, PR * 1.1); if (Math.abs(np - PR) > .02) { PR = np; ren.setPixelRatio(PR); ren.setSize(innerWidth, innerHeight); } RR.pr = PR; }
-  function frame(now) { if (GEN !== RR.gen) return; requestAnimationFrame(frame); if (RR.carried) { last = now; return; }   /* the next region is being made: this one stands still (the chip says so) */ var dt = Math.min(.05, (now - (last || now)) / 1000); last = now; dynRes((now - (RR._lastRaw || now)) / 1000); RR._lastRaw = now; if (RR.waterTex) RR.waterTex.offset.x -= dt * .05; if (RR.riverTex) RR.riverTex.offset.x -= dt * .02; RR.clock = (RR.clock + dt) % 1440; RR.rain += Math.max(-dt * .2, Math.min(dt * .2, RR.rainTo - RR.rain)); if (NM.wind) { NM.wind.value += dt; NM.gust.value = .3 + RR.rain * .7; } if (scene) { light(); updRain(dt); } if (!RR.paused) RR.step(dt);
+  function frame(now) { if (GEN !== RR.gen) return; requestAnimationFrame(frame); if (RR.carried) { last = now; return; }   /* the next region is being made: this one stands still (the chip says so) */ var dt = Math.min(.05, (now - (last || now)) / 1000); last = now; dynRes((now - (RR._lastRaw || now)) / 1000); RR._lastRaw = now; if (RR.waterTex) RR.waterTex.offset.x -= dt * .05; if (RR.riverTex) RR.riverTex.offset.x -= dt * .02; RR.clock = RR.seoulMin();   /* the real clock, Seoul time */ RR.rain += Math.max(-dt * .2, Math.min(dt * .2, RR.rainTo - RR.rain)); if (NM.wind) { NM.wind.value += dt; NM.gust.value = .3 + RR.rain * .7; } if (scene) { light(); updRain(dt); } if (!RR.paused) RR.step(dt);
     var zero = new THR.Vector3(0, 0, 0), cpos = cam.position;
     cars.forEach(function (c, k) { var q = c.q || posOn(c.p, c.s), near = Math.hypot(q.x - cpos.x, q.y - cpos.z) < 140;
       if (near && !c.m) { c.m = MT.carModel(c.kind, c.col, c.body, c.opt);   /* c.opt: one of the player's company's taxis (career.js) */ if (c.m.children.length > 2) c.m.children[c.m.children.length - 1].visible = false; scene.add(c.m); }
@@ -1244,7 +1294,7 @@ window.realWorld();
   (function tick() { requestAnimationFrame(tick); var t = RR.taxi; if (!t) return; if (wid == null && rot) rot -= Math.sign(rot) * Math.min(Math.abs(rot), 8 + Math.abs(t.v) * .6);
     var kb = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0); t.steer = rot ? Math.sign(rot) * Math.pow(Math.abs(rot) / 360, 1.6) : kb * .6;
     RR.wheelDeg = rot; t.gas = keys.ArrowUp ? 1 : pd.gas; t.brake = keys.ArrowDown ? 1 : pd.brake; $('wg').setAttribute('transform', 'rotate(' + rot.toFixed(1) + ')'); })();
-  var TODS = [[null, '시간: 지금'], [12 * 60, '시간: 낮'], [19 * 60, '시간: 노을'], [22.5 * 60, '시간: 밤']], todI = 0; $('tod').addEventListener('click', function () { todI = (todI + 1) % TODS.length; RR.hold = TODS[todI][0]; $('tod').textContent = TODS[todI][1]; });
+  var TODS = [[null, '시간: 지금'], [12 * 60, '시간: 낮'], [19 * 60, '시간: 노을'], [22.5 * 60, '시간: 밤']], todI = 0; $('tod').addEventListener('click', function () { todI = (todI + 1) % TODS.length; var st = RR.sunTimes ? RR.sunTimes() : null; RR.hold = todI === 1 && st ? st.noon : todI === 2 && st ? st.set - 12 : TODS[todI][0]; $('tod').textContent = TODS[todI][1]; });   /* 낮: today's solar noon; 노을: 12 minutes before today's sunset */
   $('wx').addEventListener('click', function () { RR.rainTo = RR.rainTo > .5 ? 0 : 1; $('wx').textContent = RR.rainTo > .5 ? '날씨: 비' : '날씨: 맑음'; });
   var cm = 'chase'; $('cam').addEventListener('click', function () { cm = cm === 'chase' ? 'cab' : 'chase'; RR.setCam(cm); $('cam').textContent = cm === 'chase' ? '운전석' : '뒤에서'; });
 })();
