@@ -683,7 +683,7 @@
     box(-.9, .3, -2.25, .9, 1.0, 2.25, [1, 1, 1]); box(-.8, 1.0, -1.1, .8, 1.5, 1.2, [.55, .6, .66]); box(-.92, 0, -1.7, .92, .4, -1.1, [.1, .1, .1]); box(-.92, 0, 1.1, .92, .4, 1.7, [.1, .1, .1]);
     var cgeo = cg.geo(); carMesh = new THR.InstancedMesh(cgeo, new THR.MeshLambertMaterial({ vertexColors: true }), 260); carMesh.instanceMatrix.setUsage(THR.DynamicDrawUsage); scene.add(carMesh);
     var CC = ['#eceae4', '#eceae4', '#1f2226', '#1f2226', '#a9adb2', '#7b8087', '#2f5f9e', '#6a2a2a', '#d9dde0', '#e8762c'];
-    for (var i = 0; i < 160; i++) { var c = { k: .8 + Math.random() * .35, id: i }; if (spawn(c, false)) { cars.push(c); carMesh.setColorAt(cars.length - 1, new THR.Color(CC[i % CC.length])); } }
+    for (var i = 0; i < 100; i++) { var c = { k: .8 + Math.random() * .35, id: i };   /* 100 cars round the taxi: fewer than the 160 before, so the game runs smoothly on a phone */ if (spawn(c, false)) { cars.push(c); carMesh.setColorAt(cars.length - 1, new THR.Color(CC[i % CC.length])); } }
     carMesh.castShadow = true;
     /* near the camera, the game's painted car models (cars.js: Sonata taxis, sedans, SUVs, light cars, buses, trucks) */
     taxiMesh = MT.carModel('taxi', '#e8762c'); taxiMesh.children[taxiMesh.children.length - 1].visible = false; scene.add(taxiMesh);   // (the head-lamp beam: day)
