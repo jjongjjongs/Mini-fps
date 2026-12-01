@@ -349,7 +349,7 @@
     if (!M || Math.hypot(q.x - taxi.x, q.y - taxi.y) < 70 || M.cars.some(function (o) { return Math.abs(o.s - s) < 9; })) return pc; return M; }
   function enter(c, pc, s) { if (c.p) { var i = c.p.cars.indexOf(c); if (i >= 0) c.p.cars.splice(i, 1); } pc = laneOver(c, pc, s); c.p = pc; c.s = s; pc.cars.push(c); if (pc.kind === 'lane') { c.next = pickNext(pc); c.go = false; } }
   function spawn(c, near) { for (var t = 0; t < 60; t++) { var L = lanes[(Math.random() * lanes.length) | 0]; if (L.len < 12 || L.seg.r.k === 'service') continue; var s = Math.random() * (L.len - 8) + 4, q = posOn(L, s);
-      var d = Math.hypot(q.x - taxi.x, q.y - taxi.y); if (near ? d < 60 || d > 380 : d < 25) continue; if (L.cars.some(function (o) { return Math.abs(o.s - s) < 14; })) continue; if (cars.some(function (o) { return o !== c && o.q && Math.hypot(o.q.x - q.x, o.q.y - q.y) < 9; })) continue; c.v = 0; enter(c, L, s); c.q = posOn(L, s); return true; }   /* clear of every car near, whatever its lane */ return false; }
+      var d = Math.hypot(q.x - taxi.x, q.y - taxi.y); if (near ? d < 60 || d > 380 : d < 25) continue; if (L.cars.some(function (o) { return Math.abs(o.s - s) < 14; })) continue; var me = obb(q, lenOf(c) + 4, (c.wd || 1.86) + 1); if (cars.some(function (o) { return o !== c && o.q && hits(me, obb(o.q, lenOf(o), o.wd || 1.86)); })) continue; c.v = 0; enter(c, L, s); c.q = posOn(L, s); return true; }   /* clear of every car near, whatever its lane */ return false; }
   /* is any car standing on this move's path right now? (checked before a car takes a move another holds: only a path
      that is physically clear may be shared) */
   function pathBusy(K, self) { for (var i = 0; i < K.pts.length; i += 3) { var p = K.pts[i], gx = Math.floor(p[0] / 12), gy = Math.floor(p[1] / 12);
@@ -380,6 +380,17 @@
     for (var a = -1; a <= 1; a++) for (var b = -1; b <= 1; b += 2) { var px = oq.x + oq.hx * ol * a - oq.hy * ow * b, py = oq.y + oq.hy * ol * a + oq.hx * ow * b, ex = px - q.x, ey = py - q.y, u = ex * q.hx + ey * q.hy, v = ex * q.hy - ey * q.hx;
       if (Math.abs(v) > hw || u < -hl + .5 || u > hl + look) continue; var g = u - hl; if (best == null || g < best) best = g; }
     return best; }
+  /* bodies: a car is a rectangle the length and width of its model (cars.js: a sedan 4.9 x 1.86 m, a bus 11 x 2.5 m);
+     two overlap when no axis of either separates them */
+  function obb(q, L, W) { return { x: q.x, y: q.y, ux: q.hx, uy: q.hy, l: L / 2, w: W / 2 }; }
+  function hits(a, b) { var ax = [[a.ux, a.uy], [-a.uy, a.ux], [b.ux, b.uy], [-b.uy, b.ux]], dx = b.x - a.x, dy = b.y - a.y;
+    for (var i = 0; i < 4; i++) { var A = ax[i], ra = a.l * Math.abs(a.ux * A[0] + a.uy * A[1]) + a.w * Math.abs(-a.uy * A[0] + a.ux * A[1]), rb = b.l * Math.abs(b.ux * A[0] + b.uy * A[1]) + b.w * Math.abs(-b.uy * A[0] + b.ux * A[1]);
+      if (Math.abs(dx * A[0] + dy * A[1]) >= ra + rb) return false; } return true; }
+  function blocked(c, q0, q1) { var L = lenOf(c), W = c.wd || 1.86, B1 = obb(q1, L, W), B0 = obb(q0, L, W), gx = Math.floor(q1.x / 12), gy = Math.floor(q1.y / 12), bad = false;
+    var test = function (O) { if (!hits(B1, O)) return; if (!hits(B0, O)) { bad = true; return; } if (Math.hypot(O.x - q1.x, O.y - q1.y) < Math.hypot(O.x - q0.x, O.y - q0.y)) bad = true; };   // already touching: only moving apart
+    for (var a = -1; a <= 1 && !bad; a++) for (var b = -1; b <= 1 && !bad; b++) (cgrid[(gx + a) + ',' + (gy + b)] || []).forEach(function (o) { if (o !== c && o.q && !bad) test(obb(o.q, lenOf(o), o.wd || 1.86)); });
+    if (!bad) test({ x: taxi.x, y: taxi.y, ux: Math.sin(taxi.a), uy: -Math.cos(taxi.a), l: TL / 2, w: TW / 2 });
+    return bad; }
   function carStep(c, dt) {
     var p = c.p, ahead = 1e9, rem = p.len - c.s;
     for (var i = 0; i < p.cars.length; i++) { var o = p.cars[i]; if (o !== c && o.s > c.s) ahead = Math.min(ahead, o.s - c.s - room(c, o)); }
@@ -404,6 +415,12 @@
     var q = posOn(p, c.s), ex = taxi.x - q.x, ey = taxi.y - q.y, al = ex * q.hx + ey * q.hy, lat = Math.abs(ex * q.hy - ey * q.hx); if (al > 0 && al < 40 && lat < 2.2) ahead = Math.min(ahead, al - (lenOf(c) + 4.8) / 2 - GAP0);
     /* the speed that still stops in time: ahead >= v x HEAD + v^2 / (2 DEC) */
     var a2 = Math.max(0, ahead), want = ahead < .3 ? 0 : Math.min(p.max * c.k, -DEC * HEAD + Math.sqrt(DEC * DEC * HEAD * HEAD + 2 * DEC * a2)); c.v += Math.max(-7 * dt, Math.min(2.2 * dt, want - c.v)); if (c.v < 0) c.v = 0;
+    /* the last word, whatever the rules above decided: a car never moves its body into another's (or the taxi's). Its
+       pose after this step is worked out first and tried against every car near, rectangle against rectangle, each the
+       size of its model; if it would overlap one it was clear of, or close on one it already touches, it stays put */
+    if (c.v > 0) { var s1 = c.s + c.v * dt, q1 = null;
+      if (s1 <= p.len) q1 = posOn(p, s1); else if (p.kind === 'lane') { if (c.next && c.go) q1 = posOn(c.next, Math.min(c.next.len, s1 - p.len)); } else q1 = posOn(p.to, Math.min(p.to.len, s1 - p.len));
+      if (q1 && blocked(c, q0, q1)) { c.v = 0; } }
     c.s += c.v * dt; c.wait = c.v < .2 ? (c.wait || 0) + dt : 0;
     while (c.s >= c.p.len) { var pc = c.p, over = c.s - pc.len;
       if (pc.kind === 'lane') { if (!c.next || !c.go) { c.s = pc.len; if (!c.next) spawn(c, true); break; } enter(c, c.next, over); }
@@ -413,7 +430,7 @@
   }
 
   // ---------- the taxi ----------
-  var TL = 4.8, TW = 1.85, sigJs = junctions.filter(function (J) { return J.sig; });
+  var TL = MT.carSize('car', 'sedan').L, TW = MT.carSize('car', 'sedan').W, sigJs = junctions.filter(function (J) { return J.sig; });
   function taxiStep(dt) {
     var g = ground(taxi.x, taxi.y), max = g === 128 ? 22 : 6;   // 80 km/h on the road, slowly off it
     if (taxi.gas) taxi.v += 3.4 * taxi.gas * dt * (taxi.v < 0 ? 3 : 1);
@@ -427,8 +444,8 @@
     if (solid(nx, ny)) { hit = true; if (!solid(nx, taxi.y)) ny = taxi.y; else if (!solid(taxi.x, ny)) nx = taxi.x; else { nx = taxi.x; ny = taxi.y; } }
     // other cars: boxes their size, the taxi pushed out (separating axes)
     var tu = [hx, hy], tv = [-hy, hx];
-    cars.forEach(function (c) { var q = c.q; if (!q) return; var ex = nx - q.x, ey = ny - q.y; if (ex * ex + ey * ey > 64) return; var nu = [q.hx, q.hy], nv = [-q.hy, q.hx], axes = [tu, tv, nu, nv], best = 1e9, ax = null;
-      for (var k = 0; k < 4; k++) { var A = axes[k], rA = TL / 2 * Math.abs(tu[0] * A[0] + tu[1] * A[1]) + TW / 2 * Math.abs(tv[0] * A[0] + tv[1] * A[1]), rB = lenOf(c) / 2 * Math.abs(nu[0] * A[0] + nu[1] * A[1]) + .9 * Math.abs(nv[0] * A[0] + nv[1] * A[1]), d = ex * A[0] + ey * A[1], ov = rA + rB - Math.abs(d); if (ov <= 0) { ax = null; break; } if (ov < best) { best = ov; ax = [A[0] * (d < 0 ? -1 : 1), A[1] * (d < 0 ? -1 : 1)]; } }
+    cars.forEach(function (c) { var q = c.q; if (!q) return; var ex = nx - q.x, ey = ny - q.y; var rr = lenOf(c) / 2 + TL / 2 + 1; if (ex * ex + ey * ey > rr * rr) return; var nu = [q.hx, q.hy], nv = [-q.hy, q.hx], axes = [tu, tv, nu, nv], best = 1e9, ax = null;
+      for (var k = 0; k < 4; k++) { var A = axes[k], rA = TL / 2 * Math.abs(tu[0] * A[0] + tu[1] * A[1]) + TW / 2 * Math.abs(tv[0] * A[0] + tv[1] * A[1]), rB = lenOf(c) / 2 * Math.abs(nu[0] * A[0] + nu[1] * A[1]) + (c.wd || 1.86) / 2 * Math.abs(nv[0] * A[0] + nv[1] * A[1]), d = ex * A[0] + ey * A[1], ov = rA + rB - Math.abs(d); if (ov <= 0) { ax = null; break; } if (ov < best) { best = ov; ax = [A[0] * (d < 0 ? -1 : 1), A[1] * (d < 0 ? -1 : 1)]; } }
       if (ax) { hit = true; nx += ax[0] * best; ny += ax[1] * best; } });
     if (hit && Math.abs(taxi.v) > 3) { taxi.knocks++; RR.toast('쿵! 조심히 운전하세요'); }
     /* the signal camera: going into a signal junction past the stop line, the light for the way the taxi goes (straight,
@@ -687,7 +704,7 @@
     carMesh.castShadow = true;
     /* near the camera, the game's painted car models (cars.js: Sonata taxis, sedans, SUVs, light cars, buses, trucks) */
     taxiMesh = MT.carModel('taxi', '#e8762c'); taxiMesh.children[taxiMesh.children.length - 1].visible = false; scene.add(taxiMesh);   // (the head-lamp beam: day)
-    cars.forEach(function (c, i) { var r = (c.id * 2654435761 >>> 0) % 100; c.kind = r < 5 ? 'bus' : r < 12 ? 'truck' : r < 30 ? 'taxi' : 'car'; c.col = c.kind === 'bus' ? (r % 2 ? '#3b9b48' : '#2f6fc0') : c.kind === 'truck' ? '#2f5fae' : c.kind === 'taxi' ? (r % 5 ? '#d9dde0' : '#e8762c') : CC[r % CC.length]; c.body = ['sedan', 'sedan', 'suv', 'suv', 'small'][r % 5]; c.len = MT.carSize(c.kind === 'taxi' ? 'car' : c.kind, c.body).L; c.wd = c.kind === 'bus' || c.kind === 'truck' ? 2.5 : 1.85; c.k *= c.kind === 'bus' || c.kind === 'truck' ? .85 : 1; carMesh.setColorAt(i, new THR.Color(c.col)); });
+    cars.forEach(function (c, i) { var r = (c.id * 2654435761 >>> 0) % 100; c.kind = r < 5 ? 'bus' : r < 12 ? 'truck' : r < 30 ? 'taxi' : 'car'; c.col = c.kind === 'bus' ? (r % 2 ? '#3b9b48' : '#2f6fc0') : c.kind === 'truck' ? '#2f5fae' : c.kind === 'taxi' ? (r % 5 ? '#d9dde0' : '#e8762c') : CC[r % CC.length]; c.body = ['sedan', 'sedan', 'suv', 'suv', 'small'][r % 5]; c.len = MT.carSize(c.kind === 'taxi' ? 'car' : c.kind, c.body).L; c.wd = MT.carSize(c.kind === 'taxi' ? 'car' : c.kind, c.body).W; c.k *= c.kind === 'bus' || c.kind === 'truck' ? .85 : 1; carMesh.setColorAt(i, new THR.Color(c.col)); });
   }
   RR.cars = cars; RR.lanes = lanes; RR.links = links; RR.junctions = junctions; RR.segs = segs; RR.taxi = taxi; RR.ground = ground; RR.roadAt = roadAt;
 
@@ -695,7 +712,7 @@
   var mt = new THR.Matrix4(), qt = new THR.Quaternion(), up = new THR.Vector3(0, 1, 0), one = new THR.Vector3(1, 1, 1), camMode = 'chase', last = 0, hudT = 0, toastT = 0;
   RR.toast = function (t) { if (toastT > 0) return; var e = $('toast'); e.textContent = t; e.style.opacity = 1; toastT = 1.5; };
   var cgrid = {};
-  RR.step = function (dt) { T += dt; links.forEach(function (k) { k.res = 0; }); cars.forEach(function (c) { if (c.p.kind === 'link') c.p.res++; else if (c.go && c.next) c.next.res++; }); taxiStep(dt); cgrid = {}; cars.forEach(function (c) { if (!c.q) return; var k = Math.floor(c.q.x / 12) + ',' + Math.floor(c.q.y / 12); (cgrid[k] = cgrid[k] || []).push(c); }); for (var i = 0; i < cars.length; i++) carStep(cars[i], dt); cars.forEach(function (c) { c.q = posOn(c.p, c.s); }); };
+  RR.step = function (dt) { T += dt; links.forEach(function (k) { k.res = 0; }); cars.forEach(function (c) { if (c.p.kind === 'link') c.p.res++; else if (c.go && c.next) c.next.res++; }); taxiStep(dt); cgrid = {}; cars.forEach(function (c) { if (!c.q) return; var k = Math.floor(c.q.x / 12) + ',' + Math.floor(c.q.y / 12); (cgrid[k] = cgrid[k] || []).push(c); }); for (var i = 0; i < cars.length; i++) { carStep(cars[i], dt); cars[i].q = posOn(cars[i].p, cars[i].s); } cars.forEach(function (c) { c.q = posOn(c.p, c.s); }); };
   RR.sim = function (sec) { for (var i = 0; i < sec * 60; i++) RR.step(1 / 60); };
   function frame(now) { requestAnimationFrame(frame); var dt = Math.min(.05, (now - (last || now)) / 1000); last = now; if (!RR.paused) RR.step(dt);
     var zero = new THR.Vector3(0, 0, 0), cpos = cam.position;
@@ -703,7 +720,7 @@
       if (near && !c.m) { c.m = MT.carModel(c.kind, c.col, c.body); if (c.m.children.length > 2) c.m.children[c.m.children.length - 1].visible = false; scene.add(c.m); }
       if (!near && c.m) { scene.remove(c.m); c.m = null; }
       if (c.m) { c.m.position.set(q.x, 0, q.y); c.m.rotation.y = Math.atan2(-q.hx, -q.hy); mt.compose(zero, qt.identity(), zero); }
-      else { qt.setFromAxisAngle(up, Math.atan2(q.hx, q.hy)); mt.compose(new THR.Vector3(q.x, 0, q.y), qt, one); } carMesh.setMatrixAt(k, mt); }); carMesh.count = cars.length; carMesh.instanceMatrix.needsUpdate = true;
+      else { qt.setFromAxisAngle(up, Math.atan2(q.hx, q.hy)); mt.compose(new THR.Vector3(q.x, 0, q.y), qt, new THR.Vector3((c.wd || 1.86) / 1.8, c.kind === 'bus' ? 2 : 1, lenOf(c) / 4.5)); }   /* the far box the car's own size (it is drawn 1.8 x 4.5 m) */ carMesh.setMatrixAt(k, mt); }); carMesh.count = cars.length; carMesh.instanceMatrix.needsUpdate = true;
     taxiMesh.visible = camMode === 'chase'; taxiMesh.position.set(taxi.x, 0, taxi.y); taxiMesh.rotation.y = Math.atan2(-Math.sin(taxi.a), Math.cos(taxi.a));
     sun.position.set(taxi.x - 120, 200, taxi.y + 90); sun.target.position.set(taxi.x, 0, taxi.y); if (RR.sky) RR.sky.position.set(cpos.x, 0, cpos.z);
     lightMs.forEach(function (l) { var st = lightFor(l.L, l.t, T); l.m.material = l.t === -1 ? (st === 'G' ? RR.lightMats.A : st === 'Y' ? RR.lightMats.Y : RR.lightMats.off) : RR.lightMats[st]; });

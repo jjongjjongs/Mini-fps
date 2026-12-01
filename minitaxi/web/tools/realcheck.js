@@ -39,13 +39,13 @@ const OUT = process.argv[2], SIM = +(process.argv[3] || 600);
     R.where = where; return R; });
   // 5. a long run: cars' bodies overlapping (boxes, not centres), cars taken off after 90 s stuck, speed
   const sim = await pg.evaluate(SIM => { RR.paused = true; const cars = RR.cars, seen = new Set(), where = [];
-    const hit = (a, c, la, lc) => { la /= 2; lc /= 2; const ax = [[a.hx, a.hy], [-a.hy, a.hx], [c.hx, c.hy], [-c.hy, c.hx]], dx = c.x - a.x, dy = c.y - a.y;
-      for (const A of ax) { const ra = la * Math.abs(a.hx * A[0] + a.hy * A[1]) + .85 * Math.abs(-a.hy * A[0] + a.hx * A[1]), rc = lc * Math.abs(c.hx * A[0] + c.hy * A[1]) + .85 * Math.abs(-c.hy * A[0] + c.hx * A[1]); if (Math.abs(dx * A[0] + dy * A[1]) > ra + rc) return false; } return true; };
+    const hit = (a, c, la, lc, wa, wc) => { la /= 2; lc /= 2; wa /= 2; wc /= 2; const ax = [[a.hx, a.hy], [-a.hy, a.hx], [c.hx, c.hy], [-c.hy, c.hx]], dx = c.x - a.x, dy = c.y - a.y;
+      for (const A of ax) { const ra = la * Math.abs(a.hx * A[0] + a.hy * A[1]) + wa * Math.abs(-a.hy * A[0] + a.hx * A[1]), rc = lc * Math.abs(c.hx * A[0] + c.hy * A[1]) + wc * Math.abs(-c.hy * A[0] + c.hx * A[1]); if (Math.abs(dx * A[0] + dy * A[1]) > ra + rc) return false; } return true; };
     let vs = 0, vn = 0, j0 = RR.jams || 0, moves = 0; const prev = new Map(), kinds = {};
     for (let f = 0; f < 60 * SIM; f++) { RR.step(1 / 60); if (f % 6) continue;
       cars.forEach(c => { if (prev.get(c) !== c.p && c.p.kind === 'link') moves++; prev.set(c, c.p); vs += c.v; vn++; });
-      for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) { const A = cars[i], C = cars[j], a = A.q, c = C.q; if (!a || !c) continue; const dx = a.x - c.x, dy = a.y - c.y; if (dx * dx + dy * dy > 100) continue;
-        if (!hit(a, c, (A.len || 4.6) - .3, (C.len || 4.6) - .3)) continue; const k = A.id + '-' + C.id; if (seen.has(k)) continue; seen.add(k);
+      for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) { const A = cars[i], C = cars[j], a = A.q, c = C.q; if (!a || !c) continue; const dx = a.x - c.x, dy = a.y - c.y; if (dx * dx + dy * dy > 150) continue;
+        if (!hit(a, c, A.len || 4.9, C.len || 4.9, A.wd || 1.86, C.wd || 1.86)) continue;   // the models' own sizes, nothing taken off const k = A.id + '-' + C.id; if (seen.has(k)) continue; seen.add(k);
         const kind = A.p === C.p ? 'samePiece' : A.p.kind === 'link' && C.p.kind === 'link' ? 'twoMoves' : A.p.kind === 'lane' && C.p.kind === 'lane' ? (A.p.seg === C.p.seg ? 'sameRoad' : 'twoRoads') : 'laneAndMove'; kinds[kind] = (kinds[kind] || 0) + 1; if (where.length < 8) where.push([kind, Math.round(a.x), Math.round(a.y)]); } }
     return { simSeconds: SIM, cars: cars.length, bodyOverlaps: seen.size, overlapKinds: kinds, overlapWhere: where, stuckRemoved: (RR.jams || 0) - j0, junctionMoves: moves, avgKmh: +(vs / vn * 3.6).toFixed(1), stillOver20s: cars.filter(c => (c.wait || 0) > 20).length }; }, SIM);
   const rep = Object.assign({}, geo, sim, { pageErrors: errs });
