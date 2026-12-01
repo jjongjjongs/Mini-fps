@@ -593,10 +593,10 @@
     var o = p.occ; beacon.visible = !!o; if (o) { beacon.position.set(o.dk.x * M, 7, o.dk.y * M); beacon.material.opacity = .25 + Math.sin(performance.now() / 300) * .08; }
     // a chevron over the taxi pointing at the fare or the destination (chase view)
     var tgt = o ? o.dk : G.nearFare, aim = tgt;
-    if (o && G.route && G.route.length) { var bi = 0, bd = 1e9; G.route.forEach(function (ti, k) { var d = Math.abs(ti % C.N + .5 - p.x) + Math.abs(Math.floor(ti / C.N) + .5 - p.y); if (d < bd) { bd = d; bi = k; } });
-      var ti2 = G.route[Math.min(G.route.length - 1, bi + 3)]; aim = { x: ti2 % C.N + .5, y: Math.floor(ti2 / C.N) + .5 }; }   // three tiles along the route
+    if (o && G.route && G.route.length) { var bi = 0, bd = 1e9; G.route.forEach(function (q, k) { var d = Math.abs(q.x - p.x) + Math.abs(q.y - p.y); if (d < bd) { bd = d; bi = k; } });
+      aim = G.route[Math.min(G.route.length - 1, bi + 3)]; }   // three steps along the route (up and along an expressway when it is quicker)
     var adist = tgt ? Math.hypot(tgt.x - p.x, tgt.y - p.y) : 0; arrowM.visible = !!tgt && adist > 2.2;
-    if (arrowM.visible) { var ax = aim.x * M - X, az = aim.y * M - Z, al = Math.hypot(ax, az) || 1, reach = Math.min(11, al); arrowM.position.set(X + ax / al * reach, .09, Z + az / al * reach); arrowM.rotation.y = Math.atan2(-ax, -az);
+    if (arrowM.visible) { var ax = aim.x * M - X, az = aim.y * M - Z, al = Math.hypot(ax, az) || 1, reach = Math.min(11, al); arrowM.position.set(X + ax / al * reach, .09 + (p.z || 0), Z + az / al * reach); arrowM.rotation.y = Math.atan2(-ax, -az);
       arrowM.material.color.setHex(o ? 0xff7a3a : 0xffd23a); arrowM.material.opacity = .72 + Math.sin(performance.now() / 260) * .14; }
     paintSignals();
     V.windT.value += dt; V.gust.value = Math.min(1, (G.rain || 0) + .15 * Math.sin(V.windT.value * .2)); if (waterTex) waterTex.offset.set((V.windT.value * .05) % 1, (V.windT.value * .012) % 1);

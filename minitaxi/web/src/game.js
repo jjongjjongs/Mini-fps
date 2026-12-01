@@ -266,14 +266,54 @@
     }
   }
 
-  // ---- route: breadth-first search over road tiles, the taxi's tile to the destination's ----
+  // ---- route: the quickest way over road tiles, the taxi's tile to the destination's (Dial's shortest-path with a bucket
+  // queue: a tile of street costs 2; an expressway, from an on ramp's foot to an exit's, costs its length at about twice
+  // street speed (no lights), so the guide sends the taxi up it when that is quicker). Returns points {x, y}. ----
+  var hwEdges = null;
+  function hwGraph() {
+    if (hwEdges || !MT.hw) return hwEdges; hwEdges = {}; var H = MT.hw, take = function (path, s0, s1, out) {   // points along a path from s0 to s1 (wrapping on a loop)
+      var n = path.pts.length, i0 = Math.round(s0 / path.len * (path.closed ? n : n - 1)), i1 = Math.round(s1 / path.len * (path.closed ? n : n - 1)), cnt = path.closed ? ((i1 - i0) % n + n) % n : i1 - i0;
+      for (var k = 0; k <= cnt; k += 4) { var q = path.pts[(i0 + k) % n]; out.push({ x: q.x, y: q.y, hw: true }); } return out; };
+    Object.keys(H.entries).forEach(function (key) { var e = H.entries[key], parts = key.split(','), from = +parts[1] * N + +parts[0], path = e.path;
+      var add = function (exit, pts, len) { var to = Math.floor(exit.y) * N + Math.floor(exit.x); var ed = { to: to, cost: Math.max(4, Math.round(len * .9)), pts: pts, k: allE.length }; allE.push(ed); (hwEdges[from] = hwEdges[from] || []).push(ed); };
+      if (path.exit) add(path.exit, take(path, 0, path.len, []), path.len);   // Jayu-ro: one run, street to street
+      else if (path.to) (path.to.exits || []).forEach(function (off) { var main = path.to, d = ((off.fromS - path.toS) % main.len + main.len) % main.len;
+        var pts = take(path, 0, path.len, []); take(main, path.toS, off.fromS, pts); take(off, 0, off.len, pts); add(off.exit, pts, path.len + d + off.len); }); });
+    return hwEdges;
+  }
+  var rDist = null, rPrev = null, rVia = null, rTouched = null, rBk = null, allE = [];
   function route(fx, fy, tx, ty) {
-    var start = Math.floor(fy) * N + Math.floor(fx), goal = Math.floor(ty) * N + Math.floor(tx), prev = new Int32Array(N * N).fill(-1), q = new Int32Array(N * N), h = 0, tl = 0;
-    var sx0 = Math.floor(fx), sy0 = Math.floor(fy), ok = function (i) { var c = C.t[i]; if (c === T.ROAD || c === T.BRIDGE || c === T.LOT) return true; return (c === T.WALK || c === T.GRASS || c === T.PATH) && Math.abs(i % N - sx0) + Math.abs(((i / N) | 0) - sy0) <= 3; };   /* off the road (a kerb, a lot): the first few steps may cross the footway */
-    q[tl++] = start; prev[start] = start; var best = start, bd = 1e9;
-    while (h < tl) { var i = q[h++]; if (i === goal) { best = i; break; } var x = i % N, y = (i / N) | 0, dd = Math.abs(x - tx) + Math.abs(y - ty); if (dd < bd) { bd = dd; best = i; }
-      for (var k = 0; k < 4; k++) { var X = x + DX[k], Y = y + DY[k]; if (X < 0 || Y < 0 || X >= N || Y >= N) continue; var j = Y * N + X; if (prev[j] < 0 && (ok(j) || j === goal)) { prev[j] = i; q[tl++] = j; } } }
-    var path = []; for (var c = best, n = 0; c !== start && n < 4000; c = prev[c], n++) path.push(c); path.push(start); return path.reverse();
+    var NN = N * N; if (!rDist) { rDist = new Int32Array(NN); rPrev = new Int32Array(NN); rVia = new Int32Array(NN).fill(-1); rBk = []; for (var q0 = 0; q0 < 2048; q0++) rBk.push([]); }
+    if (!rTouched) { rDist.fill(1e9); rPrev.fill(-1); } else rTouched.forEach(function (j) { rDist[j] = 1e9; rPrev[j] = -1; rVia[j] = -1; }); rTouched = [];   /* reset only what the last search touched */
+    var dist = rDist, prev = rPrev, via = rVia, E = hwGraph() || {}, touched = rTouched;
+    var start = Math.floor(fy) * N + Math.floor(fx), goal = Math.floor(ty) * N + Math.floor(tx), sx0 = Math.floor(fx), sy0 = Math.floor(fy);
+    var ok = function (i) { var c = C.t[i]; if (c === T.ROAD || c === T.BRIDGE || c === T.LOT) return true; return (c === T.WALK || c === T.GRASS || c === T.PATH) && Math.abs(i % N - sx0) + Math.abs(((i / N) | 0) - sy0) <= 3; };   /* off the road (a kerb, a lot): a few steps to reach it */
+    var B = 2048, buckets = rBk; for (var q = 0; q < B; q++) buckets[q].length = 0;
+    /* searched towards the goal first (A*: the bucket is cost so far + 1.8 x the straight-line tiles left, a little under a
+       street tile's 2, so an expressway that is quicker still gets found) */
+    var gx = Math.floor(tx), gy = Math.floor(ty), hh = function (j) { return Math.round(1.8 * (Math.abs(j % N - gx) + Math.abs(((j / N) | 0) - gy))); };
+    var push = function (j, g) { touched.push(j); var f = Math.max(cur, g + hh(j)); buckets[f % B].push(j); left++; };
+    var cur = 0, left = 0, best = start, bd = 1e9; dist[start] = 0; prev[start] = start; push(start, 0); cur = hh(start);
+    while (left > 0) { var bk = buckets[cur % B]; if (!bk.length) { cur++; continue; } var i = bk.pop(); left--; var gi = dist[i]; if (i === goal) { best = i; break; }
+      var x = i % N, y = (i / N) | 0, dd = Math.abs(x - tx) + Math.abs(y - ty); if (dd < bd) { bd = dd; best = i; }
+      for (var k = 0; k < 4; k++) { var X = x + DX[k], Y = y + DY[k]; if (X < 0 || Y < 0 || X >= N || Y >= N) continue; var j = Y * N + X; if (!(ok(j) || j === goal)) continue; var nd = gi + 2; if (nd < dist[j]) { dist[j] = nd; prev[j] = i; via[j] = -1; push(j, nd); } }
+      var he = E[i]; if (he) for (var ei = 0; ei < he.length; ei++) { var e = he[ei], nd2 = gi + e.cost; if (nd2 < dist[e.to]) { dist[e.to] = nd2; prev[e.to] = i; via[e.to] = e.k; push(e.to, nd2); } } }
+    var out = []; for (var c = best, n = 0; c !== start && n < 6000; c = prev[c], n++) { out.push({ x: c % N + .5, y: Math.floor(c / N) + .5 }); var v = via[c] >= 0 ? allE[via[c]] : null; if (v) for (var m = v.pts.length - 1; m >= 0; m--) out.push(v.pts[m]); if (prev[c] < 0) break; }
+    out.push({ x: start % N + .5, y: Math.floor(start / N) + .5 }); out.reverse(); out.viaHw = out.some(function (q) { return q.hw; }); return out;
+  }
+  MT.route = route;
+  /* on an expressway: the ways off ahead (the next exits, or the end of the road), each with the street route on from
+     where it comes down; the quickest is the guide */
+  function routeFromHw(p, tx, ty) {
+    var H = MT.hw, st = p.hw, byId = function (id) { return H.paths.filter(function (q) { return q.id === id; })[0]; }, legs = [];
+    var pts = function (path, s0, s1) { var out = [], n = path.pts.length, i0 = Math.round(s0 / path.len * (path.closed ? n : n - 1)), i1 = Math.round(s1 / path.len * (path.closed ? n : n - 1)), cnt = path.closed ? ((i1 - i0) % n + n) % n : Math.max(0, i1 - i0);
+      for (var k = 0; k <= cnt; k += 4) { var q = path.pts[(i0 + k) % n]; out.push({ x: q.x, y: q.y, hw: true }); } return out; };
+    var nearS = function (path) { var b = 0, bd = 1e9; path.pts.forEach(function (q) { var d = (q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y); if (d < bd) { bd = d; b = q.s; } }); return b; };
+    if (st.closed || st.kind === 'on') { var main = byId(st.side === 'B' ? 'Bout' : 'Aout'), s0 = nearS(main); (main.exits || []).forEach(function (off) { var d = ((off.fromS - s0) % main.len + main.len) % main.len; legs.push({ cost: (d + off.len) * .9, pts: pts(main, s0, off.fromS).concat(pts(off, 0, off.len)), exit: off.exit }); }); }
+    else if (st.kind === 'off') { var off = byId(st.name.replace(' IC', '') + st.side + 'off'); if (off) { var so = nearS(off); legs.push({ cost: (off.len - so) * .9, pts: pts(off, so, off.len), exit: off.exit }); } }
+    else { var J = byId(p.hside === 'B' ? 'JB' : 'JA'); if (J) { var sj = nearS(J); legs.push({ cost: (J.len - sj) * .9, pts: pts(J, sj, J.len), exit: J.exit }); } }
+    var best = null; legs.forEach(function (l) { var r = route(l.exit.x, l.exit.y, tx, ty), c = l.cost + r.length * 2; if (!best || c < best.c) best = { c: c, r: l.pts.concat(r) }; });
+    return best ? best.r : null;
   }
 
   // ---- the taxi ----
@@ -348,7 +388,7 @@
       if (o.steps0 == null) { o.steps0 = 0; o.acc = 0; } if (steps > o.steps0) { o.acc += (steps - o.steps0) * FARE.step * (1 + (outside ? Math.min(.6, o.sur + .2) : o.sur)); o.steps0 = steps; }
       o.fare = FARE.base * (1 + o.sur) + o.acc;
       if (Math.hypot(o.dk.x - p.x, o.dk.y - p.y) < 2.4 && spd < .35 && !(p.z > 1)) { o.stop = (o.stop || 0) + dt; if (o.stop > .8) dropOff(); }
-      G.routeT -= dt; if (G.routeT <= 0) { G.route = route(p.x, p.y, o.dk.rx, o.dk.ry); G.routeT = 1.5; }
+      G.routeT -= dt; if (G.routeT <= 0) { G.route = (p.hw && routeFromHw(p, o.dk.rx, o.dk.ry)) || route(p.x, p.y, o.dk.rx, o.dk.ry); G.routeT = p.hw ? 3 : 1.5; }
     }
     if (C.at(Math.floor(p.x), Math.floor(p.y)) === T.LOT && nearPlace('lpg', 6) && spd < .3 && G.fuel < .98) refuel();
     bump = Math.max(0, bump - dt);
