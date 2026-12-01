@@ -13,7 +13,7 @@ root = ET.parse(src).getroot(); b = root.find('bounds')
 S, W, N, E = float(b.get('minlat')), float(b.get('minlon')), float(b.get('maxlat')), float(b.get('maxlon'))
 kx = 111320 * math.cos(math.radians((S + N) / 2)); ky = 110540
 def xy(lat, lon): return (round((lon - W) * kx, 1), round((N - lat) * ky, 1))
-nodes, sigs, pois, trees, monu = {}, set(), [], [], []
+nodes, sigs, pois, trees, monu, restrs = {}, set(), [], [], [], []
 ways = []; wayrefs = {}; rels = []
 for e in root:
     if e.tag == 'node':
@@ -26,14 +26,18 @@ for e in root:
             pois.append({'x': p[0], 'y': p[1], 'nm': tags['name'], 'k': tags.get('amenity') or tags.get('shop') or tags.get('tourism') or 'station'})
     elif e.tag == 'relation':
         rels.append(({t.get('k'): t.get('v') for t in e.findall('tag')}, [(m.get('ref'), m.get('role')) for m in e.findall('member') if m.get('type') == 'way']))
+        rt = {t.get('k'): t.get('v') for t in e.findall('tag')}
+        if rt.get('type') == 'restriction' and rt.get('restriction'):
+            mem = {m.get('role'): (m.get('type'), m.get('ref')) for m in e.findall('member')}
+            if 'from' in mem and 'to' in mem and 'via' in mem and mem['via'][0] == 'node': restrs.append({'t': rt['restriction'], 'f': mem['from'][1], 'v': mem['via'][1], 'to': mem['to'][1]})
     elif e.tag == 'way':
         wayrefs[e.get('id')] = [n.get('ref') for n in e.findall('nd')]
-        ways.append(({t.get('k'): t.get('v') for t in e.findall('tag')}, [n.get('ref') for n in e.findall('nd')]))
+        ways.append(({t.get('k'): t.get('v') for t in e.findall('tag')}, [n.get('ref') for n in e.findall('nd')], e.get('id')))
 LANES = {'motorway': 3, 'trunk': 3, 'primary': 4, 'secondary': 3, 'tertiary': 2, 'unclassified': 2, 'residential': 2, 'living_street': 1, 'service': 1,
          'motorway_link': 1, 'trunk_link': 1, 'primary_link': 1, 'secondary_link': 1, 'tertiary_link': 1}
 roads, blds, parks, water, walls, plazas, islands = [], [], [], [], [], [], []
 Wm, Hm = (E - W) * kx, (N - S) * ky
-for tags, refs in ways:
+for tags, refs, wid in ways:
     refs = [r for r in refs if r in nodes]
     if len(refs) < 2: continue
     h = tags.get('highway')
@@ -45,7 +49,7 @@ for tags, refs in ways:
         inside = lambda r: -2 <= nodes[r][0] <= Wm + 2 and -2 <= nodes[r][1] <= Hm + 2; run = []
         for r in refs + [None]:
             if r is not None and inside(r): run.append(r); continue
-            if len(run) > 1: roads.append({'k': h, 'l': max(1, min(ln, 10)), 'o': one, 'n': run, 'nm': tags.get('name', ''), 'br': 1 if tags.get('bridge') == 'yes' else 0, 'tn': 1 if tags.get('tunnel') == 'yes' else 0})
+            if len(run) > 1: roads.append({'id': wid, 'k': h, 'l': max(1, min(ln, 10)), 'o': one, 'n': run, 'nm': tags.get('name', ''), 'br': 1 if tags.get('bridge') == 'yes' else 0, 'tn': 1 if tags.get('tunnel') == 'yes' else 0})
             run = []
     elif 'building' in tags and refs[0] == refs[-1] and len(refs) > 3 and any(-5 <= nodes[r][0] <= Wm + 5 and -5 <= nodes[r][1] <= Hm + 5 for r in refs):
         ht, lv = tags.get('height'), tags.get('building:levels')
@@ -85,7 +89,7 @@ ids = {k: i for i, k in enumerate(sorted(used))}
 for rd in roads: rd['n'] = [ids[r] for r in rd['n']]
 pts = [None] * len(ids)
 for k, i in ids.items(): pts[i] = nodes[k]
-data = {'name': '광화문~시청', 'w': round((E - W) * kx), 'h': round((N - S) * ky), 'pts': pts, 'sig': sorted(ids[s] for s in sigs if s in ids),
+data = {'restr': [dict(r, v=ids[r['v']]) for r in restrs if r['v'] in ids], 'name': '광화문~시청', 'w': round((E - W) * kx), 'h': round((N - S) * ky), 'pts': pts, 'sig': sorted(ids[s] for s in sigs if s in ids),
         'roads': roads, 'blds': blds, 'parks': parks, 'water': water, 'pois': [q for q in pois if q['k'] in ('station', 'museum', 'attraction', 'hotel', 'hospital', 'townhall', 'police', 'cinema', 'theatre', 'bank', 'cafe', 'restaurant', 'convenience')][:400],
         'walls': walls, 'plazas': plazas, 'islands': islands, 'trees': trees, 'monu': monu, 'credit': '© OpenStreetMap contributors (ODbL)'}
 txt = json.dumps(data, ensure_ascii=False, separators=(',', ':'))

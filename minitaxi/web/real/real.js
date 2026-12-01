@@ -92,17 +92,35 @@
   segs.forEach(function (s) { [[s.A, s.core[0], dirAt(s.core, false)], [s.B, s.core[s.core.length - 1], dirAt(s.core, true)]].forEach(function (q) { var J = q[0], p = q[1], d = q[2], w = s.w / 2; J.edge.push([p[0] - d[1] * w, p[1] + d[0] * w], [p[0] + d[1] * w, p[1] - d[0] * w]); }); });
   junctions.forEach(function (J) { J.hull = J.r > 0 ? hull(J.edge) : []; });
   // moves through each junction
-  function bez(p0, d0, p3, d3) { var k = Math.max(2, len2(p0, p3) * .42), c1 = [p0[0] + d0[0] * k, p0[1] + d0[1] * k], c2 = [p3[0] - d3[0] * k, p3[1] - d3[1] * k], out = [], n = Math.max(3, Math.ceil(len2(p0, p3) / 1.2));
+  function bez(p0, d0, p3, d3) { var k = Math.max(d0[0] * d3[0] + d0[1] * d3[1] < -.8 ? 6 : 2, len2(p0, p3) * .42), c1 = [p0[0] + d0[0] * k, p0[1] + d0[1] * k], c2 = [p3[0] - d3[0] * k, p3[1] - d3[1] * k], out = [], n = Math.max(3, Math.ceil(len2(p0, p3) / 1.2));
     for (var i = 0; i <= n; i++) { var t = i / n, u = 1 - t; out.push([u * u * u * p0[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * p3[0], u * u * u * p0[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * p3[1]]); } return out; }
   var links = [];
+  /* turn restrictions mapped in OpenStreetMap (no left turn here, straight only there...): by the junction they are at */
+  var restrAt = {}; (D.restr || []).forEach(function (r) { var J = JOf(r.v); if (J) (restrAt[J.id] = restrAt[J.id] || []).push(r); });
+  /* which way each lane may go (지정차로 and the road arrows; OSM has no lane arrows for this area, so the police's usual
+     marking is used): at a four-phase crossing the first lane turns left only (and may U-turn on the left arrow, the
+     common "좌회전 시 유턴" sign), the middle lanes go straight, the kerb lane straight or right; elsewhere the first lane
+     goes straight or left (직좌), the kerb lane straight or right; a one-lane approach any way */
+  junctions.forEach(function (J) { if (!J.sig || !J.in.length) return; var ref = J.in.reduce(function (a, L) { return !a || L.n > a.n ? L : a; }, null).hE, big = [0, 0];
+    J.in.forEach(function (L) { var ax = Math.abs(L.hE[0] * ref[0] + L.hE[1] * ref[1]) > .7 ? 0 : 1; if (L.n >= 2) big[ax] = 1; }); J.sig4 = !!(big[0] && big[1]); });
+  function allowed(L, J) { if (L.n === 1) return { S: 1, L: 1, R: 1 }; var o = {}; if (L.i === L.n - 1) { o.S = 1; o.R = 1; } else if (L.i === 0) { if (J.sig4) { o.L = 1; o.U = 1; } else { o.S = 1; o.L = 1; } } else o.S = 1; return o; }
   junctions.forEach(function (J) {
-    J.in.forEach(function (L) { var made = 0;
-      var addLink = function (M, turn) { var pts = bez(L.pts[L.pts.length - 1], L.hE, M.pts[0], M.hS), K = { kind: 'link', pts: pts, cum: cumOf(pts), from: L, to: M, J: J, turn: turn, cars: [], res: 0, conf: [], max: turn === 0 ? Math.min(L.max, M.max) : turn === 2 ? 4 : 6.5 }; K.len = K.cum[K.cum.length - 1]; L.links.push(K); J.links.push(K); links.push(K); made++; };
+    J.in.forEach(function (L) { var made = 0, al = allowed(L, J), rs = restrAt[J.id] || [], rid = L.seg.r.id;
+      var banned = function (M, turn) { var to = M.seg.r.id, only = rs.filter(function (r) { return r.f === rid && /^only_/.test(r.t); });
+        if (rs.some(function (r) { return r.f === rid && r.to === to && /^no_/.test(r.t); })) return true;
+        if (only.length && !only.some(function (r) { return r.to === to; })) return true;
+        if (turn === 2 && rs.some(function (r) { return r.f === rid && r.t === 'no_u_turn'; })) return true; return false; };
+      var addLink = function (M, turn) { if (banned(M, turn)) return; var pts = bez(L.pts[L.pts.length - 1], L.hE, M.pts[0], M.hS), K = { kind: 'link', pts: pts, cum: cumOf(pts), from: L, to: M, J: J, turn: turn, cars: [], res: 0, conf: [], max: turn === 0 ? Math.min(L.max, M.max) : turn === 2 ? 4 : 6.5 }; K.len = K.cum[K.cum.length - 1]; L.links.push(K); J.links.push(K); links.push(K); made++; };
       var outs = J.out.map(function (M) { var cr = L.hE[0] * M.hS[1] - L.hE[1] * M.hS[0], dt = L.hE[0] * M.hS[0] + L.hE[1] * M.hS[1], a = Math.atan2(cr, dt); return { M: M, a: a, uturn: M.seg === L.seg }; });
-      outs.forEach(function (o) { var M = o.M; if (o.uturn) return; var a = o.a, turn = Math.abs(a) < .6 ? 0 : Math.abs(a) > 2.6 ? 2 : a > 0 ? 1 : -1; if (turn === 2) return;
-        if (turn === 0 && M.i === Math.min(L.i, M.n - 1)) addLink(M, 0);
-        else if (turn === 1 && L.i === L.n - 1 && M.i === M.n - 1) addLink(M, 1);
-        else if (turn === -1 && L.i === 0 && M.i === 0) addLink(M, -1); });
+      var hasL = outs.some(function (o) { return !o.uturn && o.a < -.6 && o.a > -2.6; }), hasR = outs.some(function (o) { return o.a > .6 && o.a < 2.6; }), hasS = outs.some(function (o) { return Math.abs(o.a) < .6; });
+      if (al.L && !hasL && !al.S) { al = { S: 1 }; }   // a left-only lane where no road goes left: it goes straight
+      outs.forEach(function (o) { var M = o.M, a = o.a, turn = Math.abs(a) < .6 ? 0 : Math.abs(a) > 2.6 ? 2 : a > 0 ? 1 : -1;
+        if (turn === 2) { if (al.U && J.sig4 && M.i === 0 && len2(L.pts[L.pts.length - 1], M.pts[0]) < 40) addLink(M, 2); return; }
+        if (o.uturn) return;
+        if (turn === 0 && al.S && M.i === Math.min(Math.max(0, L.i - (J.sig4 && L.n >= 3 ? 1 : 0)), M.n - 1)) addLink(M, 0);
+        else if (turn === 1 && al.R && M.i === M.n - 1) addLink(M, 1);
+        else if (turn === -1 && al.L && M.i === 0) addLink(M, -1); });
+      L.allow = al;
       if (!made) { var cand = outs.filter(function (o) { return !o.uturn; }).sort(function (a, b) { return Math.abs(a.a) - Math.abs(b.a); })[0] || outs[0]; if (cand) addLink(cand.M, cand.uturn ? 2 : 0); } });
     // which moves cross or merge: any two points closer than 2 m, unless both leave the same lane
     for (var i = 0; i < J.links.length; i++) for (var j = i + 1; j < J.links.length; j++) { var a = J.links[i], b = J.links[j]; if (a.from === b.from) continue; var hit = a.to === b.to;
@@ -132,7 +150,7 @@
   /* the light a move sees: straight and right on its axis' green; left on its arrow at a four-phase junction, on the green
      (giving way) elsewhere. 'G' / 'Y' / 'R' */
   function lightFor(L, turn, T) { var J = L.B; if (!J.sig) return 'G'; var ph = phaseOf(J, T)[0], ax = L.ph === 0 ? 'A' : 'B', y = L.ph === 0 ? 'Ya' : 'Yb';
-    if (turn === -1 && J.four) return ph === ax + 'L' ? 'G' : ph === y + 'L' ? 'Y' : 'R';
+    if ((turn === -1 || turn === 2) && J.four) return ph === ax + 'L' ? 'G' : ph === y + 'L' ? 'Y' : 'R';
     return ph === ax ? 'G' : ph === y ? 'Y' : 'R'; }
   function light(L, T) { return lightFor(L, 0, T); }
   RR.light = light; RR.lightFor = lightFor; RR.phaseOf = phaseOf;
@@ -157,7 +175,7 @@
   var lenOf = function (c) { return c.len || CL; };
   var room = function (c, o) { return (lenOf(c) + lenOf(o)) / 2 + GAP0; };
   function posOn(pc, s) { var c = pc.cum, i = 1; s = Math.max(0, Math.min(pc.len, s)); while (i < c.length - 1 && c[i] < s) i++; var a = pc.pts[i - 1], b = pc.pts[i], t = (s - c[i - 1]) / ((c[i] - c[i - 1]) || 1), dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return { x: a[0] + dx * t, y: a[1] + dy * t, hx: dx / l, hy: dy / l }; }
-  function pickNext(L) { if (!L.links.length) return null; var w = L.links.map(function (k) { return k.turn === 0 ? 3 : k.turn === 2 ? .3 : 1; }), tot = w.reduce(function (a, b) { return a + b; }, 0), r = Math.random() * tot; for (var i = 0; i < w.length; i++) { r -= w[i]; if (r <= 0) return L.links[i]; } return L.links[0]; }
+  function pickNext(L) { if (!L.links.length) return null; var w = L.links.map(function (k) { return k.turn === 0 ? 3 : k.turn === 2 ? .15 : 1; }), tot = w.reduce(function (a, b) { return a + b; }, 0), r = Math.random() * tot; for (var i = 0; i < w.length; i++) { r -= w[i]; if (r <= 0) return L.links[i]; } return L.links[0]; }
   function enter(c, pc, s) { if (c.p) { var i = c.p.cars.indexOf(c); if (i >= 0) c.p.cars.splice(i, 1); } c.p = pc; c.s = s; pc.cars.push(c); if (pc.kind === 'lane') { c.next = pickNext(pc); c.go = false; } }
   function spawn(c, near) { for (var t = 0; t < 60; t++) { var L = lanes[(Math.random() * lanes.length) | 0]; if (L.len < 12 || L.seg.r.k === 'service') continue; var s = Math.random() * (L.len - 8) + 4, q = posOn(L, s);
       var d = Math.hypot(q.x - taxi.x, q.y - taxi.y); if (near ? d < 60 || d > 380 : d < 25) continue; if (L.cars.some(function (o) { return Math.abs(o.s - s) < 14; })) continue; c.v = 0; enter(c, L, s); return true; } return false; }
@@ -235,8 +253,13 @@
        real 70,000 won, as in the main game) */
     var inJ = null; for (var jj = 0; jj < sigJs.length; jj++) { var J2 = sigJs[jj]; if (Math.abs(J2.c[0] - nx) < J2.r && Math.abs(J2.c[1] - ny) < J2.r && Math.hypot(J2.c[0] - nx, J2.c[1] - ny) < J2.r * .8) { inJ = J2; break; } }
     if (inJ && taxi.inJ !== inJ) { var bestL = null, bd = 9; inJ.in.forEach(function (L) { var e = L.pts[L.pts.length - 1], d = Math.hypot(e[0] - taxi.x, e[1] - taxi.y), hd = Math.sin(taxi.a) * L.hE[0] - Math.cos(taxi.a) * L.hE[1]; if (hd > .6 && d < bd) { bd = d; bestL = L; } }); taxi.entry = bestL ? { L: bestL, a: taxi.a, T: T } : null; }
-    if (!inJ && taxi.inJ && taxi.entry) { var da = ((taxi.a - taxi.entry.a + Math.PI * 3) % (Math.PI * 2)) - Math.PI, turn = da > .6 ? 1 : da < -.6 ? -1 : 0;
-      if (turn !== 1 && lightFor(taxi.entry.L, turn, taxi.entry.T) === 'R') { taxi.fines++; RR.toast(turn === -1 && taxi.entry.L.B.four ? '좌회전 신호위반 · 과태료 7,000원' : '신호위반 · 과태료 7,000원'); }
+    if (!inJ && taxi.inJ && taxi.entry) { var da = ((taxi.a - taxi.entry.a + Math.PI * 3) % (Math.PI * 2)) - Math.PI, turn = Math.abs(da) > 2.4 ? 2 : da > .6 ? 1 : da < -.6 ? -1 : 0, EL = taxi.entry.L;
+      /* fines a tenth of the real ones, as in the main game: an illegal U-turn 60,000 won, the wrong lane for the way taken
+         (지정차로 / 진로) 30,000 won, a red light 70,000 won */
+      var lane = EL.allow || {}, key2 = turn === 2 ? 'U' : turn === 1 ? 'R' : turn === -1 ? 'L' : 'S';
+      if (turn === 2 && !EL.links.some(function (k) { return k.turn === 2; })) { taxi.fines++; RR.toast('불법 유턴 · 유턴할 수 없는 곳이에요 · 범칙금 6,000원'); }
+      else if (turn !== 1 && lightFor(EL, turn, taxi.entry.T) === 'R') { taxi.fines++; RR.toast(turn === 2 ? '유턴 신호위반 · 좌회전 신호일 때만 · 과태료 7,000원' : turn === -1 && EL.B.four ? '좌회전 신호위반 · 과태료 7,000원' : '신호위반 · 과태료 7,000원'); }
+      else if (turn !== 2 && !lane[key2] && EL.n > 1) { taxi.fines++; RR.toast('진로 위반 · ' + (key2 === 'L' ? '좌회전은 1차로에서' : key2 === 'R' ? '우회전은 맨 바깥 차로에서' : '좌회전 전용 차로에서 직진') + ' · 범칙금 3,000원'); }
       taxi.entry = null; }
     taxi.inJ = inJ;
     if (hit) taxi.v *= .5;
@@ -395,6 +418,16 @@
     segs.forEach(function (s) { if (s.r.k === 'service' || s.core.length < 2) return;
       if (!s.r.o) { ribbon(g, offset(s.core, .12), .12, .1, yel); ribbon(g, offset(s.core, -.12), .12, .1, yel); var n = Math.max(1, Math.floor(s.r.l / 2)); for (var i = 1; i < n; i++) { dashes(g, offset(s.core, i * s.lw + .2), .1, wht, 3, 5); dashes(g, offset(s.core, -i * s.lw - .2), .1, wht, 3, 5); } }
       else for (var j = 1; j < s.r.l; j++) dashes(g, offset(s.core, (j - s.r.l / 2) * s.lw), .1, wht, 3, 5); });
+    /* road arrows on each lane into a signal junction, 8 m behind the stop line: the ways that lane may go */
+    var arrow = function (L) { var e = L.pts[L.pts.length - 1], h = L.hE, r = [h[1], -h[0]], w = L.seg.lw, base = [e[0] - h[0] * 13, e[1] - h[1] * 13];
+      var P = function (u, v) { return [base[0] + h[0] * u + r[0] * v, .105, base[1] + h[1] * u + r[1] * v]; }, Q = function (u0, v0, u1, v1, wd) { var du = u1 - u0, dv = v1 - v0, l = Math.hypot(du, dv) || 1, nu = -dv / l * wd / 2, nv = du / l * wd / 2; g.quad(P(u0 - nu, v0 - nv), P(u0 + nu, v0 + nv), P(u1 + nu, v1 + nv), P(u1 - nu, v1 - nv), wht, UP); g.quad(P(u1 - nu, v1 - nv), P(u1 + nu, v1 + nv), P(u0 + nu, v0 + nv), P(u0 - nu, v0 - nv), wht, UP); };   // both windings: drawn whichever way the lane runs
+      var head = function (u, v, du, dv) { var l = Math.hypot(du, dv); du /= l; dv /= l; var a = P(u + du * 1.6, v + dv * 1.6), b = P(u - dv * .6, v + du * .6), c = P(u + dv * .6, v - du * .6); g.tri(a, c, b, wht, UP); g.tri(a, b, c, wht, UP); };
+      var t = {}; L.links.forEach(function (k) { t[k.turn] = 1; }); var sc = Math.min(1, w / 3.2), sw = .3, side = .95 * sc;   // v > 0 is the driver's left
+      if (t[0]) { Q(-5, 0, 1.2, 0, sw); head(1.2, 0, 1, 0); }
+      if (t[-1]) { Q(-5, 0, -.8, 0, sw); Q(-.95, 0, -.95, side - .2, sw); head(-.95, side - .2, 0, 1); }
+      if (t[1]) { Q(-5, 0, -.8, 0, sw); Q(-.95, 0, -.95, -side + .2, sw); head(-.95, -side + .2, 0, -1); }
+      if (t[2]) { Q(-5, -.45 * sc, .5, -.45 * sc, sw); Q(.5, -.6 * sc, .5, .6 * sc, sw); Q(.5, .45 * sc, -1.2, .45 * sc, sw); head(-1.2, .45 * sc, -1, 0); } };
+    lanes.forEach(function (L) { if (L.B.sig && L.len > 18 && L.links.length) arrow(L); });
     // at a signal: a stop line across the lanes coming in, a crosswalk across the whole road just beyond it
     lanes.forEach(function (L) { if (!L.B.sig) return; var e = L.pts[L.pts.length - 1], h = L.hE, r = [-h[1], h[0]], a = [e[0] - h[0] * 3.2, e[1] - h[1] * 3.2];
       g.quad([a[0] - r[0] * LW / 2, .11, a[1] - r[1] * LW / 2], [a[0] + r[0] * LW / 2, .11, a[1] + r[1] * LW / 2], [a[0] + r[0] * LW / 2 + h[0] * .45, .11, a[1] + r[1] * LW / 2 + h[1] * .45], [a[0] - r[0] * LW / 2 + h[0] * .45, .11, a[1] - r[1] * LW / 2 + h[1] * .45], wht, UP);
