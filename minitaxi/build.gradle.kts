@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.minitaxi"
         minSdk = 24
         targetSdk = 34
-        versionCode = 36
-        versionName = "0.36"
+        versionCode = 37
+        versionName = "0.37"
     }
 
     // 저장소에 둔 고정 디버그 키로 서명한다. 러너마다 키가 달라지면 업데이트 설치가 거부된다.
