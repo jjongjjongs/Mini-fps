@@ -34,12 +34,13 @@
   }).catch(function (e) { document.body.insertAdjacentHTML('beforeend', '<div class="chip" style="left:50%;top:45%;transform:translateX(-50%)">지도를 불러오지 못했어요: ' + e + '</div>'); });
   function build(tl, IX) {
     var X0 = RG.X0, Y0 = RG.Y0, Wr = RG.n * RG.T, Hr = RG.n * RG.T, sh = function (p) { return [Math.round((p[0] - X0) * 10) / 10, Math.round((p[1] - Y0) * 10) / 10]; };
-    var nodes = {}, ways = {}, D = { name: '서울', w: Wr, h: Hr, pts: [], sig: [], roads: [], blds: [], parks: [], water: [], plazas: [], islands: [], walls: [], trees: [], monu: [], pois: [], stops: [], exits: [], restr: [], rails: [], woods: [], credit: IX.credit, region: { X0: X0, Y0: Y0 } };
+    var nodes = {}, ways = {}, D = { name: '서울', w: Wr, h: Hr, pts: [], sig: [], roads: [], blds: [], parks: [], water: [], plazas: [], islands: [], walls: [], trees: [], monu: [], pois: [], stops: [], exits: [], restr: [], rails: [], woods: [], gb: [], credit: IX.credit, region: { X0: X0, Y0: Y0 } };
     var arrows = [], lines = {}, rails = {}, sigs = {}, restr = {}, whole = { water: {}, islands: {} };
     tl.forEach(function (t) { var nd = t.nodes || {}; for (var k in nd) nodes[k] = nd[k]; (t.ways || []).forEach(function (w) { ways[w.id] = w; }); (t.sig || []).forEach(function (s) { sigs[s] = 1; }); (t.restr || []).forEach(function (r) { restr[r.f + '>' + r.v + '>' + r.to + r.t] = r; });
       (t.blds || []).forEach(function (b) { b.p = b.p.map(sh); D.blds.push(b); }); ['parks', 'plazas'].forEach(function (k) { (t[k] || []).forEach(function (r) { D[k].push(r.map(sh)); }); });
       ['water', 'islands'].forEach(function (k) { (t[k] || []).forEach(function (it) { if (it.p) whole[k][it.id] = it.p; else D[k].push(it.map(sh)); }); });   /* water comes whole (one river is one shape), cut to the region below */
       (t.rails || []).forEach(function (r) { rails[r.id] = r; }); (t.woods || []).forEach(function (r) { D.woods.push(r.map(sh)); });
+      (t.gb || []).forEach(function (q) { var p = sh([q[0], q[1]]); D.gb.push([p[0], p[1], q[2], q[3]]); });   /* the register's buildings OSM lacks (tools/seoul_fill.py) */
       (t.walls || []).forEach(function (w) { D.walls.push(w.map(sh)); }); (t.trees || []).forEach(function (p) { D.trees.push(sh(p)); });
       ['monu', 'pois', 'stops', 'exits'].forEach(function (k) { (t[k] || []).forEach(function (q) { var p = sh([q.x, q.y]); q.x = p[0]; q.y = p[1]; D[k].push(q); }); });
       (t.arrows || []).forEach(function (a) { var p = sh([a.x, a.y]); a.x = p[0]; a.y = p[1]; arrows.push(a); }); (t.lines || []).forEach(function (l) { if (!lines[l.i]) { l.p = l.p.map(sh); lines[l.i] = l; } }); });

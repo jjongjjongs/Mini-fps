@@ -330,6 +330,25 @@
   RR.ribJs = function () { return junctions.filter(function (J) { return J.ribs; }).map(function (J) { return J.c; }); };
   var paved = function (J) { return J.hull.length > 2 && !J.ribs; };
 
+  /* ---------- the buildings OSM is missing ----------
+     Seoul's register (서울시 건물 태양에너지 등급도 2018, OA-15944: every building's place, floors and footprint area) fills
+     the quarters OSM left bare (tools/seoul_fill.py keeps only those not inside an OSM footprint). Each is raised as a
+     block of its own area - a rectangle 1 to 1.6 times as deep as wide, square to its nearest road - its floors at 3.3 m.
+     Its outline is not in the register, so where its corner would fall inside a neighbour it is made smaller (to 60 %),
+     else left out; the rule below then keeps it off the roads like any other building. */
+  (function () { var gb = D.gb || []; if (!gb.length) return; var CELL = 20, G = {}, put = function (P, n) { var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; P.forEach(function (p) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); });
+      for (var i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (var j = Math.floor(y0 / CELL); j <= Math.floor(y1 / CELL); j++) (G[i + ',' + j] = G[i + ',' + j] || []).push(P); };
+    D.blds.forEach(function (b) { put(b.p); });
+    var hit = function (x, y) { var l = G[Math.floor(x / CELL) + ',' + Math.floor(y / CELL)] || []; for (var i = 0; i < l.length; i++) if (inPoly(x, y, l[i])) return true; return false; };
+    var SG = {}; segs.forEach(function (s) { for (var i = 1; i < s.pts.length; i++) { var a = s.pts[i - 1], b = s.pts[i], L = len2(a, b); for (var d = 0; d <= L; d += 8) { var x = a[0] + (b[0] - a[0]) * d / (L || 1), y = a[1] + (b[1] - a[1]) * d / (L || 1); (SG[Math.floor(x / 40) + ',' + Math.floor(y / 40)] = SG[Math.floor(x / 40) + ',' + Math.floor(y / 40)] || []).push([x, y, (b[0] - a[0]) / (L || 1), (b[1] - a[1]) / (L || 1)]); } } });
+    var dirAtP = function (x, y) { var best = null, bd = 1e9, cx0 = Math.floor(x / 40), cy0 = Math.floor(y / 40); for (var i = -1; i <= 1; i++) for (var j = -1; j <= 1; j++) (SG[(cx0 + i) + ',' + (cy0 + j)] || []).forEach(function (q) { var d = (q[0] - x) * (q[0] - x) + (q[1] - y) * (q[1] - y); if (d < bd) { bd = d; best = q; } }); return best ? [best[2], best[3]] : [1, 0]; };
+    var added = 0; gb.sort(function (a, b) { return b[2] - a[2]; }).forEach(function (q, k) {   /* the big ones first: a small one gives way */
+      var u = dirAtP(q[0], q[1]), v = [-u[1], u[0]], asp = 1 + ((k * 2654435761 >>> 0) % 60) / 100, w = Math.sqrt(q[2] / asp), dpt = w * asp;
+      for (var sc = 1; sc >= .6; sc -= .2) { var hw = w * sc / 2, hd = dpt * sc / 2, P = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(function (c) { return [q[0] + u[0] * c[0] + v[0] * c[1], q[1] + u[1] * c[0] + v[1] * c[1]]; });
+        if (P.some(function (p) { return hit(p[0], p[1]); }) || hit(q[0], q[1])) continue;
+        var b = { p: P, h: q[3] * 3.3, k: q[3] <= 5 ? 'residential' : 'yes', nm: '', reg: 1 }; D.blds.push(b); put(P); added++; return; } });
+    RR.regAdded = added; })();
+
   /* ---------- a building never stands on a road ----------
      OSM's footprints and its road lines are drawn by different people from different photographs, and in the old streets
      (Jongno's alleys, Euljiro, Seochon) a footprint often reaches over the asphalt as the game lays it out, though the
