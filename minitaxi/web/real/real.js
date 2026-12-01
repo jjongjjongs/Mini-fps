@@ -46,11 +46,24 @@
      lanes narrowed (to 2.3 m at least) - in Seochon's alleys the mapped lane counts were wider than the street */
   var bcv = document.createElement('canvas'); bcv.width = D.w; bcv.height = D.h; var bx = bcv.getContext('2d'); bx.fillStyle = '#000'; D.blds.forEach(function (b) { bx.beginPath(); b.p.forEach(function (p, i) { if (i) bx.lineTo(p[0], p[1]); else bx.moveTo(p[0], p[1]); }); bx.closePath(); bx.fill(); });
   var bdat = bx.getImageData(0, 0, D.w, D.h).data; bcv = null; var isB = function (x, y) { x = Math.floor(x); y = Math.floor(y); return x >= 0 && y >= 0 && x < D.w && y < D.h && bdat[(y * D.w + x) * 4 + 3] > 128; };
-  segs.forEach(function (s) { var nl = s.r.o ? s.r.l : Math.max(1, Math.floor(s.r.l / 2)) * 2, c = cumOf(s.pts), L = c[c.length - 1], clear = 99;
-    for (var d = Math.min(6, L / 2); d < L - Math.min(6, L / 2) + .01; d += 3) { var q = cut(s.pts, d, d + .01), p = q[0], dd = dirAt(s.pts.length > 1 ? cut(s.pts, Math.max(0, d - 1), Math.min(L, d + 1)) : s.pts, false);
-      [1, -1].forEach(function (sg) { for (var e = .5; e < 14; e += .5) if (isB(p[0] - dd[1] * e * sg, p[1] + dd[0] * e * sg)) { clear = Math.min(clear, e); break; } }); }
-    if (clear < 99) s.lw = Math.min(s.lw, Math.max(2.3, (2 * clear - .6) / nl)); s.clear = clear; });
-  segs.forEach(function (s) { s.w = s.r.o ? s.r.l * s.lw : Math.max(1, Math.floor(s.r.l / 2)) * 2 * s.lw + .4; });
+  /* each side measured on its own: OSM's line is often not in the middle of the street, so the road is moved over (up to
+     2 m, eased in from its ends so its junctions stay put) to sit midway between its buildings, then its lanes narrowed
+     to what is left - to 2.5 m on main roads (a little under Seoul's 2.75 m least), 1.9 m in alleys, where a car passes
+     another at a crawl, and a one-lane alley to the street it has */
+  var ALLEY = { service: 1, residential: 1, living_street: 1, unclassified: 1, track: 1 };
+  segs.forEach(function (s) { var nl = s.r.o ? s.r.l : Math.max(1, Math.floor(s.r.l / 2)) * 2, c = cumOf(s.pts), L = c[c.length - 1], cl = [], cr = [], END = Math.min(6, L / 2);
+    for (var d = END; d < L - END + .01; d += 2) { var p = cut(s.pts, d, d + .01)[0], dd = dirAt(cut(s.pts, Math.max(0, d - 1), Math.min(L, d + 1)), false);
+      [[1, cr], [-1, cl]].forEach(function (q) { var sg = q[0], e = .5; for (; e < 16; e += .5) if (isB(p[0] - dd[1] * e * sg, p[1] + dd[0] * e * sg)) break; q[1].push(e); }); }
+    var low = function (a) { if (!a.length) return 16; a = a.slice().sort(function (x, y) { return x - y; }); return a[Math.floor(a.length * .05)]; }, R = low(cr), Lf = low(cl);   // the nearest building each side, a stray sample or two aside
+    s.clear = Math.min(R, Lf);
+    if (R >= 16 && Lf >= 16) return;
+    var want = nl * s.lw / 2 + .3, shift = 0;
+    if (R < want && Lf > want) shift = -Math.min(2, want - R, Lf - want); else if (Lf < want && R > want) shift = Math.min(2, want - Lf, R - want);   // + moves it right (offset's sign)
+    if (Math.abs(shift) > .2 && s.pts.length > 2) { var cum = cumOf(s.pts), tot = cum[cum.length - 1]; s.pts = s.pts.map(function (p, k) { if (k === 0 || k === s.pts.length - 1) return p; var t = Math.min(1, Math.min(cum[k], tot - cum[k]) / 12), a = s.pts[k - 1], b = s.pts[k + 1], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [p[0] - dy / l * shift * t, p[1] + dx / l * shift * t]; }); s.len = cumOf(s.pts).pop(); R -= shift; Lf += shift; }
+    var room = 2 * Math.min(R, Lf) - .6, minW = ALLEY[s.r.k] ? 1.9 : 2.5;
+    if (room < nl * s.lw) s.lw = Math.max(minW, room / nl);
+    if (s.r.k === 'service' && s.r.l <= 1 && room < nl * s.lw) s.narrow = Math.max(2.6, room); });
+  segs.forEach(function (s) { s.w = s.narrow || (s.r.o ? s.r.l * s.lw : Math.max(1, Math.floor(s.r.l / 2)) * 2 * s.lw + .4); });
   // junctions: key nodes, with those joined by a short segment between two real junctions made one
   var deg = {}; segs.forEach(function (s) { deg[s.a] = (deg[s.a] || 0) + 1; deg[s.b] = (deg[s.b] || 0) + 1; });
   var par = {}; var find = function (x) { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
@@ -228,14 +241,14 @@
   RR.light = light; RR.lightFor = lightFor; RR.phaseOf = phaseOf;
 
   /* a junction's paving: the hull of its road ends where the paths through it fill that; where they leave much of it
-     bare (a grass island between two roads meeting at a slant), only the paths themselves, a lane and a half wide */
+     bare (a grass island between two roads meeting at a slant) or it would run over a building, only the paths themselves, a lane and a half wide */
   function inPoly(x, y, pg) { var o = false; for (var i = 0, j = pg.length - 1; i < pg.length; j = i++) { var a = pg[i], b = pg[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) o = !o; } return o; }
   function nearLine(x, y, pts, r) { for (var i = 1; i < pts.length; i++) { var p = pts[i - 1], q = pts[i], dx = q[0] - p[0], dy = q[1] - p[1], l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / l2)), ex = p[0] + dx * t - x, ey = p[1] + dy * t - y; if (ex * ex + ey * ey < r * r) return true; } return false; }
   junctions.forEach(function (J) { J.ribs = null; if (J.hull.length < 3) return; var mn = [1e9, 1e9], mx = [-1e9, -1e9]; J.hull.forEach(function (p) { mn[0] = Math.min(mn[0], p[0]); mn[1] = Math.min(mn[1], p[1]); mx[0] = Math.max(mx[0], p[0]); mx[1] = Math.max(mx[1], p[1]); });
     var mySegs = segs.filter(function (s) { return s.A === J || s.B === J; }), tot = 0, cov = 0;
-    for (var x = mn[0] + 1; x < mx[0]; x += 2) for (var y = mn[1] + 1; y < mx[1]; y += 2) { if (!inPoly(x, y, J.hull)) continue; tot++;
+    var inB = 0; for (var x = mn[0] + 1; x < mx[0]; x += 2) for (var y = mn[1] + 1; y < mx[1]; y += 2) { if (!inPoly(x, y, J.hull)) continue; tot++; if (isB(x, y)) inB++;
       if (J.links.some(function (k) { return nearLine(x, y, k.pts, LW * .9 + .5); }) || mySegs.some(function (s) { return nearLine(x, y, s.pts, s.w / 2 + .5); })) cov++; }
-    if (tot > 20 && cov / tot < .85) J.ribs = J.links.map(function (k) { return k.pts; }); });
+    if ((tot > 20 && cov / tot < .85) || inB > 1) J.ribs = J.links.map(function (k) { return k.pts; }); });
   RR.ribJs = function () { return junctions.filter(function (J) { return J.ribs; }).map(function (J) { return J.c; }); };
   var paved = function (J) { return J.hull.length > 2 && !J.ribs; };
 
@@ -504,7 +517,8 @@
     var g = new GB(), grass = rgb('#93ad6e'), walk = rgb('#cfc8b8'), asph = rgb('#4a4d53'), yel = rgb('#f2c230'), wht = rgb('#eeeeee');
     g.quad([-400, -.05, -400], [-400, -.05, GH + 400], [GW + 400, -.05, GH + 400], [GW + 400, -.05, -400], rgb('#8aa66a'), UP); g.quad([0, 0, 0], [0, 0, GH], [GW, 0, GH], [GW, 0, 0], grass, UP);   // ground running on past the mapped box
     D.parks.forEach(function (pp) { poly(g, pp, .02, rgb('#6fa152')); }); D.plazas.forEach(function (pp) { poly(g, pp, .04, rgb('#d9d2c4')); }); (D.islands || []).forEach(function (pp) { poly(g, pp, .035, rgb('#8fae6a')); }); D.water.forEach(function (pp) { poly(g, pp, .03, rgb('#4f8fd0')); });
-    segs.forEach(function (s) { ribbon(g, s.pts, s.w + 6, .05, walk); s.pts.forEach(function (p) { disc(g, p[0], p[1], (s.w + 6) / 2, .05, walk, 8); }); });
+    /* pavements: 3 m, less where the buildings stand closer (down to the 1.5 m strip of an old street), none in an alley */
+    segs.forEach(function (s) { var pw = ALLEY[s.r.k] ? .4 : Math.max(1.5, Math.min(3, (s.clear || 16) - s.w / 2)); ribbon(g, s.pts, s.w + 2 * pw, .05, walk); s.pts.forEach(function (p) { disc(g, p[0], p[1], s.w / 2 + pw, .05, walk, 8); }); });
     junctions.forEach(function (J) { (J.ribs || []).forEach(function (pts) { ribbon(g, pts, LW * 1.6 + 6, .05, walk); pts.forEach(function (p) { disc(g, p[0], p[1], LW * .8 + 3, .05, walk, 10); }); }); if (paved(J)) poly(g, J.hull.map(function (p) { var dx = p[0] - J.c[0], dy = p[1] - J.c[1], l = Math.hypot(dx, dy) || 1; return [p[0] + dx / l * 3, p[1] + dy / l * 3]; }), .05, walk); });
     segs.forEach(function (s) { ribbon(g, s.pts, s.w, .08, asph); s.pts.forEach(function (p, i) { if (i && i < s.pts.length - 1) disc(g, p[0], p[1], s.w / 2, .08, asph, 10); }); });
     junctions.forEach(function (J) { (J.ribs || []).forEach(function (pts) { ribbon(g, pts, LW * 1.6, .08, asph); pts.forEach(function (p) { disc(g, p[0], p[1], LW * .8, .08, asph, 10); }); }); if (paved(J)) poly(g, J.hull, .08, asph); });
