@@ -533,14 +533,22 @@
      with deep eaves; Geunjeongjeon on a two-tier terrace with two roofs, Gyeonghoeru raised on 48 stone pillars over its
      pond, the gates on stone with their arches - Gwanghwamun on a granite base with three arched gateways (홍예) and a
      two-storey gate tower (Encyclopedia of Korean Culture; restored 2010 to its 1865 form). */
-  function tile(paint) { var c = document.createElement('canvas'); c.width = 32; c.height = 32; var x = c.getContext('2d'); paint(x); var t = new THR.CanvasTexture(c); t.wrapS = t.wrapT = THR.RepeatWrapping; t.magFilter = THR.NearestFilter; t.anisotropy = 4; return t; }
+  /* facade tiles, one bay (3.6 m) by one storey (3.3 m) each, 64 px: frames, the shadow under each lintel, sills, mullions,
+     the floor slab's line, a pale streak of sky in the glass - drawn white so the building's own colour tints the wall */
+  function tile(paint) { var c = document.createElement('canvas'); c.width = 64; c.height = 64; var x = c.getContext('2d'); paint(x); var t = new THR.CanvasTexture(c); t.wrapS = t.wrapT = THR.RepeatWrapping; t.magFilter = THR.NearestFilter; t.anisotropy = 8; return t; }
+  var pane = function (x, X, Y, W, H, top, bot) { var gr = x.createLinearGradient(X, Y, X + W * .4, Y + H); gr.addColorStop(0, top); gr.addColorStop(1, bot); x.fillStyle = gr; x.fillRect(X, Y, W, H); x.fillStyle = 'rgba(255,255,255,.18)'; x.beginPath(); x.moveTo(X + W * .15, Y + H); x.lineTo(X + W * .35, Y); x.lineTo(X + W * .45, Y); x.lineTo(X + W * .25, Y + H); x.fill(); };
   var TEX = {
-    office: function (x) { x.fillStyle = '#fff'; x.fillRect(0, 0, 32, 32); x.fillStyle = '#5d6e80'; x.fillRect(5, 9, 22, 13); x.fillStyle = '#8ea2b6'; x.fillRect(5, 9, 22, 3); x.fillStyle = '#d7d7d2'; x.fillRect(0, 28, 32, 4); },
-    glass: function (x) { var gr = x.createLinearGradient(0, 0, 32, 32); gr.addColorStop(0, '#9fb6c9'); gr.addColorStop(1, '#5f7890'); x.fillStyle = gr; x.fillRect(0, 0, 32, 32); x.fillStyle = '#d0d8de'; x.fillRect(0, 0, 32, 2); x.fillRect(0, 0, 2, 32); x.fillStyle = 'rgba(255,255,255,.18)'; x.fillRect(4, 4, 10, 22); },
-    apt: function (x) { x.fillStyle = '#fff'; x.fillRect(0, 0, 32, 32); x.fillStyle = '#6d7c8a'; x.fillRect(3, 8, 26, 14); x.fillStyle = '#e8e8e4'; x.fillRect(2, 20, 28, 6); x.fillStyle = '#9aa3aa'; x.fillRect(2, 20, 28, 1); },
-    shop: function (x) { x.fillStyle = '#2d3238'; x.fillRect(0, 0, 32, 32); x.fillStyle = '#8fb0c8'; x.fillRect(2, 10, 28, 20); x.fillStyle = '#d9d2c4'; x.fillRect(0, 0, 32, 7); x.fillStyle = '#c8462f'; x.fillRect(2, 1, 28, 5); },
-    stone: function (x) { x.fillStyle = '#fff'; x.fillRect(0, 0, 32, 32); x.fillStyle = '#9b958a'; x.fillRect(9, 0, 14, 32); x.fillStyle = '#5f5a52'; x.fillRect(11, 4, 10, 26); },
-    brick: function (x) { x.fillStyle = '#fff'; x.fillRect(0, 0, 32, 32); x.fillStyle = '#4e5a66'; x.fillRect(8, 9, 16, 14); x.fillStyle = 'rgba(0,0,0,.12)'; for (var y = 0; y < 32; y += 4) x.fillRect(0, y, 32, 1); }
+    office: function (x) { x.fillStyle = '#fff'; x.fillRect(0, 0, 64, 64); x.fillStyle = 'rgba(0,0,0,.07)'; x.fillRect(0, 56, 64, 8); x.fillStyle = 'rgba(0,0,0,.1)'; x.fillRect(0, 55, 64, 1);
+      x.fillStyle = '#dcdcd8'; x.fillRect(7, 15, 50, 31); pane(x, 9, 17, 46, 27, '#7f93a6', '#3d4c5b'); x.fillStyle = '#e4e4e0'; x.fillRect(31, 17, 2, 27); x.fillStyle = 'rgba(0,0,0,.35)'; x.fillRect(9, 17, 46, 3); x.fillStyle = '#f6f6f3'; x.fillRect(6, 46, 52, 3); x.fillStyle = 'rgba(0,0,0,.18)'; x.fillRect(6, 49, 52, 2); },
+    glass: function (x) { var gr = x.createLinearGradient(0, 0, 0, 64); gr.addColorStop(0, '#aac0d2'); gr.addColorStop(.75, '#6c869c'); gr.addColorStop(1, '#4d6275'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+      x.fillStyle = '#3b4d5c'; x.fillRect(0, 50, 64, 14); x.fillStyle = 'rgba(255,255,255,.16)'; x.beginPath(); x.moveTo(6, 50); x.lineTo(22, 0); x.lineTo(30, 0); x.lineTo(14, 50); x.fill(); x.fillStyle = '#c9d3dc'; x.fillRect(0, 0, 2, 64); x.fillRect(31, 0, 2, 64); x.fillRect(0, 49, 64, 2); },
+    apt: function (x) { x.fillStyle = '#fff'; x.fillRect(0, 0, 64, 64); x.fillStyle = 'rgba(0,0,0,.08)'; x.fillRect(0, 0, 64, 5); pane(x, 6, 12, 52, 30, '#8797a5', '#4c5966'); x.fillStyle = '#efefec'; x.fillRect(31, 12, 2, 30);
+      x.fillStyle = 'rgba(0,0,0,.3)'; x.fillRect(6, 12, 52, 3); x.fillStyle = '#f2f1ed'; x.fillRect(3, 42, 58, 12); x.fillStyle = 'rgba(0,0,0,.12)'; for (var i = 6; i < 60; i += 5) x.fillRect(i, 43, 1, 10); x.fillStyle = 'rgba(0,0,0,.2)'; x.fillRect(3, 54, 58, 2); },
+    shop: function (x) { x.fillStyle = '#2b2f34'; x.fillRect(0, 0, 64, 64); var sc = ['#c8462f', '#2f6db3', '#e0a12a', '#3c8f5a'][(Math.random() * 4) | 0]; x.fillStyle = sc; x.fillRect(0, 2, 64, 13); x.fillStyle = 'rgba(255,255,255,.85)'; x.fillRect(10, 6, 9, 5); x.fillRect(22, 6, 14, 5); x.fillRect(39, 6, 8, 5);
+      x.fillStyle = 'rgba(0,0,0,.35)'; x.fillRect(0, 15, 64, 3); pane(x, 3, 19, 58, 42, '#a9c1d2', '#5d6f7e'); x.fillStyle = 'rgba(40,30,20,.45)'; x.fillRect(8, 40, 16, 21); x.fillRect(36, 36, 20, 25); x.fillStyle = '#d7d7d3'; x.fillRect(31, 19, 2, 45); x.fillRect(0, 61, 64, 3); },
+    stone: function (x) { x.fillStyle = '#fff'; x.fillRect(0, 0, 64, 64); x.fillStyle = '#9b958a'; x.fillRect(18, 0, 28, 64); x.fillStyle = '#5f5a52'; x.fillRect(22, 8, 20, 52); x.fillStyle = 'rgba(0,0,0,.15)'; x.fillRect(46, 0, 3, 64); },
+    brick: function (x) { x.fillStyle = '#fff'; x.fillRect(0, 0, 64, 64); x.fillStyle = 'rgba(0,0,0,.13)'; for (var y = 0; y < 64; y += 5) { x.fillRect(0, y, 64, 1); for (var b = (y / 5 % 2) * 6; b < 64; b += 12) x.fillRect(b, y, 1, 5); }
+      x.fillStyle = '#efe9df'; x.fillRect(14, 16, 36, 28); pane(x, 16, 18, 32, 24, '#7b8c9b', '#3f4b57'); x.fillStyle = 'rgba(0,0,0,.35)'; x.fillRect(16, 18, 32, 3); x.fillStyle = '#f1ede6'; x.fillRect(12, 44, 40, 3); }
   };
   function windowTex() { return tile(TEX.office); }
   function rect(c) {   // the smallest rectangle round a footprint: centre, long axis u, half lengths
@@ -574,7 +582,7 @@
     var o = opts.eave || 1.9; return hipRoof(g, R, hu + o, hv + o, y0 + wh + .9, (hv + o) * (opts.pitch || .62), roofC, ridge); }
   RR.rectOf = function (pts) { return rect(pts.map(function (p) { return new THR.Vector2(p[0], p[1]); })); };
   function buildPlaces() {
-    var gs = {}; Object.keys(TEX).forEach(function (k) { gs[k] = new GB(); }); var rf = new GB(), trad = new GB();
+    var gs = {}; Object.keys(TEX).forEach(function (k) { gs[k] = new GB(); }); var rf = new GB(), trad = new GB(); var aog = new GB();   /* the ground shadow round each building's foot */
     var PAL = { glass: ['#b9c6d2', '#a9b9c8', '#c4ccd3', '#98aab9'], office: ['#e6e1d6', '#d8d2c4', '#cfc7b6', '#e2ddd3', '#c9c2b2', '#bfb6a5'], apt: ['#efece4', '#e6e2d8', '#ece6da'], brick: ['#a5574a', '#b9694f', '#8e4a3d'] };
     var tradAt = [];
     var wallq = function (gb, a, d, y0, y1, col, bay, fl) { var wl = Math.hypot(d.x - a.x, d.y - a.y), nx = d.y - a.y, nz = -(d.x - a.x), nl = wl || 1, u1 = Math.max(1, Math.round(wl / bay)); gb.quad([a.x, y0, a.y], [d.x, y0, d.y], [d.x, y1, d.y], [a.x, y1, a.y], col, [nx / nl, 0, nz / nl], [0, y0 / fl, u1, y1 / fl]); };
@@ -610,12 +618,25 @@
       var lv = parseFloat(b.lv) || 0, h = b.h || (lv ? lv * 3.3 : b.k === 'house' || b.k === 'hut' ? 6 : area > 3000 ? 32 + (k % 5) * 9 : area > 900 ? 18 + (k % 4) * 5 : area > 200 ? 10 + (k % 3) * 3 : 6); b.H = h;
       var kind = /세종문화회관/.test(nm) ? 'stone' : b.k === 'apartments' || b.k === 'residential' ? 'apt' : b.k === 'church' || b.bm === 'brick' ? 'brick' : h > 45 || (b.k === 'office' && h > 25) ? 'glass' : 'office';
       var pal = PAL[kind] || PAL.office, col = b.bc && /^#/.test(b.bc) ? b.bc : nm === '교보생명빌딩' ? '#5d4b3d' : /정부서울청사/.test(nm) ? '#eeeeea' : kind === 'stone' ? '#e8e2d4' : pal[k % pal.length]; col = rgb(col);
-      var shopG = kind === 'office' && h < 22 && (b.k === 'retail' || b.k === 'commercial' || b.k === 'yes') && area < 1500, gH = shopG ? 4 : 0;
+      var shopG = (kind === 'office' || kind === 'brick' || (kind === 'apt' && b.k !== 'apartments')) && h >= 6 && h < 60 && area < 4000, gH = shopG ? 4 : 0;   /* shops along the ground floor, as on nearly every street of offices here */
       for (var i2 = 0; i2 < c.length; i2++) { var a = c[i2], d = c[(i2 + 1) % c.length]; if (gH) wallq(gs.shop, a, d, 0, gH, [1, 1, 1], 4, 4); wallq(gs[kind], a, d, gH, h, col, kind === 'stone' ? 2.4 : 3.6, kind === 'stone' ? h : 3.3); }
       var rh2 = (k * 2654435761) >>> 0; poly(rf, c.map(function (v) { return [v.x, v.y]; }), h, rgb(kind === 'glass' ? '#8c949b' : h < 20 && rh2 % 10 < 6 ? (rh2 % 3 ? '#3f8a70' : '#4b967b') : '#a4a9ad'));   // low roofs mostly green waterproofing, as Seoul's are
+      /* the roof's edge: a parapet 0.9 m high round it; on top, what Seoul's roofs carry - a stair house, cooling units,
+         a water tank - placed by the building's number so each roof differs; at its foot a soft shadow on the ground */
+      var parC = rgb(kind === 'glass' ? '#9aa4ad' : '#c9c5bc');
+      for (var e2 = 0; e2 < c.length; e2++) { var A2 = c[e2], B2 = c[(e2 + 1) % c.length], L2 = Math.hypot(B2.x - A2.x, B2.y - A2.y); if (L2 < .5) continue; var ux2 = (B2.x - A2.x) / L2, uy2 = (B2.y - A2.y) / L2;
+        rbox(rf, { cx: (A2.x + B2.x) / 2 - uy2 * .15, cy: (A2.y + B2.y) / 2 + ux2 * .15, ux: ux2, uy: uy2 }, -L2 / 2, L2 / 2, -.15, .15, h, h + .9, parC);
+        aog.quad([A2.x, .07, A2.y], [B2.x, .07, B2.y], [B2.x + uy2 * 1.4, .07, B2.y - ux2 * 1.4], [A2.x + uy2 * 1.4, .07, A2.y - ux2 * 1.4], [0, 0, 0], UP, [1, 0, 1, 1]); }
+      if (h > 7 && kind !== 'stone') { var Rr = rect(c), q2 = rh2, ru = Math.max(.5, Rr.hu - 2), rv = Math.max(.5, Rr.hv - 2), unit = rgb('#b7bbbe'), dark = rgb('#7c8288');
+        var put = function (fu, fv, a1, b1, hh, col) { var u = (fu * 2 - 1) * Math.max(0, ru - a1), v = (fv * 2 - 1) * Math.max(0, rv - b1); rbox(rf, Rr, u - a1, u + a1, v - b1, v + b1, h, h + hh, col); };
+        if (Rr.hu > 3 && Rr.hv > 3) put((q2 % 7) / 6, (q2 % 5) / 4, 1.6, 1.4, 2.8, rgb('#d3d0c8'));
+        for (var n2 = 0; n2 < 1 + (q2 % 4); n2++) put(((q2 >> (3 + n2)) % 9) / 8, ((q2 >> (7 + n2)) % 9) / 8, .7, .5, 1.1, n2 % 2 ? unit : dark);
+        if (q2 % 3 === 0 && Rr.hu > 4) put(((q2 >> 11) % 5) / 4, ((q2 >> 13) % 5) / 4, 1.1, 1.1, 2.2, rgb('#9fb3c3')); }
       if (kind === 'stone') { var Rs = rect(c); rbox(rf, Rs, -Rs.hu - 2, Rs.hu + 2, -Rs.hv - 2, Rs.hv + 2, h - 1.6, h, rgb('#d8d1c2')); }   // the Sejong Center: thick simplified eaves (추녀) over the colonnade
       if (h > 25 && area > 400) { var R2 = rect(c); rbox(rf, R2, -Math.min(5, R2.hu * .4), Math.min(5, R2.hu * .4), -Math.min(3.5, R2.hv * .4), Math.min(3.5, R2.hv * .4), h, h + 3.2, rgb('#c8ccd0')); }
     });
+    var aoTex = (function () { var c = document.createElement('canvas'); c.width = 4; c.height = 64; var x = c.getContext('2d'), gr = x.createLinearGradient(0, 0, 0, 64); gr.addColorStop(0, 'rgba(0,0,0,.42)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 4, 64); return new THR.CanvasTexture(c); })();
+    var aoM = new THR.Mesh(aog.geo(), new THR.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false, side: THR.DoubleSide })); aoM.renderOrder = 1; scene.add(aoM);
     Object.keys(gs).forEach(function (k) { if (!gs[k].p.length) return; var bm2 = new THR.Mesh(gs[k].geo(), new THR.MeshLambertMaterial({ vertexColors: true, map: tile(TEX[k]), side: THR.DoubleSide })); bm2.castShadow = bm2.receiveShadow = true; scene.add(bm2); });
     [rf, trad].forEach(function (gg) { var m5 = new THR.Mesh(gg.geo(), new THR.MeshLambertMaterial({ vertexColors: true, side: THR.DoubleSide })); m5.castShadow = m5.receiveShadow = true; scene.add(m5); });
     // walls: the palace's (granite below, ochre plaster, a tiled cap) near its halls, plain ones elsewhere
@@ -645,7 +666,7 @@
     scene.add(new THR.Mesh(sg.geo(), new THR.MeshLambertMaterial({ vertexColors: true })));
   }
   function build() {
-    scene = new THR.Scene(); scene.background = new THR.Color(0xa9cde8); scene.fog = new THR.Fog(0xb8d4e8, 320, 1100);
+    scene = new THR.Scene(); scene.background = new THR.Color(0xa9cde8); scene.fog = new THR.Fog(0xc3d6e6, 180, 950);   /* a light haze: the far blocks fade, as they do in a city's air */
     /* a sky dome: deep blue overhead fading to a pale haze at the horizon, as over Seoul on a clear day */
     var sg2 = new THR.SphereGeometry(2400, 24, 12), cols = [], top = new THR.Color(0x4f8fd6), hor = new THR.Color(0xc9dff0); for (var i = 0; i < sg2.attributes.position.count; i++) { var yy = sg2.attributes.position.getY(i) / 2400, c3 = hor.clone().lerp(top, Math.max(0, Math.min(1, yy * 2.2))); cols.push(c3.r, c3.g, c3.b); }
     sg2.setAttribute('color', new THR.Float32BufferAttribute(cols, 3)); var sky = new THR.Mesh(sg2, new THR.MeshBasicMaterial({ vertexColors: true, side: THR.BackSide, fog: false, depthWrite: false })); sky.renderOrder = -1; RR.sky = sky;
@@ -661,7 +682,7 @@
     junctions.forEach(function (J) { (J.ribs || []).forEach(function (pts) { ribbon(g, pts, LW * 1.6 + 6, .05, walk); pts.forEach(function (p) { disc(g, p[0], p[1], LW * .8 + 3, .05, walk, 10); }); }); if (paved(J)) poly(g, J.hull.map(function (p) { var dx = p[0] - J.c[0], dy = p[1] - J.c[1], l = Math.hypot(dx, dy) || 1; return [p[0] + dx / l * 3, p[1] + dy / l * 3]; }), .05, walk); });
     segs.forEach(function (s) { ribbon(g, s.pts, s.w, .08, asph); s.pts.forEach(function (p, i) { if (i && i < s.pts.length - 1) disc(g, p[0], p[1], s.w / 2, .08, asph, 10); }); });
     junctions.forEach(function (J) { (J.ribs || []).forEach(function (pts) { ribbon(g, pts, LW * 1.6, .08, asph); pts.forEach(function (p) { disc(g, p[0], p[1], LW * .8, .08, asph, 10); }); }); if (paved(J)) poly(g, J.hull, .08, asph); });
-    segs.forEach(function (s) { if (s.r.k !== 'service' && s.core.length > 1) [s.w / 2 + .15, -s.w / 2 - .15].forEach(function (e) { ownRuns(offset(s.core, e), s).forEach(function (run) { ribbon(g, run, .3, .085, rgb('#bdb7aa')); }); }); });   // granite kerbs, stopping where the junction starts   // granite kerbs
+    segs.forEach(function (s) { if (s.r.k !== 'service' && s.core.length > 1) [s.w / 2 + .15, -s.w / 2 - .15].forEach(function (e) { ownRuns(offset(s.core, e), s).forEach(function (run) { for (var i = 0; i < run.length - 1; i++) { var p1 = run[i], p2 = run[i + 1], L = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]); if (L < .05) continue; rbox(g, { cx: (p1[0] + p2[0]) / 2, cy: (p1[1] + p2[1]) / 2, ux: (p2[0] - p1[0]) / L, uy: (p2[1] - p1[1]) / L }, -L / 2 - .02, L / 2 + .02, -.12, .12, 0, .16, rgb('#c9c4b8')); } }); }); });   /* granite kerbs standing 15 cm proud of the road, stopping where the junction starts */   // granite kerbs
     segs.forEach(function (s) { if (s.r.k === 'service' || s.core.length < 2 || s.meas) return;   // a measured road gets its real lines, below
       var own = function (pts, f) { ownRuns(pts, s).forEach(f); };
       if (!s.r.o) { own(offset(s.core, s.yc + .12), function (r) { ribbon(g, r, .12, .1, yel); }); own(offset(s.core, s.yc - .12), function (r) { ribbon(g, r, .12, .1, yel); }); for (var i = 1; i < s.nf; i++) own(offset(s.core, s.yc + i * s.lw + .2), function (r) { dashes(g, r, .1, wht, 3, 5); }); for (i = 1; i < s.nb; i++) own(offset(s.core, s.yc - i * s.lw - .2), function (r) { dashes(g, r, .1, wht, 3, 5); }); }
