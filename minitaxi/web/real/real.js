@@ -533,7 +533,7 @@
   }
 
   // ---------- the world ----------
-  var scene, cam, ren, carMesh, taxiMesh, lightMs = [], sun;
+  var scene, cam, ren, carMesh, taxiMesh, lightMs = [], sun, hemi, nightMats = [], NM = {};
   function rgb(h) { var c = new THR.Color(h); return [c.r, c.g, c.b]; }
   function GB() { this.p = []; this.c = []; this.n = []; this.u = []; }
   GB.prototype.tri = function (a, b, c, col, n, uv) { this.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); for (var i = 0; i < 3; i++) { this.c.push(col[0], col[1], col[2]); this.n.push(n[0], n[1], n[2]); } if (uv) this.u.push(uv[0], uv[1], uv[2], uv[3], uv[4], uv[5]); else this.u.push(0, 0, 0, 0, 0, 0); };
@@ -562,6 +562,15 @@
      two-storey gate tower (Encyclopedia of Korean Culture; restored 2010 to its 1865 form). */
   /* facade tiles, one bay (3.6 m) by one storey (3.3 m) each, 64 px: frames, the shadow under each lintel, sills, mullions,
      the floor slab's line, a pale streak of sky in the glass - drawn white so the building's own colour tints the wall */
+  /* facades for night: a 4 x 4 block of bays drawn from the tile (shop signs varying), and beside it the same block with
+     only the windows that have a light on - about two in five, more in shops - for the material's emissive map. As the
+     sun goes down the lit ones glow (light(), below) */
+  var WIN = { office: [9, 17, 46, 27, .4], glass: [2, 2, 60, 46, .5], apt: [6, 12, 52, 30, .45], brick: [16, 18, 32, 24, .4], shop: [3, 19, 58, 42, .9], stone: [22, 8, 20, 52, .25] };
+  function facadeSet(kind) { var a = document.createElement('canvas'), e = document.createElement('canvas'); a.width = a.height = e.width = e.height = 256; var ax = a.getContext('2d'), ex = e.getContext('2d'), one = document.createElement('canvas'); one.width = one.height = 64;
+    ex.fillStyle = '#000'; ex.fillRect(0, 0, 256, 256); var w = WIN[kind] || WIN.office;
+    for (var i = 0; i < 4; i++) for (var j = 0; j < 4; j++) { var ox = one.getContext('2d'); ox.clearRect(0, 0, 64, 64); TEX[kind](ox); ax.drawImage(one, i * 64, j * 64);
+      if (Math.random() < w[4]) { var warm = ['#ffd58a', '#ffe7b0', '#fff3d8', '#cfe3ff'][(Math.random() * 4) | 0]; ex.fillStyle = warm; ex.fillRect(i * 64 + w[0], j * 64 + w[1], w[2], w[3]); ex.fillStyle = 'rgba(0,0,0,.45)'; if (Math.random() < .4) ex.fillRect(i * 64 + w[0], j * 64 + w[1], w[2], w[3] * .45); } }
+    var mk = function (c) { var t = new THR.CanvasTexture(c); t.wrapS = t.wrapT = THR.RepeatWrapping; t.magFilter = THR.NearestFilter; t.anisotropy = 8; t.repeat.set(.25, .25); return t; }; return { map: mk(a), em: mk(e) }; }
   function tile(paint) { var c = document.createElement('canvas'); c.width = 64; c.height = 64; var x = c.getContext('2d'); paint(x); var t = new THR.CanvasTexture(c); t.wrapS = t.wrapT = THR.RepeatWrapping; t.magFilter = THR.NearestFilter; t.anisotropy = 8; return t; }
   var pane = function (x, X, Y, W, H, top, bot) { var gr = x.createLinearGradient(X, Y, X + W * .4, Y + H); gr.addColorStop(0, top); gr.addColorStop(1, bot); x.fillStyle = gr; x.fillRect(X, Y, W, H); x.fillStyle = 'rgba(255,255,255,.18)'; x.beginPath(); x.moveTo(X + W * .15, Y + H); x.lineTo(X + W * .35, Y); x.lineTo(X + W * .45, Y); x.lineTo(X + W * .25, Y + H); x.fill(); };
   var TEX = {
@@ -664,7 +673,7 @@
     });
     var aoTex = (function () { var c = document.createElement('canvas'); c.width = 4; c.height = 64; var x = c.getContext('2d'), gr = x.createLinearGradient(0, 0, 0, 64); gr.addColorStop(0, 'rgba(0,0,0,.42)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 4, 64); return new THR.CanvasTexture(c); })();
     var aoM = new THR.Mesh(aog.geo(), new THR.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false, side: THR.DoubleSide })); aoM.renderOrder = 1; scene.add(aoM);
-    Object.keys(gs).forEach(function (k) { if (!gs[k].p.length) return; var bm2 = new THR.Mesh(gs[k].geo(), new THR.MeshLambertMaterial({ vertexColors: true, map: tile(TEX[k]), side: THR.DoubleSide })); bm2.castShadow = bm2.receiveShadow = true; scene.add(bm2); });
+    Object.keys(gs).forEach(function (k) { if (!gs[k].p.length) return; var fs2 = facadeSet(k), fm = new THR.MeshLambertMaterial({ vertexColors: true, map: fs2.map, emissiveMap: fs2.em, emissive: 0xffffff, emissiveIntensity: 0, side: THR.DoubleSide }); nightMats.push(fm); var bm2 = new THR.Mesh(gs[k].geo(), fm); bm2.castShadow = bm2.receiveShadow = true; scene.add(bm2); });
     [rf, trad].forEach(function (gg) { var m5 = new THR.Mesh(gg.geo(), new THR.MeshLambertMaterial({ vertexColors: true, side: THR.DoubleSide })); m5.castShadow = m5.receiveShadow = true; scene.add(m5); });
     // walls: the palace's (granite below, ochre plaster, a tiled cap) near its halls, plain ones elsewhere
     var wg = new GB(); D.walls.forEach(function (w) { var mid = w[Math.floor(w.length / 2)], pal2 = tradAt.some(function (t) { return Math.hypot(t[0] - mid[0], t[1] - mid[1]) < 70; });
@@ -678,11 +687,21 @@
     /* and the avenues' street trees (ginkgoes, the commonest in Seoul) every 8 m on both footways - Korean practice is one row 6-8 m apart - with a lamp in every fourth place, where there is room */
     var allT = D.trees.slice(), lampsAt = []; segs.forEach(function (s) { if (!/primary|secondary|tertiary/.test(s.r.k) || s.len < 30) return; var c = cumOf(s.pts);
       for (var d = 8; d < s.len - 8; d += 8) { var p0 = cut(s.pts, d, d + .01)[0], dd = dirAt(cut(s.pts, Math.max(0, d - 1), Math.min(s.len, d + 1)), false); [1, -1].forEach(function (sg) { var pw = Math.max(1.5, Math.min(3, (s.clear || 16) - s.w / 2)), e = s.w / 2 + Math.max(.9, pw * .45), x = p0[0] - dd[1] * e * sg, y = p0[1] + dd[0] * e * sg; if ([[0, 0], [.6, 0], [-.6, 0], [0, .6], [0, -.6]].some(function (o) { return ground(x + o[0], y + o[1]) !== 255; })) return;   /* in the footway, a little nearer the kerb than the buildings */   /* on open footway only: not on a road, a junction or in a building */  if ((d / 8 | 0) % 4 === 2) lampsAt.push([x, y, Math.atan2(dd[1] * sg, -dd[0] * sg)]); else allT.push([x, y]); }); } });
-    var tm = new THR.InstancedMesh(tg.geo(), new THR.MeshLambertMaterial({ vertexColors: true }), allT.length); tm.castShadow = true;
+    /* the crowns sway in the wind, more in the rain; the trunk's foot stays put (as in the game) */
+    var treeMat = new THR.MeshLambertMaterial({ vertexColors: true }); NM.wind = { value: 0 }; NM.gust = { value: 0 }; treeMat.onBeforeCompile = function (sh) { sh.uniforms.uTime = NM.wind; sh.uniforms.uGust = NM.gust;
+      sh.vertexShader = 'uniform float uTime; uniform float uGust;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n float sw = max(0., position.y - 2.6) * (.03 + .05 * uGust); vec3 ip = vec3(instanceMatrix[3][0], 0., instanceMatrix[3][2]);\n transformed.x += sin(uTime * 1.6 + ip.x * .23 + ip.z * .11) * sw; transformed.z += cos(uTime * 1.2 + ip.z * .19) * sw * .6;'); };
+    var tm = new THR.InstancedMesh(tg.geo(), treeMat, allT.length); tm.castShadow = true;
     var pit = new GB(); allT.slice(D.trees.length).forEach(function (t) { var R = { cx: t[0], cy: t[1], ux: 1, uy: 0 }; rbox(pit, R, -.65, .65, -.65, .65, .05, .075, rgb('#4b4740')); rbox(pit, R, -.6, .6, -.6, .6, .075, .08, rgb('#3a3732')); }); scene.add(new THR.Mesh(pit.geo(), new THR.MeshLambertMaterial({ vertexColors: true })));   /* each street tree in its cast-iron grate */
     allT.forEach(function (t, i) { var sc = .8 + ((i * 7) % 5) * .1; q4.setFromAxisAngle(up4, i); m4.compose(new THR.Vector3(t[0], 0, t[1]), q4, new THR.Vector3(sc, sc, sc)); tm.setMatrixAt(i, m4); }); scene.add(tm);
     var lg = new GB(), lR = { cx: 0, cy: 0, ux: 1, uy: 0 }; rbox(lg, lR, -.1, .1, -.1, .1, 0, 8, rgb('#5a6068')); rbox(lg, lR, -.08, .08, -2, .1, 7.8, 8, rgb('#5a6068')); rbox(lg, lR, -.22, .22, -2.4, -1.6, 7.6, 7.85, rgb('#e8e4d6'));
     var lmI = new THR.InstancedMesh(lg.geo(), new THR.MeshLambertMaterial({ vertexColors: true }), Math.max(1, lampsAt.length)); lampsAt.forEach(function (l, i) { q4.setFromAxisAngle(up4, l[2]); m4.compose(new THR.Vector3(l[0], 0, l[1]), q4, new THR.Vector3(1, 1, 1)); lmI.setMatrixAt(i, m4); }); lmI.count = lampsAt.length; lmI.castShadow = true; scene.add(lmI);
+    /* at night the lamp heads glow and each throws a warm pool on the street under it (no real light: dozens would be too
+       much for a phone) - brighter on a wet road */
+    if (lampsAt.length) { var hg = new GB(); rbox(hg, { cx: 0, cy: 0, ux: 1, uy: 0 }, -.2, .2, -2.35, -1.65, 7.55, 7.62, [1, 1, 1]); NM.head = new THR.MeshBasicMaterial({ color: 0x8a8a80 }); var lhI = new THR.InstancedMesh(hg.geo(), NM.head, lampsAt.length);
+      var gc = document.createElement('canvas'); gc.width = gc.height = 64; var gx = gc.getContext('2d'), gr = gx.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.5, 'rgba(255,255,255,.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); gx.fillStyle = gr; gx.fillRect(0, 0, 64, 64);
+      var pg3 = new THR.PlaneGeometry(12, 12); pg3.rotateX(-Math.PI / 2); pg3.translate(0, .12, -2);
+      NM.pool = new THR.MeshBasicMaterial({ map: new THR.CanvasTexture(gc), color: 0xffd9a0, transparent: true, opacity: 0, blending: THR.AdditiveBlending, depthWrite: false });
+      var plI = new THR.InstancedMesh(pg3, NM.pool, lampsAt.length); lampsAt.forEach(function (l, i) { lmI.getMatrixAt(i, m4); lhI.setMatrixAt(i, m4); plI.setMatrixAt(i, m4); }); plI.renderOrder = 2; scene.add(lhI); scene.add(plI); }
     // statues: Admiral Yi Sun-sin (17 m with its plinth), King Sejong seated (6.2 m on a 4.2 m base), the Hammering Man (22 m)
     var sg = new GB(); D.monu.forEach(function (m) { var R = { cx: m.x, cy: m.y, ux: 1, uy: 0 }, stone = rgb('#d9d4c8'), bronze = rgb('#3d4a3e');
       if (/이순신/.test(m.nm)) { rbox(sg, R, -3, 3, -3, 3, 0, 2, stone); rbox(sg, R, -2, 2, -2, 2, 2, 10.5, stone); rbox(sg, R, -.9, .9, -.7, .7, 10.5, 15, bronze); rbox(sg, R, -.45, .45, -.45, .45, 15, 16.2, bronze); rbox(sg, R, .9, 1.2, -.2, .2, 11, 15.5, rgb('#2a302b')); }
@@ -695,10 +714,11 @@
   function build() {
     scene = new THR.Scene(); scene.background = new THR.Color(0xa9cde8); scene.fog = new THR.Fog(0xc3d6e6, 180, 950);   /* a light haze: the far blocks fade, as they do in a city's air */
     /* a sky dome: deep blue overhead fading to a pale haze at the horizon, as over Seoul on a clear day */
-    var sg2 = new THR.SphereGeometry(2400, 24, 12), cols = [], top = new THR.Color(0x4f8fd6), hor = new THR.Color(0xc9dff0); for (var i = 0; i < sg2.attributes.position.count; i++) { var yy = sg2.attributes.position.getY(i) / 2400, c3 = hor.clone().lerp(top, Math.max(0, Math.min(1, yy * 2.2))); cols.push(c3.r, c3.g, c3.b); }
-    sg2.setAttribute('color', new THR.Float32BufferAttribute(cols, 3)); var sky = new THR.Mesh(sg2, new THR.MeshBasicMaterial({ vertexColors: true, side: THR.BackSide, fog: false, depthWrite: false })); sky.renderOrder = -1; RR.sky = sky;
+    var sky = new THR.Mesh(new THR.SphereGeometry(2400, 24, 12), new THR.ShaderMaterial({ side: THR.BackSide, depthWrite: false, fog: false, uniforms: { top: { value: new THR.Color(0x4f8fd6) }, hz: { value: new THR.Color(0xc9dff0) } },
+      vertexShader: 'varying float h; void main() { h = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: 'uniform vec3 top, hz; varying float h; void main() { float k = smoothstep(0., .5, h); gl_FragColor = vec4(mix(hz, top, k), 1.); }' })); sky.renderOrder = -1; RR.sky = sky;   /* the sky: deep overhead, the haze colour at the horizon; both change with the hour (light(), below) */
     cam = new THR.PerspectiveCamera(60, innerWidth / innerHeight, .3, 3000); ren = new THR.WebGLRenderer({ antialias: true }); ren.setPixelRatio(Math.min(2, devicePixelRatio || 1)); ren.setSize(innerWidth, innerHeight); document.body.insertBefore(ren.domElement, document.body.firstChild);
-    scene.add(sky); scene.add(new THR.HemisphereLight(0xdcecff, 0x6f6a58, .72)); sun = new THR.DirectionalLight(0xfff2dc, .85); sun.position.set(-120, 200, 90); scene.add(sun); scene.add(sun.target);
+    scene.add(sky); hemi = new THR.HemisphereLight(0xdcecff, 0x6f6a58, .72); scene.add(hemi); sun = new THR.DirectionalLight(0xfff2dc, .85); sun.position.set(-120, 200, 90); scene.add(sun); scene.add(sun.target);
     /* sun shadows in a 240 m square round the taxi (moved with it), 2048 texels: buildings on the street, cars on the road */
     ren.shadowMap.enabled = true; ren.shadowMap.type = THR.PCFSoftShadowMap; sun.castShadow = true; var sc2 = sun.shadow.camera; sc2.left = -120; sc2.right = 120; sc2.top = 120; sc2.bottom = -120; sc2.near = 10; sc2.far = 600; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .4;
     var g = new GB(), grass = rgb('#93ad6e'), walk = rgb('#b9b8b3'), asph = rgb('#4a4d53'), yel = rgb('#f2c230'), wht = rgb('#eeeeee');
@@ -786,7 +806,7 @@
       blocks: grain(function (x) { x.fillStyle = '#a9a9a9'; x.fillRect(0, 0, 128, 128); for (var i = 0; i < 4; i++) for (var j = 0; j < 4; j++) { var v = 236 + (rnd(i * 4 + j) * 18 | 0); x.fillStyle = 'rgb(' + v + ',' + v + ',' + (v - 3) + ')'; x.fillRect(i * 32 + 1, j * 32 + 1, 30, 30); } }),
       slabs: grain(function (x) { x.fillStyle = '#b4b2ac'; x.fillRect(0, 0, 128, 128); for (var i = 0; i < 2; i++) for (var j = 0; j < 2; j++) { var v = 232 + (rnd(i * 2 + j + 9) * 20 | 0); x.fillStyle = 'rgb(' + v + ',' + v + ',' + (v - 4) + ')'; x.fillRect(i * 64 + 1, j * 64 + 1, 62, 62); } }),
       grass: grain(function (x) { x.fillStyle = '#f0f0f0'; x.fillRect(0, 0, 128, 128); for (var i = 0; i < 2200; i++) { var v = 205 + rnd(i + 5) * 50 | 0; x.fillStyle = 'rgb(' + (v - 10) + ',' + v + ',' + (v - 20) + ')'; x.fillRect(rnd(i + .1) * 128 | 0, rnd(i + .2) * 128 | 0, 1, 2); } }) };
-    worldMesh(take([asph]), TX.asphalt, 6); worldMesh(take([walk]), TX.blocks, 1.2); worldMesh(take([pavedC]), TX.slabs, 1.2); worldMesh(take([lawn, rgb('#8fae6a')]), TX.grass, 4);
+    NM.road = worldMesh(take([asph]), TX.asphalt, 6).material; worldMesh(take([walk]), TX.blocks, 1.2); worldMesh(take([pavedC]), TX.slabs, 1.2); worldMesh(take([lawn, rgb('#8fae6a')]), TX.grass, 4);
     var gm = new THR.Mesh(g.geo(), new THR.MeshLambertMaterial({ vertexColors: true })); gm.receiveShadow = true; scene.add(gm);
     /* the stream's channel: granite walls down from the street, the yellow-earth walkway, the low wall, the stream bed,
        the water (its ripples drifting downstream, east), stepping stones across every 60 m or so, a railing along the top,
@@ -812,7 +832,7 @@
       // the water, 0.4 m deep, its ripples drifting east with the current
       var wg2 = new GB(); chans.forEach(function (ch) { poly(wg2, ch.low, -DEEP - LOW + .4, rgb('#ffffff')); }); wg2.u = []; for (var i3 = 0; i3 < wg2.p.length; i3 += 3) wg2.u.push(wg2.p[i3] / 6, wg2.p[i3 + 2] / 6);
       var wtex = grain(function (x) { x.fillStyle = '#3e6a6c'; x.fillRect(0, 0, 128, 128); for (var i = 0; i < 260; i++) { x.fillStyle = 'rgba(200,225,225,' + (.1 + rnd(i) * .3) + ')'; x.fillRect(rnd(i + .4) * 128 | 0, rnd(i + .8) * 128 | 0, 4 + (rnd(i + .2) * 10 | 0), 1); } });
-      RR.waterTex = wtex; var wm2 = new THR.Mesh(wg2.geo(), new THR.MeshLambertMaterial({ map: wtex, transparent: true, opacity: .88 })); wm2.receiveShadow = true; scene.add(wm2); }
+      RR.waterTex = wtex; var wm2 = new THR.Mesh(wg2.geo(), new THR.MeshLambertMaterial({ map: wtex, transparent: true, opacity: .88 })); RR.waterMat = wm2.material; wm2.receiveShadow = true; scene.add(wm2); }
     buildPlaces();
     // signal heads: one per road coming into a signal, over the outermost lane, lit by its phase
     var mats = { G: new THR.MeshBasicMaterial({ color: 0x3cff78 }), Y: new THR.MeshBasicMaterial({ color: 0xffc21a }), R: new THR.MeshBasicMaterial({ color: 0xff3a2a }), A: new THR.MeshBasicMaterial({ color: 0x3cff78 }), off: new THR.MeshBasicMaterial({ color: 0x262626 }) }, pole = new THR.MeshLambertMaterial({ color: 0x4a5058 }), done = new Set();
@@ -843,7 +863,35 @@
   var cgrid = {};
   RR.step = function (dt) { T += dt; links.forEach(function (k) { k.res = 0; }); cars.forEach(function (c) { if (c.p.kind === 'link') c.p.res++; else if (c.go && c.next) c.next.res++; }); taxiStep(dt); cgrid = {}; cars.forEach(function (c) { if (!c.q) return; var k = Math.floor(c.q.x / 12) + ',' + Math.floor(c.q.y / 12); (cgrid[k] = cgrid[k] || []).push(c); }); for (var i = 0; i < cars.length; i++) { carStep(cars[i], dt); cars[i].q = posOn(cars[i].p, cars[i].s); } cars.forEach(function (c) { c.q = posOn(c.p, c.s); }); };
   RR.sim = function (sec) { for (var i = 0; i < sec * 60; i++) RR.step(1 / 60); };
-  function frame(now) { requestAnimationFrame(frame); var dt = Math.min(.05, (now - (last || now)) / 1000); last = now; if (RR.waterTex) RR.waterTex.offset.x -= dt * .05; if (!RR.paused) RR.step(dt);
+  /* ---------- the hour and the weather (as the game's world3d.js) ----------
+     The clock runs a minute of the day each second, from the phone's own time; the 시간 button holds it at noon, dusk or
+     night instead, the 날씨 button brings rain. light() sets sky, haze, sun and fill from the hour; at night the lit
+     windows, the lamp pools and the cars' beams fade in; rain greys the sky, brings the haze in, darkens the wet road */
+  var d0 = new Date(); RR.clock = d0.getHours() * 60 + d0.getMinutes(); RR.hold = null; RR.rain = 0; RR.rainTo = 0;
+  function nightK(clock) { var h = (clock / 60) % 24; return h < 5 ? 1 : h < 6.5 ? 1 - (h - 5) / 1.5 : h < 18.5 ? 0 : h < 20 ? (h - 18.5) / 1.5 : 1; }
+  var skyDay = new THR.Color(0xb9d4ea), skyDusk = new THR.Color(0xe8a070), skyNight = new THR.Color(0x0d1428), tmpC = new THR.Color();
+  function light() { var clock = RR.hold != null ? RR.hold : RR.clock, nk = nightK(clock), h = (clock / 60) % 24, dusk = Math.max(0, 1 - Math.abs(h - 19) / 1.3) + Math.max(0, 1 - Math.abs(h - 5.8) / 1.1), rn = RR.rain;
+    tmpC.copy(skyDay).lerp(skyNight, nk).lerp(skyDusk, Math.min(.6, dusk * .6)); var grey = new THR.Color(nk > .5 ? 0x101318 : 0x7d8590); if (rn > 0) tmpC.lerp(grey, rn * .65);
+    scene.background = tmpC.clone(); scene.fog.color.copy(tmpC); RR.sky.material.uniforms.hz.value.copy(tmpC); RR.sky.material.uniforms.top.value.setRGB(.31, .56, .84).lerp(new THR.Color(0x050914), nk).lerp(grey, rn * .6);
+    hemi.intensity = (.72 - nk * .48) * (1 - rn * .2); sun.intensity = (.85 * (1 - nk) + .04) * (1 - rn * .65); sun.color.setHex(dusk > .2 ? 0xffc890 : 0xfff2dc);
+    var ang = ((h - 6) / 12) * Math.PI; RR.sunOff = [Math.cos(ang) * -150, 60 + Math.max(0, Math.sin(ang)) * 160, 90];
+    scene.fog.near = 180 - rn * 120; scene.fog.far = 950 - rn * 600;
+    nightMats.forEach(function (m) { m.emissiveIntensity = nk * 1.05; });
+    var glow = Math.max(0, (nk - .25) / .75); if (NM.pool) NM.pool.opacity = glow * (.6 + rn * .4); if (NM.head) NM.head.color.setHex(nk > .3 ? 0xfff0b8 : 0x8a8a80);
+    if (MT.beamMat) { MT.beamMat.opacity = glow * (.5 + rn * .3); MT.glareMat.opacity = glow * .95; MT.tailMat.opacity = glow * .75; }
+    if (NM.road) { var wet = 1 - rn * .38; NM.road.color.setRGB(wet, wet, wet * (1 + rn * .06)); }
+    if (RR.waterMat) RR.waterMat.color.setRGB(1 - nk * .7, 1 - nk * .7, 1 - nk * .6); }
+  var rainL = null, RN = 1600, RB = [60, 30, 60];
+  function updRain(dt) { var rn = RR.rain;
+    if (!rainL) { var pos = new Float32Array(RN * 6); for (var i = 0; i < RN; i++) { var x = Math.random() * RB[0], y = Math.random() * RB[1], z = Math.random() * RB[2]; pos.set([x, y, z, x - .1, y + .9, z], i * 6); }
+      var g = new THR.BufferGeometry(); g.setAttribute('position', new THR.BufferAttribute(pos, 3)); rainL = new THR.LineSegments(g, new THR.LineBasicMaterial({ color: 0xc8d4e0, transparent: true, opacity: 0, fog: false, depthWrite: false })); rainL.frustumCulled = false; scene.add(rainL); }
+    rainL.visible = rn > .03; if (!rainL.visible) return; rainL.material.opacity = .25 + rn * .4;
+    var a = rainL.geometry.attributes.position.array, fall = 26 * dt, n = Math.floor(RN * rn);
+    for (var k = 0; k < RN; k++) { var o = k * 6; if (k >= n) { a[o + 1] = a[o + 4] = -999; continue; } if (a[o + 1] < -50) { a[o + 1] = Math.random() * RB[1]; a[o + 4] = a[o + 1] + .9; }
+      a[o + 1] -= fall; a[o + 4] -= fall; a[o] -= fall * .08; a[o + 3] -= fall * .08; if (a[o + 1] < 0) { a[o + 1] += RB[1]; a[o + 4] += RB[1]; } if (a[o] < 0) { a[o] += RB[0]; a[o + 3] += RB[0]; } }
+    rainL.geometry.attributes.position.needsUpdate = true; rainL.position.set(cam.position.x - RB[0] / 2, cam.position.y - RB[1] * .6, cam.position.z - RB[2] / 2); }
+  RR.setTime = function (m) { RR.hold = m; light(); }; RR.setRain = function (r) { RR.rainTo = r; RR.rain = r; light(); updRain(0); };
+  function frame(now) { requestAnimationFrame(frame); var dt = Math.min(.05, (now - (last || now)) / 1000); last = now; if (RR.waterTex) RR.waterTex.offset.x -= dt * .05; RR.clock = (RR.clock + dt) % 1440; RR.rain += Math.max(-dt * .2, Math.min(dt * .2, RR.rainTo - RR.rain)); if (NM.wind) { NM.wind.value += dt; NM.gust.value = .3 + RR.rain * .7; } if (scene) { light(); updRain(dt); } if (!RR.paused) RR.step(dt);
     var zero = new THR.Vector3(0, 0, 0), cpos = cam.position;
     cars.forEach(function (c, k) { var q = c.q || posOn(c.p, c.s), near = Math.hypot(q.x - cpos.x, q.y - cpos.z) < 140;
       if (near && !c.m) { c.m = MT.carModel(c.kind, c.col, c.body); if (c.m.children.length > 2) c.m.children[c.m.children.length - 1].visible = false; scene.add(c.m); }
@@ -851,7 +899,7 @@
       if (c.m) { c.m.position.set(q.x, 0, q.y); c.m.rotation.y = Math.atan2(-q.hx, -q.hy); mt.compose(zero, qt.identity(), zero); }
       else { qt.setFromAxisAngle(up, Math.atan2(q.hx, q.hy)); mt.compose(new THR.Vector3(q.x, 0, q.y), qt, new THR.Vector3((c.wd || 1.86) / 1.8, c.kind === 'bus' ? 2 : 1, lenOf(c) / 4.5)); }   /* the far box the car's own size (it is drawn 1.8 x 4.5 m) */ carMesh.setMatrixAt(k, mt); }); carMesh.count = cars.length; carMesh.instanceMatrix.needsUpdate = true;
     taxiMesh.visible = camMode === 'chase'; taxiMesh.position.set(taxi.x, 0, taxi.y); taxiMesh.rotation.y = Math.atan2(-Math.sin(taxi.a), Math.cos(taxi.a));
-    sun.position.set(taxi.x - 120, 200, taxi.y + 90); sun.target.position.set(taxi.x, 0, taxi.y); if (RR.sky) RR.sky.position.set(cpos.x, 0, cpos.z);
+    var so = RR.sunOff || [-120, 200, 90]; sun.position.set(taxi.x + so[0], so[1], taxi.y + so[2]); sun.target.position.set(taxi.x, 0, taxi.y); if (RR.sky) RR.sky.position.set(cpos.x, 0, cpos.z);
     lightMs.forEach(function (l) { var st = lightFor(l.L, l.t, T); l.m.material = l.t === -1 ? (st === 'G' ? RR.lightMats.A : st === 'Y' ? RR.lightMats.Y : RR.lightMats.off) : RR.lightMats[st]; });
     var hx = Math.sin(taxi.a), hy = -Math.cos(taxi.a);
     if (camMode === 'free' && freeP) { cam.position.set(freeP[0][0], freeP[0][1], freeP[0][2]); cam.lookAt(freeP[1][0], freeP[1][1], freeP[1][2]); }
@@ -885,6 +933,8 @@
   (function tick() { requestAnimationFrame(tick); if (wid == null && rot) rot -= Math.sign(rot) * Math.min(Math.abs(rot), 8 + Math.abs(t.v) * .6);
     var kb = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0); t.steer = rot ? Math.sign(rot) * Math.pow(Math.abs(rot) / 360, 1.6) : kb * .6;
     t.gas = keys.ArrowUp ? 1 : pd.gas; t.brake = keys.ArrowDown ? 1 : pd.brake; $('wg').setAttribute('transform', 'rotate(' + rot.toFixed(1) + ')'); })();
+  var TODS = [[null, '시간: 지금'], [12 * 60, '시간: 낮'], [19 * 60, '시간: 노을'], [22.5 * 60, '시간: 밤']], todI = 0; $('tod').addEventListener('click', function () { todI = (todI + 1) % TODS.length; RR.hold = TODS[todI][0]; $('tod').textContent = TODS[todI][1]; });
+  $('wx').addEventListener('click', function () { RR.rainTo = RR.rainTo > .5 ? 0 : 1; $('wx').textContent = RR.rainTo > .5 ? '날씨: 비' : '날씨: 맑음'; });
   var cm = 'chase'; $('cam').addEventListener('click', function () { cm = cm === 'chase' ? 'cab' : 'chase'; RR.setCam(cm); $('cam').textContent = cm === 'chase' ? '운전석' : '뒤에서'; });
   window.SV = { back: function () { location.href = 'index.html'; return true; } }; $('back').addEventListener('click', function () { SV.back(); });
 })();

@@ -10,7 +10,7 @@
   #credit { left: 50%; transform: translateX(-50%); bottom: 4px; font-size: 10px; padding: 1px 6px; border: none; background: rgba(0, 0, 0, .35); }
   #toast { left: 50%; top: 60px; transform: translateX(-50%); transition: opacity .3s; opacity: 0; }
   .btn { position: fixed; border: 2px solid rgba(255, 255, 255, .4); background: rgba(20, 22, 28, .55); color: #fff; border-radius: 8px; font: inherit; font-size: 13px; padding: 6px 10px; touch-action: none; }
-  #back { right: calc(10px + env(safe-area-inset-right)); top: 8px; } #cam { right: calc(10px + env(safe-area-inset-right)); top: 50px; }
+  #back { right: calc(10px + env(safe-area-inset-right)); top: 8px; } #cam { right: calc(10px + env(safe-area-inset-right)); top: 50px; } #tod { right: calc(10px + env(safe-area-inset-right)); top: 92px; } #wx { right: calc(10px + env(safe-area-inset-right)); top: 134px; }
   #wheel { position: fixed; left: calc(8px + env(safe-area-inset-left)); bottom: 6px; width: 160px; height: 160px; touch-action: none; }
   .pedal { position: fixed; bottom: 14px; border-radius: 8px; background: #1d1f24; border: 3px solid #8a8f99; background-image: repeating-linear-gradient(0deg, #1d1f24 0 6px, #3a3d45 6px 9px); touch-action: none; }
   #gas { right: calc(14px + env(safe-area-inset-right)); width: 64px; height: 140px; } #brake { right: calc(96px + env(safe-area-inset-right)); width: 100px; height: 96px; }
@@ -19,7 +19,7 @@
 <div id="info" class="chip"><b id="spd">0 km/h</b><span id="road">-</span> · 실제 도로 시험 (광화문~시청)</div>
 <div id="toast" class="chip"></div>
 <div id="credit" class="chip">지도 © OpenStreetMap 기여자 (ODbL) · 노면 화살표: 서울특별시 (공공누리 1유형) · 실제 크기</div>
-<button id="back" class="btn">← 게임으로</button><button id="cam" class="btn">운전석</button>
+<button id="back" class="btn">← 게임으로</button><button id="cam" class="btn">운전석</button><button id="tod" class="btn">시간: 지금</button><button id="wx" class="btn">날씨: 맑음</button>
 <svg id="wheel" viewBox="-60 -60 120 120"><g id="wg"><circle r="51" fill="none" stroke="#2b2e36" stroke-width="12"/><circle r="56.5" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="1.5"/>
   <path d="M-45-3H-16M16-3H45M-7 12L-12 45M7 12L12 45" stroke="#2b2e36" stroke-width="11"/><circle r="19" fill="#20232a" stroke="#565c6a" stroke-width="3"/><rect x="-4" y="-58" width="8" height="13" fill="#f2c230"/></g></svg>
 <div id="brake" class="pedal"><span>브레이크·후진</span></div><div id="gas" class="pedal"><span>가속</span></div>
