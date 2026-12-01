@@ -65,7 +65,7 @@
   Object.keys(deg).forEach(function (k) { var root = find(+k); var J = JS[root]; if (!J) { J = JS[root] = { id: junctions.length, nodes: [], in: [], out: [], links: [] }; junctions.push(J); } J.nodes.push(+k); });
   var JOf = function (n) { return JS[find(n)]; };
   junctions.forEach(function (J) { var x = 0, y = 0; J.nodes.forEach(function (n) { x += P[n][0]; y += P[n][1]; }); J.c = [x / J.nodes.length, y / J.nodes.length]; J.r = 0; J.nodes.forEach(function (n) { J.r = Math.max(J.r, len2(J.c, P[n])); }); J.dead = J.nodes.length === 1 && deg[J.nodes[0]] === 1; });
-  segs = segs.filter(function (s) { s.A = JOf(s.a); s.B = JOf(s.b); return s.A !== s.B; });
+  var innerSegs = []; segs = segs.filter(function (s) { s.A = JOf(s.a); s.B = JOf(s.b); if (s.A === s.B) innerSegs.push(s); return s.A !== s.B; });
   segs.forEach(function (s, i) { s.id = i; });
   segs.forEach(function (s) { [s.A, s.B].forEach(function (J) { J.wmax = Math.max(J.wmax || 0, s.w); }); });
   junctions.forEach(function (J) { J.r = J.dead ? 0 : J.r + (J.wmax || 6) * .55 + 1; });
@@ -74,12 +74,26 @@
   var again = false; segs.forEach(function (s) { if (s.A !== s.B && !s.A.dead && !s.B.dead && s.len < s.A.r + s.B.r + 8) { if (join(s.A.nodes[0], s.B.nodes[0], 24)) again = true; } });
   if (again) { var JS2 = {}, js2 = []; junctions.forEach(function (J) { var root = find(J.nodes[0]), K = JS2[root]; if (!K) { K = JS2[root] = { id: js2.length, nodes: [], in: [], out: [], links: [] }; js2.push(K); } K.nodes = K.nodes.concat(J.nodes); });
     junctions = js2; JS = JS2; junctions.forEach(function (J) { var x = 0, y = 0; J.nodes.forEach(function (n) { x += P[n][0]; y += P[n][1]; }); J.c = [x / J.nodes.length, y / J.nodes.length]; J.r = 0; J.nodes.forEach(function (n) { J.r = Math.max(J.r, len2(J.c, P[n])); }); J.dead = J.nodes.length === 1 && deg[J.nodes[0]] === 1; });
-    segs = segs.filter(function (s) { s.A = JOf(s.a); s.B = JOf(s.b); return s.A !== s.B; }); segs.forEach(function (s, i) { s.id = i; [s.A, s.B].forEach(function (J) { J.wmax = Math.max(J.wmax || 0, s.w); }); });
+    segs = segs.filter(function (s) { s.A = JOf(s.a); s.B = JOf(s.b); if (s.A === s.B) innerSegs.push(s); return s.A !== s.B; }); segs.forEach(function (s, i) { s.id = i; [s.A, s.B].forEach(function (J) { J.wmax = Math.max(J.wmax || 0, s.w); }); });
     junctions.forEach(function (J) { J.r = J.dead ? 0 : J.r + (J.wmax || 6) * .55 + 1; }); }
   junctions.forEach(function (J) { J.sig = D.sig.some(function (n) { return len2(P[n], J.c) < J.r + 14; }) && !J.dead && J.nodes.length + 0 >= 1; });
+  /* how far back from a junction a road's lanes stop: until both its edges are clear of every road crossing it there
+     (that road's half width and a metre), so the stop line sits at the crossing road's kerb as it does on the street -
+     not a fixed radius from the junction's middle, which on a junction made of several close nodes cut the lanes short
+     tens of metres before it. Only the road carrying straight on across the junction does not count (a road
+     merging at a slant does, or the two would overlap). Never past the old radius, never under 3 m, never over 40% of the road */
+  var nearJ = {}; segs.concat(innerSegs).forEach(function (o) { [JOf(o.a), JOf(o.b)].forEach(function (J) { if (J && (nearJ[J.id] = nearJ[J.id] || []).indexOf(o) < 0) nearJ[J.id].push(o); }); });
+  function distLine(x, y, pts) { var b = 1e9; for (var i = 1; i < pts.length; i++) { var p = pts[i - 1], q = pts[i], dx = q[0] - p[0], dy = q[1] - p[1], l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / l2)), ex = p[0] + dx * t - x, ey = p[1] + dy * t - y; b = Math.min(b, ex * ex + ey * ey); } return Math.sqrt(b); }
+  function trimAt(s, J, atEnd) { if (J.dead) return 0; var line = atEnd ? s.pts.slice().reverse() : s.pts, d0 = dirAt(line, false), max = Math.min(J.r, s.len * .4);
+    var obs = (nearJ[J.id] || []).filter(function (o) { if (o === s) return false; var oe = JOf(o.a) === J ? dirAt(o.pts, false) : dirAt(o.pts, true).map(function (v) { return -v; }); return oe[0] * d0[0] + oe[1] * d0[1] > -.85 || o.A === o.B; })
+      .map(function (o) { return { w: o.w / 2 + 1, pts: o.pts.filter(function (p) { return len2(p, J.c) < J.r + 60; }) }; }).filter(function (o) { return o.pts.length > 1; });
+    if (!obs.length) return Math.min(3, max); var c = cumOf(line);
+    for (var d = 0; d < max; d += .5) { var p = cut(line, d, d + .01), q = p[0], dd = dirAt(p.length > 1 ? p : line, false), nx = -dd[1] * s.w / 2, ny = dd[0] * s.w / 2;
+      if (obs.every(function (o) { return distLine(q[0] + nx, q[1] + ny, o.pts) > o.w && distLine(q[0] - nx, q[1] - ny, o.pts) > o.w && distLine(q[0], q[1], o.pts) > o.w; })) return Math.min(max, Math.max(3, d)); }
+    return max; }
   // lanes
   var lanes = [];
-  segs.forEach(function (s) { if (s.r.k === 'service') { s.core = s.pts; return; } var t0 = Math.min(s.A.r, s.len * .4), t1 = Math.min(s.B.r, s.len * .4), core = cut(s.pts, t0, s.len - t1); s.core = core;
+  segs.forEach(function (s) { if (s.r.k === 'service') { s.core = s.pts; return; } var t0 = trimAt(s, s.A, false), t1 = trimAt(s, s.B, true), core = cut(s.pts, t0, s.len - t1); s.core = core;
     var mk = function (line, A, B, n, i, rev) { var L = { kind: 'lane', pts: line, cum: cumOf(line), A: A, B: B, i: i, n: n, seg: s, rev: rev, cars: [], links: [], max: SPEED[s.r.k] || 10 }; L.len = L.cum[L.cum.length - 1]; L.hS = dirAt(line, false); L.hE = dirAt(line, true); lanes.push(L); A.out.push(L); B.in.push(L); return L; };
     if (s.r.o) for (var i = 0; i < s.r.l; i++) mk(offset(core, (i - (s.r.l - 1) / 2) * s.lw), s.A, s.B, s.r.l, i, false);
     else { var n = Math.max(1, Math.floor(s.r.l / 2)), back = core.slice().reverse(); for (var j = 0; j < n; j++) { mk(offset(core, (j + .5) * s.lw + .2), s.A, s.B, n, j, false); mk(offset(back, (j + .5) * s.lw + .2), s.B, s.A, n, j, true); } } });
@@ -118,15 +132,31 @@
   var appr = {}; lanes.forEach(function (L) { var k = L.seg.id + (L.rev ? 'r' : 'f'); (appr[k] = appr[k] || []).push(L); });
   Object.keys(appr).forEach(function (k) { var Ls = appr[k].sort(function (x, y) { return x.i - y.i; }), L0 = Ls[0], seg = L0.seg, line = L0.rev ? seg.pts.slice().reverse() : seg.pts, cum = cumOf(line), Ltot = cum[cum.length - 1], half = seg.w / 2 + 3, mine = [];
     ARROWS.forEach(function (a) { if (a.lane) return; for (var i = 1; i < line.length; i++) { var p = line[i - 1], q = line[i], dx = q[0] - p[0], dy = q[1] - p[1], l2 = dx * dx + dy * dy || 1, l = Math.sqrt(l2), t = ((a.x - p[0]) * dx + (a.y - p[1]) * dy) / l2; if (t < 0 || t > 1) continue;
-      var e = ((a.x - p[0]) * -dy + (a.y - p[1]) * dx) / l;   // + to the left of travel
-      if (Math.abs(e) > half || (dx * a.hx + dy * a.hy) / l < .82) continue; if (!seg.r.o && e > 1) continue;   // a two-way road: its right half only
+      var e = ((a.x - p[0]) * -dy + (a.y - p[1]) * dx) / l;   // + to the right of travel (y runs south), as the lanes' offsets
+      if (Math.abs(e) > half || (dx * a.hx + dy * a.hy) / l < .82) continue; if (!seg.r.o && e < -1) continue;   // a two-way road: its right half only
       mine.push({ a: a, s: cum[i - 1] + t * l, e: e }); break; } });
-    mine.forEach(function (m) { m.a.lane = L0; });
-    if (BAN) mine.forEach(function (m) { if (BAN[m.a.k]) Ls.forEach(function (M) { M.ban = (M.ban || '') + BAN[m.a.k]; }); });
-    var dir = mine.filter(function (m) { return ARW[m.a.k] && Ltot - m.s < 130; }); if (!dir.length) return;
-    var last = Math.max.apply(null, dir.map(function (m) { return m.s; })), row = dir.filter(function (m) { return last - m.s < 7; }).sort(function (x, y) { return y.e - x.e; });   // left (centre line) first
-    if (row.length === Ls.length) row.forEach(function (m, i) { Ls[i].arw = { s: m.s, set: ARW[m.a.k] }; });
-    else row.forEach(function (m) { var lw = seg.lw, i = seg.r.o ? Math.round((seg.w / 2 - m.e) / lw - .5) : Math.floor((-m.e - .2) / lw); i = Math.max(0, Math.min(Ls.length - 1, i)); if (!Ls[i].arw) Ls[i].arw = { s: m.s, set: ARW[m.a.k] }; }); });
+    mine.forEach(function (m) { m.a.lane = L0; m.a.e = m.e; m.a.s = m.s; }); });
+  /* a row of arrows laid into the lanes, left to right. OSM's line can be metres off the painted lanes (more near a
+     junction, where it bends), so an arrow's place across the road is a poor guide; its place in the row is a good one.
+     A row with as many arrows as the road has lanes goes one to a lane. One with more (OSM counts fewer lanes than are
+     painted) loses one of its longest run of alike arrows until it fits. One with fewer is laid from the centre line
+     when it holds the lefts and U-turns, its right-turn-only arrows from the kerb; with neither, by its place across */
+  var kinds = function (k) { return ARW[k] || BAN[k] || ''; };
+  function layRow(row, n, lat) { var r = row.slice(), idx = row.map(function () { return null; });
+    while (r.length > n) { var bi = -1, bl = 0; for (var i = 0; i < r.length;) { var j = i; while (j < r.length && r[j].a.k === r[i].a.k) j++; if (j - i > bl) { bl = j - i; bi = i; } i = j; } r.splice(bl > 1 ? bi + (bl >> 1) : r.length >> 1, 1); }
+    if (r.length === n) r.forEach(function (m, i) { idx[row.indexOf(m)] = i; });
+    else { var cut2 = r.length; while (cut2 > 0 && /^R$/.test(kinds(r[cut2 - 1].a.k))) cut2--; var left = r.slice(0, cut2), right = r.slice(cut2);
+      if (left.length && /[LU]/.test(kinds(left[0].a.k))) left.forEach(function (m, i) { idx[row.indexOf(m)] = i; }); else left.forEach(function (m) { idx[row.indexOf(m)] = lat(m.e); });
+      right.forEach(function (m, j) { idx[row.indexOf(m)] = n - right.length + j; }); }
+    var used = {}; return idx.map(function (v) { if (v == null) return null; v = Math.max(0, Math.min(n - 1, v)); if (used[v]) return null; used[v] = 1; return v; }); }
+  function rowsOf(list) { var out = [], left = list.slice().sort(function (x, y) { return y.s - x.s; }); while (left.length) { var a = left[0], row = left.filter(function (b) { return Math.abs(b.s - a.s) < 4; }); left = left.filter(function (b) { return row.indexOf(b) < 0; }); out.push(row.sort(function (x, y) { return x.e - y.e; })); } return out; }   // nearest the stop line first
+  Object.keys(appr).forEach(function (k) { var Ls = appr[k].slice().sort(function (x, y) { return x.i - y.i; }), seg = Ls[0].seg, n = Ls.length, Ltot = cumOf(seg.pts).pop();
+    var lat = function (e) { return seg.r.o ? Math.round(e / seg.lw + (n - 1) / 2) : Math.floor((e - .2) / seg.lw); };
+    var mine = ARROWS.filter(function (a) { return a.lane === Ls[0] && kinds(a.k); }).map(function (a) { return { a: a, s: a.s, e: a.e }; }), rows = rowsOf(mine);
+    rows.forEach(function (row) { layRow(row, n, lat).forEach(function (v, i) { if (v == null) return; var a = row[i].a; a.L = Ls[v]; if (BAN[a.k]) Ls[v].ban = (Ls[v].ban || '') + BAN[a.k]; }); });
+    /* where each lane may go: the row nearest the stop line, within 130 m of it, of the arrows that say where to go */
+    var dirRows = rowsOf(mine.filter(function (m) { return ARW[m.a.k] && Ltot - m.s < 130; })); if (!dirRows.length) return;
+    var row = dirRows[0]; layRow(row, n, lat).forEach(function (v, i) { if (v != null && !Ls[v].arw) Ls[v].arw = { s: row[i].s, set: ARW[row[i].a.k] }; }); });
   RR.arrows = ARROWS;
   function allowed(L, J) {
     var marked = lanes.some(function (M) { return M.seg === L.seg && M.rev === L.rev && M.arw; }), o = {};
@@ -145,6 +175,15 @@
       var outs = J.out.map(function (M) { var cr = L.hE[0] * M.hS[1] - L.hE[1] * M.hS[0], dt = L.hE[0] * M.hS[0] + L.hE[1] * M.hS[1], a = Math.atan2(cr, dt); return { M: M, a: a, uturn: M.seg === L.seg }; });
       var hasL = outs.some(function (o) { return !o.uturn && o.a < -.6 && o.a > -2.6; }), hasR = outs.some(function (o) { return o.a > .6 && o.a < 2.6; }), hasS = outs.some(function (o) { return Math.abs(o.a) < .6; });
       if (al.L && !hasL && !al.S && !al.U) { al = { S: 1 }; }   // a left-only lane where no road goes left: it goes straight
+      /* the register's arrows can leave out a way the junction offers - its right-turn lane painted on a slip road that OSM
+         folds into the main road, so the row read across holds only the lefts. A way no lane of the approach may take and
+         no arrow forbids goes to the lane nearest it: the outermost for right (in place of a left, if other lanes still
+         turn left), the first for left */
+      var sib = J.in.filter(function (M) { return M.seg === L.seg && M.rev === L.rev; }), un = {}, bans = L.ban || '';
+      if (sib.some(function (M) { return M.arw; })) { sib.forEach(function (M) { var q = allowed(M, J); for (var k in q) un[k] = 1; });
+        if (hasR && !un.R && bans.indexOf('R') < 0 && L.i === L.n - 1) { if (al.L && sib.filter(function (M) { return allowed(M, J).L; }).length > 1) al = { R: 1 }; else al.R = 1; }
+        if (hasL && !un.L && bans.indexOf('L') < 0 && L.i === 0) al.L = 1;
+        if (hasS && !un.S && bans.indexOf('S') < 0 && L.i === L.n - 1 && !(hasR && !un.R)) al.S = 1; }
       outs.forEach(function (o) { var M = o.M, a = o.a, turn = Math.abs(a) < .6 ? 0 : Math.abs(a) > 2.6 ? 2 : a > 0 ? 1 : -1;
         if (turn === 2) { if (al.U && L.arw && M.i === 0 && len2(L.pts[L.pts.length - 1], M.pts[0]) < 40) addLink(M, 2); return; }   // only where a U-turn arrow is painted
         if (o.uturn) return;
@@ -177,20 +216,34 @@
     var gA = Math.max(15, 7 + w[1]), gB = Math.max(15, 7 + w[0]);   // axis A's green: people cross axis B's roads
     J.plan = J.four ? [['A', gA], ['Ya', Y], ['AL', ARROW], ['YaL', Y], ['R', AR], ['B', gB], ['Yb', Y], ['BL', ARROW], ['YbL', Y], ['R', AR]] : [['A', gA], ['Ya', Y], ['R', AR], ['B', gB], ['Yb', Y], ['R', AR]];
     J.cyc = J.plan.reduce(function (a, q) { return a + q[1]; }, 0); J.t0 = ((J.c[0] * ref[0] + J.c[1] * ref[1]) / 14 % J.cyc + J.cyc) % J.cyc; });
+  lanes.forEach(function (L) { var J = L.B; L.noOpp = !J.in.some(function (M) { return M !== L && M.ph === L.ph && M.hE[0] * L.hE[0] + M.hE[1] * L.hE[1] < -.7; }); });
   function phaseOf(J, T) { var t = (T + J.t0) % J.cyc; for (var i = 0; i < J.plan.length; i++) { if (t < J.plan[i][1]) return [J.plan[i][0], J.plan[i][1] - t]; t -= J.plan[i][1]; } return ['R', 1]; }
   /* the light a move sees: straight and right on its axis' green; left on its arrow at a four-phase junction, on the green
      (giving way) elsewhere. 'G' / 'Y' / 'R' */
   function lightFor(L, turn, T) { var J = L.B; if (!J.sig) return 'G'; var ph = phaseOf(J, T)[0], ax = L.ph === 0 ? 'A' : 'B', y = L.ph === 0 ? 'Ya' : 'Yb';
-    if ((turn === -1 || (turn === 2 && L.arw && /L/.test(L.arw.set))) && J.four) return ph === ax + 'L' ? 'G' : ph === y + 'L' ? 'Y' : 'R';
+    /* the stem of a T (no road facing it) turns left on its own green as well as the arrow: nothing comes the other way */
+    if ((turn === -1 || (turn === 2 && L.arw && /L/.test(L.arw.set))) && J.four) { if (L.noOpp && turn === -1) return ph === ax || ph === ax + 'L' ? 'G' : ph === y || ph === y + 'L' ? 'Y' : 'R'; return ph === ax + 'L' ? 'G' : ph === y + 'L' ? 'Y' : 'R'; }
     return ph === ax ? 'G' : ph === y ? 'Y' : 'R'; }
   function light(L, T) { return lightFor(L, 0, T); }
   RR.light = light; RR.lightFor = lightFor; RR.phaseOf = phaseOf;
+
+  /* a junction's paving: the hull of its road ends where the paths through it fill that; where they leave much of it
+     bare (a grass island between two roads meeting at a slant), only the paths themselves, a lane and a half wide */
+  function inPoly(x, y, pg) { var o = false; for (var i = 0, j = pg.length - 1; i < pg.length; j = i++) { var a = pg[i], b = pg[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) o = !o; } return o; }
+  function nearLine(x, y, pts, r) { for (var i = 1; i < pts.length; i++) { var p = pts[i - 1], q = pts[i], dx = q[0] - p[0], dy = q[1] - p[1], l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / l2)), ex = p[0] + dx * t - x, ey = p[1] + dy * t - y; if (ex * ex + ey * ey < r * r) return true; } return false; }
+  junctions.forEach(function (J) { J.ribs = null; if (J.hull.length < 3) return; var mn = [1e9, 1e9], mx = [-1e9, -1e9]; J.hull.forEach(function (p) { mn[0] = Math.min(mn[0], p[0]); mn[1] = Math.min(mn[1], p[1]); mx[0] = Math.max(mx[0], p[0]); mx[1] = Math.max(mx[1], p[1]); });
+    var mySegs = segs.filter(function (s) { return s.A === J || s.B === J; }), tot = 0, cov = 0;
+    for (var x = mn[0] + 1; x < mx[0]; x += 2) for (var y = mn[1] + 1; y < mx[1]; y += 2) { if (!inPoly(x, y, J.hull)) continue; tot++;
+      if (J.links.some(function (k) { return nearLine(x, y, k.pts, LW * .9 + .5); }) || mySegs.some(function (s) { return nearLine(x, y, s.pts, s.w / 2 + .5); })) cov++; }
+    if (tot > 20 && cov / tot < .85) J.ribs = J.links.map(function (k) { return k.pts; }); });
+  RR.ribJs = function () { return junctions.filter(function (J) { return J.ribs; }).map(function (J) { return J.c; }); };
+  var paved = function (J) { return J.hull.length > 2 && !J.ribs; };
 
   // ---------- the ground: what is solid, what is road (a 1 m raster for the taxi) ----------
   var GW = D.w, GH = D.h, cv = document.createElement('canvas'); cv.width = GW; cv.height = GH; var cx = cv.getContext('2d');
   cx.fillStyle = 'rgb(255,0,0)'; cx.fillRect(0, 0, GW, GH); cx.lineCap = 'round'; cx.lineJoin = 'round';
   segs.forEach(function (s) { cx.strokeStyle = 'rgb(128,0,0)'; cx.lineWidth = s.w + .6; cx.beginPath(); s.pts.forEach(function (p, i) { if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }); cx.stroke(); });
-  junctions.forEach(function (J) { if (J.hull.length > 2) { cx.fillStyle = 'rgb(128,0,0)'; cx.beginPath(); J.hull.forEach(function (p, i) { if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }); cx.closePath(); cx.fill(); } });
+  junctions.forEach(function (J) { if (J.ribs) J.ribs.forEach(function (pts) { cx.strokeStyle = 'rgb(128,0,0)'; cx.lineWidth = LW * 1.6; cx.beginPath(); pts.forEach(function (p, i) { if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }); cx.stroke(); }); if (paved(J)) { cx.fillStyle = 'rgb(128,0,0)'; cx.beginPath(); J.hull.forEach(function (p, i) { if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }); cx.closePath(); cx.fill(); } });
   cx.fillStyle = 'rgb(0,0,0)'; D.blds.forEach(function (b) { cx.beginPath(); b.p.forEach(function (p, i) { if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }); cx.closePath(); cx.fill(); });
   var ras = cx.getImageData(0, 0, GW, GH).data; cv = null;
   function ground(x, y) { x = Math.floor(x); y = Math.floor(y); if (x < 0 || y < 0 || x >= GW || y >= GH) return 0; return ras[(y * GW + x) * 4]; }   // 0 building / outside, 128 road, 255 open ground
@@ -207,7 +260,12 @@
   var room = function (c, o) { return (lenOf(c) + lenOf(o)) / 2 + GAP0; };
   function posOn(pc, s) { var c = pc.cum, i = 1; s = Math.max(0, Math.min(pc.len, s)); while (i < c.length - 1 && c[i] < s) i++; var a = pc.pts[i - 1], b = pc.pts[i], t = (s - c[i - 1]) / ((c[i] - c[i - 1]) || 1), dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return { x: a[0] + dx * t, y: a[1] + dy * t, hx: dx / l, hy: dy / l }; }
   function pickNext(L) { if (!L.links.length) return null; var w = L.links.map(function (k) { return k.turn === 0 ? 3 : k.turn === 2 ? .15 : 1; }), tot = w.reduce(function (a, b) { return a + b; }, 0), r = Math.random() * tot; for (var i = 0; i < w.length; i++) { r -= w[i]; if (r <= 0) return L.links[i]; } return L.links[0]; }
-  function enter(c, pc, s) { if (c.p) { var i = c.p.cars.indexOf(c); if (i >= 0) c.p.cars.splice(i, 1); } c.p = pc; c.s = s; pc.cars.push(c); if (pc.kind === 'lane') { c.next = pickNext(pc); c.go = false; } }
+  /* a car turned into a lane painted for U-turns only (left turns all land in the first lane) moves over a lane at once,
+     as a driver would ahead of the junction, when the next lane has room there - out of the taxi's sight */
+  function laneOver(c, pc, s) { if (pc.kind !== 'lane' || !pc.links.length || pc.links.some(function (k) { return k.turn !== 2; }) || Math.random() < .15) return pc;
+    var M = lanes.filter(function (o) { return o.seg === pc.seg && o.rev === pc.rev && o.i === pc.i + 1; })[0], q = posOn(pc, s);
+    if (!M || Math.hypot(q.x - taxi.x, q.y - taxi.y) < 70 || M.cars.some(function (o) { return Math.abs(o.s - s) < 9; })) return pc; return M; }
+  function enter(c, pc, s) { if (c.p) { var i = c.p.cars.indexOf(c); if (i >= 0) c.p.cars.splice(i, 1); } pc = laneOver(c, pc, s); c.p = pc; c.s = s; pc.cars.push(c); if (pc.kind === 'lane') { c.next = pickNext(pc); c.go = false; } }
   function spawn(c, near) { for (var t = 0; t < 60; t++) { var L = lanes[(Math.random() * lanes.length) | 0]; if (L.len < 12 || L.seg.r.k === 'service') continue; var s = Math.random() * (L.len - 8) + 4, q = posOn(L, s);
       var d = Math.hypot(q.x - taxi.x, q.y - taxi.y); if (near ? d < 60 || d > 380 : d < 25) continue; if (L.cars.some(function (o) { return Math.abs(o.s - s) < 14; })) continue; c.v = 0; enter(c, L, s); return true; } return false; }
   /* is any car standing on this move's path right now? (checked before a car takes a move another holds: only a path
@@ -309,6 +367,11 @@
   function disc(g, x, z, r, y, col, n) { n = n || 14; for (var k = 0; k < n; k++) { var a = k / n * 6.283, b = (k + 1) / n * 6.283; g.tri([x, y, z], [x + Math.cos(b) * r, y, z + Math.sin(b) * r], [x + Math.cos(a) * r, y, z + Math.sin(a) * r], col, UP); } }
   function ribbon(g, pts, w, y, col) { for (var i = 0; i < pts.length - 1; i++) { var a = pts[i], b = pts[i + 1], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1, nx = -dz / l * w / 2, nz = dx / l * w / 2;
     g.quad([a[0] - nx, y, a[1] - nz], [a[0] + nx, y, a[1] + nz], [b[0] + nx, y, b[1] + nz], [b[0] - nx, y, b[1] - nz], col, UP); } }
+  /* a painted line only where it is on its own road: a kerb or lane line of one road is not drawn across another road's
+     asphalt where two roads run into each other (a slip road joining, a junction's paving) */
+  function onOther(x, y, s) { for (var i = -1; i <= 1; i++) for (var j = -1; j <= 1; j++) { var cell = hash[(Math.floor(x / 25) + i) + ',' + (Math.floor(y / 25) + j)] || []; for (var k = 0; k < cell.length; k++) { var o = cell[k][1]; if (o !== s && distLine(x, y, o.pts) < o.w / 2 - .2) return true; } }
+    return junctions.some(function (J) { return len2(J.c, [x, y]) < J.r + 30 && (paved(J) ? inPoly(x, y, J.hull) : (J.ribs || []).some(function (r) { return nearLine(x, y, r, LW * .8 - .2); })); }); }
+  function ownRuns(pts, s) { var c = cumOf(pts), L = c[c.length - 1], out = [], cur = []; for (var d = 0; d <= L + .01; d += 1.5) { var q = cut(pts, Math.min(d, L - .01), Math.min(d, L - .01) + .01)[0]; if (onOther(q[0], q[1], s)) { if (cur.length > 1) out.push(cur); cur = []; } else cur.push(q); } if (cur.length > 1) out.push(cur); return out; }
   function dashes(g, pts, y, col, on, gap, w) { var c = cumOf(pts), L = c[c.length - 1]; for (var s = 0; s < L; s += on + gap) { var seg = cut(pts, s, Math.min(L, s + on)); if (seg.length > 1) ribbon(g, seg, w || .15, y, col); } }
   /* ---------- buildings, as they are ----------
      Facades are drawn per bay (3.6 m) and floor (3.3 m) from small painted tiles: office windows, curtain-wall glass,
@@ -442,13 +505,14 @@
     g.quad([-400, -.05, -400], [-400, -.05, GH + 400], [GW + 400, -.05, GH + 400], [GW + 400, -.05, -400], rgb('#8aa66a'), UP); g.quad([0, 0, 0], [0, 0, GH], [GW, 0, GH], [GW, 0, 0], grass, UP);   // ground running on past the mapped box
     D.parks.forEach(function (pp) { poly(g, pp, .02, rgb('#6fa152')); }); D.plazas.forEach(function (pp) { poly(g, pp, .04, rgb('#d9d2c4')); }); (D.islands || []).forEach(function (pp) { poly(g, pp, .035, rgb('#8fae6a')); }); D.water.forEach(function (pp) { poly(g, pp, .03, rgb('#4f8fd0')); });
     segs.forEach(function (s) { ribbon(g, s.pts, s.w + 6, .05, walk); s.pts.forEach(function (p) { disc(g, p[0], p[1], (s.w + 6) / 2, .05, walk, 8); }); });
-    junctions.forEach(function (J) { if (J.hull.length > 2) poly(g, J.hull.map(function (p) { var dx = p[0] - J.c[0], dy = p[1] - J.c[1], l = Math.hypot(dx, dy) || 1; return [p[0] + dx / l * 3, p[1] + dy / l * 3]; }), .05, walk); });
+    junctions.forEach(function (J) { (J.ribs || []).forEach(function (pts) { ribbon(g, pts, LW * 1.6 + 6, .05, walk); pts.forEach(function (p) { disc(g, p[0], p[1], LW * .8 + 3, .05, walk, 10); }); }); if (paved(J)) poly(g, J.hull.map(function (p) { var dx = p[0] - J.c[0], dy = p[1] - J.c[1], l = Math.hypot(dx, dy) || 1; return [p[0] + dx / l * 3, p[1] + dy / l * 3]; }), .05, walk); });
     segs.forEach(function (s) { ribbon(g, s.pts, s.w, .08, asph); s.pts.forEach(function (p, i) { if (i && i < s.pts.length - 1) disc(g, p[0], p[1], s.w / 2, .08, asph, 10); }); });
-    junctions.forEach(function (J) { if (J.hull.length > 2) poly(g, J.hull, .08, asph); });
-    segs.forEach(function (s) { if (s.r.k !== 'service' && s.pts.length > 1) [s.w / 2 + .15, -s.w / 2 - .15].forEach(function (e) { ribbon(g, offset(s.pts, e), .3, .085, rgb('#bdb7aa')); }); });   // granite kerbs
+    junctions.forEach(function (J) { (J.ribs || []).forEach(function (pts) { ribbon(g, pts, LW * 1.6, .08, asph); pts.forEach(function (p) { disc(g, p[0], p[1], LW * .8, .08, asph, 10); }); }); if (paved(J)) poly(g, J.hull, .08, asph); });
+    segs.forEach(function (s) { if (s.r.k !== 'service' && s.core.length > 1) [s.w / 2 + .15, -s.w / 2 - .15].forEach(function (e) { ownRuns(offset(s.core, e), s).forEach(function (run) { ribbon(g, run, .3, .085, rgb('#bdb7aa')); }); }); });   // granite kerbs, stopping where the junction starts   // granite kerbs
     segs.forEach(function (s) { if (s.r.k === 'service' || s.core.length < 2) return;
-      if (!s.r.o) { ribbon(g, offset(s.core, .12), .12, .1, yel); ribbon(g, offset(s.core, -.12), .12, .1, yel); var n = Math.max(1, Math.floor(s.r.l / 2)); for (var i = 1; i < n; i++) { dashes(g, offset(s.core, i * s.lw + .2), .1, wht, 3, 5); dashes(g, offset(s.core, -i * s.lw - .2), .1, wht, 3, 5); } }
-      else for (var j = 1; j < s.r.l; j++) dashes(g, offset(s.core, (j - s.r.l / 2) * s.lw), .1, wht, 3, 5); });
+      var own = function (pts, f) { ownRuns(pts, s).forEach(f); };
+      if (!s.r.o) { own(offset(s.core, .12), function (r) { ribbon(g, r, .12, .1, yel); }); own(offset(s.core, -.12), function (r) { ribbon(g, r, .12, .1, yel); }); var n = Math.max(1, Math.floor(s.r.l / 2)); for (var i = 1; i < n; i++) { own(offset(s.core, i * s.lw + .2), function (r) { dashes(g, r, .1, wht, 3, 5); }); own(offset(s.core, -i * s.lw - .2), function (r) { dashes(g, r, .1, wht, 3, 5); }); } }
+      else for (var j = 1; j < s.r.l; j++) own(offset(s.core, (j - s.r.l / 2) * s.lw), function (r) { dashes(g, r, .1, wht, 3, 5); }); });
     /* road arrows on each lane into a signal junction, 8 m behind the stop line: the ways that lane may go */
     var arrow = function (L) { var e = L.pts[L.pts.length - 1], h = L.hE, r = [h[1], -h[0]], w = L.seg.lw, base = [e[0] - h[0] * 13, e[1] - h[1] * 13];
       var P = function (u, v) { return [base[0] + h[0] * u + r[0] * v, .105, base[1] + h[1] * u + r[1] * v]; }, Q = function (u0, v0, u1, v1, wd) { var du = u1 - u0, dv = v1 - v0, l = Math.hypot(du, dv) || 1, nu = -dv / l * wd / 2, nv = du / l * wd / 2; g.quad(P(u0 - nu, v0 - nv), P(u0 + nu, v0 + nv), P(u1 + nu, v1 + nv), P(u1 - nu, v1 - nv), wht, UP); g.quad(P(u1 - nu, v1 - nv), P(u1 + nu, v1 + nv), P(u0 + nu, v0 + nv), P(u0 - nu, v0 - nv), wht, UP); };   // both windings: drawn whichever way the lane runs
@@ -461,7 +525,7 @@
     /* the road arrows, painted where Seoul's register puts them, the length the register gives (5 m if none), the kinds
        drawn as the marking manual shows them: a stem with heads for each way; a forbidding arrow crossed out */
     var draw = function (a) { var ln = a.len >= 3 && a.len <= 9 ? a.len : 5, hx = a.hx, hy = a.hy, rx = hy, ry = -hx;   // r: to the driver's left
-      var P = function (u, v) { return [a.x + hx * u + rx * v, .105, a.y + hy * u + ry * v]; }, sw = .3;
+      var sc = a.sc || 1, P = function (u, v) { v *= sc; return [a.x + hx * u + rx * v, .105, a.y + hy * u + ry * v]; }, sw = .3;
       var Q = function (u0, v0, u1, v1, col) { var du = u1 - u0, dv = v1 - v0, l = Math.hypot(du, dv) || 1, nu = -dv / l * sw / 2, nv = du / l * sw / 2; col = col || wht; g.quad(P(u0 - nu, v0 - nv), P(u0 + nu, v0 + nv), P(u1 + nu, v1 + nv), P(u1 - nu, v1 - nv), col, UP); g.quad(P(u1 - nu, v1 - nv), P(u1 + nu, v1 + nv), P(u0 + nu, v0 + nv), P(u0 - nu, v0 - nv), col, UP); };
       var H = function (u, v, du, dv) { var l = Math.hypot(du, dv); du /= l; dv /= l; var p1 = P(u + du * 1.4, v + dv * 1.4), p2 = P(u - dv * .55, v + du * .55), p3 = P(u + dv * .55, v - du * .55); g.tri(p1, p3, p2, wht, UP); g.tri(p1, p2, p3, wht, UP); };
       var u0 = -ln / 2, u1 = ln / 2 - 1.4, k = ARW[a.k] || BAN[a.k] || '', bend = u0 + ln * .5;
@@ -473,11 +537,19 @@
       if (/R/.test(k)) { Q(bend, 0, bend, -.85); H(bend, -.85, 0, -1); }
       if (/U/.test(k)) { Q(bend, 0, bend + .9, 0); Q(bend + .9, .05, bend + .9, .95); Q(bend + .9, .95, bend - .6, .95); H(bend - .6, .95, -1, 0); }
       if (BAN[a.k]) { var c = bend; Q(c - 1, -1, c + 1, 1); Q(c - 1, 1, c + 1, -1); } };
-    ARROWS.forEach(draw);
+    /* each arrow into the middle of the lane it was laid in, pointing along it, kept clear of the stop line */
+    ARROWS.forEach(function (a) { var L = a.L; if (!L) return; var c = L.cum, best = 1e9, at = null;
+      for (var i = 1; i < L.pts.length; i++) { var p = L.pts[i - 1], q = L.pts[i], dx = q[0] - p[0], dy = q[1] - p[1], l2 = dx * dx + dy * dy || 1, t = ((a.x - p[0]) * dx + (a.y - p[1]) * dy) / l2, tt = Math.max(0, Math.min(1, t)), x = p[0] + dx * tt - a.x, y = p[1] + dy * tt - a.y;
+        if (x * x + y * y < best) { best = x * x + y * y; at = c[i - 1] + t * Math.sqrt(l2); } }
+      var ln = Math.min(5, a.len >= 3 && a.len <= 9 ? a.len : 5); if (at == null || at < ln / 2 + 1 || L.len < ln + 6) return; at = Math.min(at, L.len - 4.5 - ln / 2);
+      var q = posOn(L, at); draw({ x: q.x, y: q.y, hx: q.hx, hy: q.hy, k: a.k, len: ln, sc: Math.min(1, L.seg.lw / 3.2) }); });
     // at a signal: a stop line across the lanes coming in, a crosswalk across the whole road just beyond it
-    lanes.forEach(function (L) { if (!L.B.sig) return; var e = L.pts[L.pts.length - 1], h = L.hE, r = [-h[1], h[0]], a = [e[0] - h[0] * 3.2, e[1] - h[1] * 3.2];
+    lanes.forEach(function (L) { if (!L.B.sig) return; var LW = L.seg.lw, e = L.pts[L.pts.length - 1], h = L.hE, r = [-h[1], h[0]], a = [e[0] - h[0] * 3.2, e[1] - h[1] * 3.2];
       g.quad([a[0] - r[0] * LW / 2, .11, a[1] - r[1] * LW / 2], [a[0] + r[0] * LW / 2, .11, a[1] + r[1] * LW / 2], [a[0] + r[0] * LW / 2 + h[0] * .45, .11, a[1] + r[1] * LW / 2 + h[1] * .45], [a[0] - r[0] * LW / 2 + h[0] * .45, .11, a[1] - r[1] * LW / 2 + h[1] * .45], wht, UP);
-      for (var k = -LW / 2 + .3; k < LW / 2; k += 1) { var b0 = [e[0] - h[0] * 2.4 + r[0] * k, e[1] - h[1] * 2.4 + r[1] * k]; g.quad([b0[0], .11, b0[1]], [b0[0] + r[0] * .5, .11, b0[1] + r[1] * .5], [b0[0] + r[0] * .5 + h[0] * 2.6, .11, b0[1] + r[1] * .5 + h[1] * 2.6], [b0[0] + h[0] * 2.6, .11, b0[1] + h[1] * 2.6], wht, UP); } });
+      zebra(e, h, r, L.seg.lw, 2.4); });
+    /* on a two-way road the crosswalk runs on across the lanes going out, so it spans the whole road as on the street */
+    lanes.forEach(function (L) { if (!L.A.sig || L.seg.r.o) return; var e = L.pts[0], h = [-L.hS[0], -L.hS[1]], r = [-h[1], h[0]]; zebra(e, h, r, L.seg.lw, 2.4); });
+    function zebra(e, h, r, lw, back) { for (var k = -lw / 2 + .3; k < lw / 2 - .2; k += 1) { var b0 = [e[0] - h[0] * back + r[0] * k, e[1] - h[1] * back + r[1] * k]; g.quad([b0[0], .11, b0[1]], [b0[0] + r[0] * .5, .11, b0[1] + r[1] * .5], [b0[0] + r[0] * .5 + h[0] * 2.6, .11, b0[1] + r[1] * .5 + h[1] * 2.6], [b0[0] + h[0] * 2.6, .11, b0[1] + h[1] * 2.6], wht, UP); } }
     var gm = new THR.Mesh(g.geo(), new THR.MeshLambertMaterial({ vertexColors: true })); gm.receiveShadow = true; scene.add(gm);
     buildPlaces();
     // signal heads: one per road coming into a signal, over the outermost lane, lit by its phase
