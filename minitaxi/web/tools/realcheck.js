@@ -17,7 +17,7 @@ const OUT = process.argv[2], SIM = +(process.argv[3] || 600);
     D.blds.forEach(b => { x.beginPath(); b.p.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath(); x.fill(); });
     const bd = x.getImageData(0, 0, D.w, D.h).data, isB = (X, Y) => { X = Math.floor(X); Y = Math.floor(Y); return X >= 0 && Y >= 0 && X < D.w && Y < D.h && bd[(Y * D.w + X) * 4 + 3] > 128; };
     const dl = (X, Y, pts) => { let m = 1e9; for (let i = 1; i < pts.length; i++) { const p = pts[i - 1], q = pts[i], dx = q[0] - p[0], dy = q[1] - p[1], l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((X - p[0]) * dx + (Y - p[1]) * dy) / l2)); m = Math.min(m, Math.hypot(p[0] + dx * t - X, p[1] + dy * t - Y)); } return m; };
-    const where = {}, note = (k, p) => { (where[k] = where[k] || []).length < 6 && where[k].push(p.map(Math.round)); };
+    const where = {}, note = (k, p) => { const w = where[k] = where[k] || []; if (w.length < 8 && !w.some(q => Math.hypot(q[0] - p[0], q[1] - p[1]) < 30)) w.push(p.map(Math.round)); };
     // 1. road and junction paving inside buildings (samples of about 2 m x 1 m)
     let road = 0, roadIn = 0, mainIn = 0;
     RR.segs.forEach(s => { const pts = s.pts; for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], c = pts[i], L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (!L) continue; const hx = (c[0] - a[0]) / L, hy = (c[1] - a[1]) / L;
@@ -35,7 +35,7 @@ const OUT = process.argv[2], SIM = +(process.argv[3] || 600);
     let bad = 0; RR.lanes.forEach(L => L.links.forEach(k => { const key = k.turn === 2 ? 'U' : k.turn === 1 ? 'R' : k.turn === -1 ? 'L' : 'S'; if (L.allow && !L.allow[key] && L.n > 1) { bad++; note('linkAgainstArrows', L.pts[L.pts.length - 1]); } }));
     R.linksAgainstArrows = bad; let rv = 0; (D.restr || []).forEach(r => RR.links.forEach(k => { if (k.from.seg.r.id === r.f && k.to.seg.r.id === r.to && /^no_/.test(r.t) && k.J.nodes.indexOf(r.v) >= 0) rv++; })); R.turnBansBroken = rv;
     // 4. arrows: how many of Seoul's are drawn in a lane, and lanes left without a way out
-    R.arrowsTotal = RR.arrows.length; R.arrowsInLane = RR.arrows.filter(a => a.L).length; R.deadEndLanes = RR.lanes.filter(L => !L.links.length && !L.B.dead).length;
+    R.arrowsTotal = RR.arrows.length; R.arrowsInLane = RR.arrows.filter(a => a.L).length; R.deadEndLanes = RR.lanes.filter(L => !L.links.length && !L.B.dead && L.B.out.length).length;
     R.where = where; return R; });
   // 5. a long run: cars' bodies overlapping (boxes, not centres), cars taken off after 90 s stuck, speed
   const sim = await pg.evaluate(SIM => { RR.paused = true; const cars = RR.cars, seen = new Set(), where = [];

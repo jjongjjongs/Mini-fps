@@ -42,6 +42,64 @@
   segs.forEach(function (s) { var c = cumOf(s.pts), L = c[c.length - 1]; s.smp = []; for (var d = Math.min(10, L / 2); d < L - Math.min(10, L / 2) + .01; d += 4) { var p = cut(s.pts, d, d + .01)[0]; s.smp.push(p); var k = Math.floor(p[0] / 20) + ',' + Math.floor(p[1] / 20); (sh[k] = sh[k] || []).push([p, s]); } });
   segs.forEach(function (s) { s.smp.forEach(function (p) { for (var i = -1; i <= 1; i++) for (var j = -1; j <= 1; j++) (sh[(Math.floor(p[0] / 20) + i) + ',' + (Math.floor(p[1] / 20) + j)] || []).forEach(function (q) { var o = q[1]; if (o === s) return;
     var d = len2(p, q[0]), need = half(s) + half(o); if (d < need) { var k = Math.max(2.5 / LW, (d - .3) / need); s.lw = Math.min(s.lw, LW * k); o.lw = Math.min(o.lw, LW * k); } }); }); });
+  /* ---------- Seoul's painted lines (서울 열린데이터광장 OA-15537 '차선', 2021, 공공누리 제1유형) ----------
+     Each road is cut across every 4 m and the lines painted on it read off: the yellow centre line, the white lane lines
+     either side, an edge line. Where that holds along most of the road it gives the road its real lanes - how many each
+     way, how wide, and where the centre line is (OSM's line is often a few metres off it). The lines are from 2021; where
+     the 2026 arrows do not sit in the lanes they give (Gwanghwamun, rebuilt in 2022-23) they are not used, and the road
+     keeps the lanes worked out from OSM. */
+  function measureLanes(segs, LINES, ARROWS) {
+    var PAINT = { '001': 'c', '002': 'c', '006': 'l', '008': 'l', '005': 'l', '017': 'l', '007': 'e', '009': 'e', '010': 'e' };   // 009 / 010: the yellow no-parking lines along the kerb, so the road's edge
+    var grid = {}; LINES.forEach(function (l) { var t = PAINT[l.k]; if (!t) return; for (var i = 1; i < l.p.length; i++) { var a = l.p[i - 1], b = l.p[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < .2) continue; var sg = { a: a, b: b, ux: (b[0] - a[0]) / L, uy: (b[1] - a[1]) / L, L: L, t: t, k2: l.k2 };
+      var x0 = Math.floor(Math.min(a[0], b[0]) / 20), x1 = Math.floor(Math.max(a[0], b[0]) / 20), y0 = Math.floor(Math.min(a[1], b[1]) / 20), y1 = Math.floor(Math.max(a[1], b[1]) / 20);
+      for (var x = x0; x <= x1; x++) for (var y = y0; y <= y1; y++) (grid[x + ',' + y] = grid[x + ',' + y] || []).push(sg); } });
+    function hits(p, d, R) { var nx = -d[1], ny = d[0], out = [], seen = new Set();   // normal: + to the right (y runs south)
+      for (var i = -2; i <= 2; i++) for (var j = -2; j <= 2; j++) (grid[(Math.floor(p[0] / 20) + i) + ',' + (Math.floor(p[1] / 20) + j)] || []).forEach(function (sg) { if (seen.has(sg)) return; seen.add(sg);
+        if (Math.abs(sg.ux * d[0] + sg.uy * d[1]) < .9) return;
+        // p + t n = a + u s
+        var den = nx * sg.uy - ny * sg.ux; if (Math.abs(den) < 1e-6) return; var ax = sg.a[0] - p[0], ay = sg.a[1] - p[1], t = (ax * sg.uy - ay * sg.ux) / den, s2 = (ax * ny - ay * nx) / den;
+        if (s2 < -.01 || s2 > sg.L + .01 || Math.abs(t) > R) return; out.push({ t: t, k: sg.t }); });
+      return out.sort(function (a, b) { return a.t - b.t; }); }
+    // walk out from a boundary: lane lines 2.3-4.6 m apart; stop at a gap too wide; an edge line closes it
+    function walk(list, start, dir) { var b = [start], closed = false, gaps = []; for (var i = 0; i < list.length; i++) { var h = list[i], g = (h.t - b[b.length - 1]) * dir;
+      if (h.k === 'e' || h.k === 'c') { if (g < .8) continue; if (g <= 7) { if (g >= 1.8) { b.push(h.t); if (g <= 4.6) gaps.push(g); } closed = true; } break; }   // an edge line closes the road: a lane up to it, or none if it hugs the last lane line
+      if (g < 1.6) continue; if (g > 4.6) break; if (g < 2.3) continue; b.push(h.t); gaps.push(g); }
+      return { lanes: closed ? b.length - 1 : b.length, gaps: gaps, closed: closed }; }
+    var res = {};
+    segs.forEach(function (s) { if (s.r.k === 'service') return; var c = [0]; for (var i = 1; i < s.pts.length; i++) c.push(c[i - 1] + Math.hypot(s.pts[i][0] - s.pts[i - 1][0], s.pts[i][1] - s.pts[i - 1][1])); var L = c[c.length - 1]; if (L < 20) return;
+      var at = function (d) { var i = 1; while (i < c.length - 1 && c[i] < d) i++; var a = s.pts[i - 1], b = s.pts[i], t = (d - c[i - 1]) / ((c[i] - c[i - 1]) || 1), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return { p: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], d: [(b[0] - a[0]) / l, (b[1] - a[1]) / l] }; };
+      var st = [], tried = 0, R = Math.max(14, s.w / 2 + 8);
+      for (var d = 8; d < L - 8; d += 4) { tried++; var q = at(d), h = hits(q.p, q.d, R);
+        if (!s.r.o) { var cs = h.filter(function (x) { return x.k === 'c'; }); if (!cs.length) continue; var ce = cs.reduce(function (a, b) { return Math.abs(b.t) < Math.abs(a.t) ? b : a; }).t;
+          var rgt = walk(h.filter(function (x) { return x.t > ce + .3; }), ce, 1), lft = walk(h.filter(function (x) { return x.t < ce - .3; }).reverse(), ce, -1);
+          st.push({ ec: ce, n: [lft.lanes, rgt.lanes], gaps: lft.gaps.concat(rgt.gaps) }); }
+        else { var ls = h.filter(function (x) { return x.k === 'l' && Math.abs(x.t) < R; }); if (!ls.length) { continue; }
+          // the run of lane lines nearest the line, 2.3-4.6 m apart
+          var best = null; for (var a = 0; a < ls.length; a++) { var run = [ls[a]]; for (var b = a + 1; b < ls.length; b++) { var g = ls[b].t - run[run.length - 1].t; if (g < 2.3) continue; if (g > 4.6) break; run.push(ls[b]); } var mid = (run[0].t + run[run.length - 1].t) / 2; if (!best || Math.abs(mid) < Math.abs(best.mid) - 1 || (Math.abs(mid) < Math.abs(best.mid) + 1 && run.length > best.run.length)) best = { run: run, mid: mid }; }
+          var gaps = []; for (var k = 1; k < best.run.length; k++) gaps.push(best.run[k].t - best.run[k - 1].t);
+          st.push({ ec: best.mid, n: [0, best.run.length + 1], gaps: gaps }); } }
+      if (!tried) return; var r = { tried: tried, got: st.length };
+      if (st.length < 3 || st.length < tried * .4) { r.ok = false; r.why = 'few'; res[s.id] = r; return; }
+      var mode = {}; st.forEach(function (x) { var k = x.n.join(','); mode[k] = (mode[k] || 0) + 1; }); var mk = Object.keys(mode).sort(function (a, b) { return mode[b] - mode[a]; })[0];
+      var agree = st.filter(function (x) { return x.n.join(',') === mk; }); var med = function (a) { a = a.slice().sort(function (x, y) { return x - y; }); return a[a.length >> 1]; };
+      var gaps = [].concat.apply([], agree.map(function (x) { return x.gaps; }));
+      r.n = mk.split(',').map(Number); r.ec = med(agree.map(function (x) { return x.ec; })); r.lw = gaps.length ? med(gaps) : 3.1; r.share = agree.length / st.length;
+      r.ok = r.share >= .5 && Math.abs(r.ec) < 7; if (!r.ok) r.why = r.share < .5 ? 'mixed' : 'far';
+      /* the 2021 lines against the 2026 arrows: arrows on this road (pointing either way along it) must lie in the lanes
+         measured; where they do not, the street has been rebuilt since (Gwanghwamun) and the lines are not used */
+      if (r.ok) { var lo = r.ec - r.n[0] * r.lw - 1.2, hi = r.ec + (s.r.o ? r.n[1] * r.lw / 2 : r.n[1] * r.lw) + 1.2; if (s.r.o) lo = r.ec - r.n[1] * r.lw / 2 - 1.2;
+        var inA = 0, outA = 0; (ARROWS || []).forEach(function (a) { if (a.hx == null) return; for (var i = 1; i < s.pts.length; i++) { var p = s.pts[i - 1], q = s.pts[i], dx = q[0] - p[0], dy = q[1] - p[1], l2 = dx * dx + dy * dy, l = Math.sqrt(l2) || 1, t = ((a.x - p[0]) * dx + (a.y - p[1]) * dy) / (l2 || 1); if (t < 0 || t > 1) continue;
+          if (Math.abs(dx * a.hx + dy * a.hy) / l < .85) continue; var e = ((a.x - p[0]) * -dy + (a.y - p[1]) * dx) / l; if (Math.abs(e) > 20) continue; if (e >= lo && e <= hi) inA++; else if (Math.abs(e) < Math.max(Math.abs(lo), Math.abs(hi)) + 6) outA++; break; } });
+        r.arrIn = inA; r.arrOut = outA; if (outA > 1 && outA > inA * .25) { r.ok = false; r.why = 'arrows'; } }
+      res[s.id] = r; });
+    return res; }
+  var ARH = (window.SEOULARROWS || []).filter(function (a) { return a.drn != null; }).map(function (a) { var b = (90 - a.drn) * Math.PI / 180; return { x: a.x, y: a.y, hx: Math.sin(b), hy: -Math.cos(b) }; });
+  var MEAS = measureLanes(segs.map(function (s, i) { s.id = i; return s; }), window.SEOULLINES || [], ARH);
+  function shiftPts(s, sh) { var cum = cumOf(s.pts), tot = cum[cum.length - 1], src = s.pts; s.pts = src.map(function (p, k) { if (k === 0 || k === src.length - 1) return p; var t = Math.min(1, Math.min(cum[k], tot - cum[k]) / 12), a = src[k - 1], b = src[k + 1], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [p[0] - dy / l * sh * t, p[1] + dx / l * sh * t]; }); s.len = cumOf(s.pts).pop(); }
+  segs.forEach(function (s) { s.nf = s.r.o ? s.r.l : Math.max(1, Math.floor(s.r.l / 2)); s.nb = s.r.o ? 0 : s.nf; s.yc = 0; var m = MEAS[s.id]; if (!m || !m.ok) return;
+    s.meas = m; s.lw = Math.max(2.6, Math.min(3.8, m.lw)); s.nf = Math.max(1, m.n[1]); if (!s.r.o) s.nb = Math.max(1, m.n[0]);
+    var ax = s.r.o ? 0 : (s.nf - s.nb) * s.lw / 2; s.yc = -ax; if (Math.abs(m.ec + ax) > .1 && s.pts.length > 2) shiftPts(s, m.ec + ax); });   // s.pts now runs down the middle of the asphalt; the centre line is s.yc off it
+  RR.meas = MEAS;
   /* the lanes of an alley fit between its buildings: the clear width either side is measured on a building map and the
      lanes narrowed (to 2.3 m at least) - in Seochon's alleys the mapped lane counts were wider than the street */
   var bcv = document.createElement('canvas'); bcv.width = D.w; bcv.height = D.h; var bx = bcv.getContext('2d'); bx.fillStyle = '#000'; D.blds.forEach(function (b) { bx.beginPath(); b.p.forEach(function (p, i) { if (i) bx.lineTo(p[0], p[1]); else bx.moveTo(p[0], p[1]); }); bx.closePath(); bx.fill(); });
@@ -55,7 +113,7 @@
     for (var d = END; d < L - END + .01; d += 2) { var p = cut(s.pts, d, d + .01)[0], dd = dirAt(cut(s.pts, Math.max(0, d - 1), Math.min(L, d + 1)), false);
       [[1, cr], [-1, cl]].forEach(function (q) { var sg = q[0], e = .5; for (; e < 16; e += .5) if (isB(p[0] - dd[1] * e * sg, p[1] + dd[0] * e * sg)) break; q[1].push(e); }); }
     var low = function (a) { if (!a.length) return 16; a = a.slice().sort(function (x, y) { return x - y; }); return a[Math.floor(a.length * .05)]; }, R = low(cr), Lf = low(cl);   // the nearest building each side, a stray sample or two aside
-    s.clear = Math.min(R, Lf);
+    s.clear = Math.min(R, Lf); if (s.meas) return;   // painted lanes stand as they are
     if (R >= 16 && Lf >= 16) return;
     var want = nl * s.lw / 2 + .3, shift = 0;
     if (R < want && Lf > want) shift = -Math.min(2, want - R, Lf - want); else if (Lf < want && R > want) shift = Math.min(2, want - Lf, R - want);   // + moves it right (offset's sign)
@@ -63,7 +121,7 @@
     var room = 2 * Math.min(R, Lf) - .6, minW = ALLEY[s.r.k] ? 1.9 : 2.5;
     if (room < nl * s.lw) s.lw = Math.max(minW, room / nl);
     if (s.r.k === 'service' && s.r.l <= 1 && room < nl * s.lw) s.narrow = Math.max(2.6, room); });
-  segs.forEach(function (s) { s.w = s.narrow || (s.r.o ? s.r.l * s.lw : Math.max(1, Math.floor(s.r.l / 2)) * 2 * s.lw + .4); });
+  segs.forEach(function (s) { s.w = s.narrow || (s.r.o ? s.nf * s.lw : (s.nf + s.nb) * s.lw + .4); });
   // junctions: key nodes, with those joined by a short segment between two real junctions made one
   var deg = {}; segs.forEach(function (s) { deg[s.a] = (deg[s.a] || 0) + 1; deg[s.b] = (deg[s.b] || 0) + 1; });
   var par = {}; var find = function (x) { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
@@ -108,8 +166,19 @@
   var lanes = [];
   segs.forEach(function (s) { if (s.r.k === 'service') { s.core = s.pts; return; } var t0 = trimAt(s, s.A, false), t1 = trimAt(s, s.B, true), core = cut(s.pts, t0, s.len - t1); s.core = core;
     var mk = function (line, A, B, n, i, rev) { var L = { kind: 'lane', pts: line, cum: cumOf(line), A: A, B: B, i: i, n: n, seg: s, rev: rev, cars: [], links: [], max: SPEED[s.r.k] || 10 }; L.len = L.cum[L.cum.length - 1]; L.hS = dirAt(line, false); L.hE = dirAt(line, true); lanes.push(L); A.out.push(L); B.in.push(L); return L; };
-    if (s.r.o) for (var i = 0; i < s.r.l; i++) mk(offset(core, (i - (s.r.l - 1) / 2) * s.lw), s.A, s.B, s.r.l, i, false);
-    else { var n = Math.max(1, Math.floor(s.r.l / 2)), back = core.slice().reverse(); for (var j = 0; j < n; j++) { mk(offset(core, (j + .5) * s.lw + .2), s.A, s.B, n, j, false); mk(offset(back, (j + .5) * s.lw + .2), s.B, s.A, n, j, true); } } });
+    if (s.r.o) for (var i = 0; i < s.nf; i++) mk(offset(core, (i - (s.nf - 1) / 2) * s.lw), s.A, s.B, s.nf, i, false);
+    else { var back = core.slice().reverse(); for (var j = 0; j < s.nf; j++) mk(offset(core, s.yc + (j + .5) * s.lw + .2), s.A, s.B, s.nf, j, false); for (j = 0; j < s.nb; j++) mk(offset(back, -s.yc + (j + .5) * s.lw + .2), s.B, s.A, s.nb, j, true); } });
+  /* a measured road's lanes end at its painted stop line (004 일시정지선), 3.2 m short of the lane's end as everywhere
+     here: each lane coming into a junction is cut back or run on to put its stop line where the paint is */
+  var STOPS = (window.SEOULLINES || []).filter(function (l) { return l.k === '004'; });
+  lanes.forEach(function (L) { if (!L.seg.meas) return; var e = L.pts[L.pts.length - 1], h = L.hE, best = null;
+    STOPS.forEach(function (l) { for (var i = 1; i < l.p.length; i++) { var a = l.p[i - 1], b = l.p[i], ux = b[0] - a[0], uy = b[1] - a[1], ll = Math.hypot(ux, uy); if (ll < .3) continue; ux /= ll; uy /= ll;
+      if (Math.abs(ux * h[0] + uy * h[1]) > .5) continue;   // across the lane
+      var den = h[0] * uy - h[1] * ux; if (Math.abs(den) < 1e-6) continue; var ax = a[0] - e[0], ay = a[1] - e[1], t = (ax * uy - ay * ux) / den, s2 = (ax * h[1] - ay * h[0]) / den;
+      if (s2 < -.6 || s2 > ll + .6 || t < -30 || t > 3) continue;   /* run on at most 6 m into the junction, where it would cross other moves */ if (!best || Math.abs(t) < Math.abs(best)) best = t; } });
+    if (best == null) return; var d = best + 3.2; if (Math.abs(d) < .2) return;
+    if (d < 0) { if (L.len + d < 6) return; L.pts = cut(L.pts, 0, L.len + d); } else L.pts = L.pts.concat([[e[0] + h[0] * d, e[1] + h[1] * d]]);
+    L.cum = cumOf(L.pts); L.len = L.cum[L.cum.length - 1]; L.hE = dirAt(L.pts, true); L.stopReal = true; });
   /* the paved area of each junction: the hull of where its roads' edges reach it (not a disc, which spilt over the
      corners onto the footways and, at a big crossing, over the roads round it) */
   function hull(pts) { pts = pts.slice().sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; }); if (pts.length < 3) return pts; var cr = function (o, a, b) { return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); }, lo = [], up = [];
@@ -146,7 +215,7 @@
   Object.keys(appr).forEach(function (k) { var Ls = appr[k].sort(function (x, y) { return x.i - y.i; }), L0 = Ls[0], seg = L0.seg, line = L0.rev ? seg.pts.slice().reverse() : seg.pts, cum = cumOf(line), Ltot = cum[cum.length - 1], half = seg.w / 2 + 3, mine = [];
     ARROWS.forEach(function (a) { if (a.lane) return; for (var i = 1; i < line.length; i++) { var p = line[i - 1], q = line[i], dx = q[0] - p[0], dy = q[1] - p[1], l2 = dx * dx + dy * dy || 1, l = Math.sqrt(l2), t = ((a.x - p[0]) * dx + (a.y - p[1]) * dy) / l2; if (t < 0 || t > 1) continue;
       var e = ((a.x - p[0]) * -dy + (a.y - p[1]) * dx) / l;   // + to the right of travel (y runs south), as the lanes' offsets
-      if (Math.abs(e) > half || (dx * a.hx + dy * a.hy) / l < .82) continue; if (!seg.r.o && e < -1) continue;   // a two-way road: its right half only
+      if (Math.abs(e) > half || (dx * a.hx + dy * a.hy) / l < .82) continue; if (!seg.r.o && e - (L0.rev ? -seg.yc : seg.yc) < -1) continue;   // a two-way road: its right half only (of its centre line)
       mine.push({ a: a, s: cum[i - 1] + t * l, e: e }); break; } });
     mine.forEach(function (m) { m.a.lane = L0; m.a.e = m.e; m.a.s = m.s; }); });
   /* a row of arrows laid into the lanes, left to right. OSM's line can be metres off the painted lanes (more near a
@@ -164,7 +233,7 @@
     var used = {}; return idx.map(function (v) { if (v == null) return null; v = Math.max(0, Math.min(n - 1, v)); if (used[v]) return null; used[v] = 1; return v; }); }
   function rowsOf(list) { var out = [], left = list.slice().sort(function (x, y) { return y.s - x.s; }); while (left.length) { var a = left[0], row = left.filter(function (b) { return Math.abs(b.s - a.s) < 4; }); left = left.filter(function (b) { return row.indexOf(b) < 0; }); out.push(row.sort(function (x, y) { return x.e - y.e; })); } return out; }   // nearest the stop line first
   Object.keys(appr).forEach(function (k) { var Ls = appr[k].slice().sort(function (x, y) { return x.i - y.i; }), seg = Ls[0].seg, n = Ls.length, Ltot = cumOf(seg.pts).pop();
-    var lat = function (e) { return seg.r.o ? Math.round(e / seg.lw + (n - 1) / 2) : Math.floor((e - .2) / seg.lw); };
+    var ce = Ls[0].rev ? -seg.yc : seg.yc, lat = function (e) { return seg.r.o ? Math.round(e / seg.lw + (n - 1) / 2) : Math.floor((e - ce - .2) / seg.lw); };
     var mine = ARROWS.filter(function (a) { return a.lane === Ls[0] && kinds(a.k); }).map(function (a) { return { a: a, s: a.s, e: a.e }; }), rows = rowsOf(mine);
     rows.forEach(function (row) { layRow(row, n, lat).forEach(function (v, i) { if (v == null) return; var a = row[i].a; a.L = Ls[v]; if (BAN[a.k]) Ls[v].ban = (Ls[v].ban || '') + BAN[a.k]; }); });
     /* where each lane may go: the row nearest the stop line, within 130 m of it, of the arrows that say where to go */
@@ -180,7 +249,7 @@
   function allowedRule(L, J) { if (L.n === 1) return { S: 1, L: 1, R: 1 }; var o = {}; if (L.i === L.n - 1) { o.S = 1; o.R = 1; } else if (L.i === 0) { if (J.sig4) { o.L = 1; o.U = 1; } else { o.S = 1; o.L = 1; } } else o.S = 1; return o; }
   junctions.forEach(function (J) {
     J.in.forEach(function (L) { var made = 0, al = allowed(L, J), rs = restrAt[J.id] || [], rid = L.seg.r.id;
-      var banned = function (M, turn) { var to = M.seg.r.id, only = rs.filter(function (r) { return r.f === rid && /^only_/.test(r.t); });
+      var banned = function (M, turn) { var to = M.seg.r.id, only = rs.filter(function (r) { return r.f === rid && /^only_/.test(r.t) && J.out.some(function (M) { return M.seg.r.id === r.to; }); });   // an 'only' whose road is not at this junction as drawn says nothing here
         if (rs.some(function (r) { return r.f === rid && r.to === to && /^no_/.test(r.t); })) return true;
         if (only.length && !only.some(function (r) { return r.to === to; })) return true;
         if (turn === 2 && rs.some(function (r) { return r.f === rid && r.t === 'no_u_turn'; })) return true; return false; };
@@ -280,7 +349,7 @@
     if (!M || Math.hypot(q.x - taxi.x, q.y - taxi.y) < 70 || M.cars.some(function (o) { return Math.abs(o.s - s) < 9; })) return pc; return M; }
   function enter(c, pc, s) { if (c.p) { var i = c.p.cars.indexOf(c); if (i >= 0) c.p.cars.splice(i, 1); } pc = laneOver(c, pc, s); c.p = pc; c.s = s; pc.cars.push(c); if (pc.kind === 'lane') { c.next = pickNext(pc); c.go = false; } }
   function spawn(c, near) { for (var t = 0; t < 60; t++) { var L = lanes[(Math.random() * lanes.length) | 0]; if (L.len < 12 || L.seg.r.k === 'service') continue; var s = Math.random() * (L.len - 8) + 4, q = posOn(L, s);
-      var d = Math.hypot(q.x - taxi.x, q.y - taxi.y); if (near ? d < 60 || d > 380 : d < 25) continue; if (L.cars.some(function (o) { return Math.abs(o.s - s) < 14; })) continue; c.v = 0; enter(c, L, s); return true; } return false; }
+      var d = Math.hypot(q.x - taxi.x, q.y - taxi.y); if (near ? d < 60 || d > 380 : d < 25) continue; if (L.cars.some(function (o) { return Math.abs(o.s - s) < 14; })) continue; if (cars.some(function (o) { return o !== c && o.q && Math.hypot(o.q.x - q.x, o.q.y - q.y) < 9; })) continue; c.v = 0; enter(c, L, s); c.q = posOn(L, s); return true; }   /* clear of every car near, whatever its lane */ return false; }
   /* is any car standing on this move's path right now? (checked before a car takes a move another holds: only a path
      that is physically clear may be shared) */
   function pathBusy(K, self) { for (var i = 0; i < K.pts.length; i += 3) { var p = K.pts[i], gx = Math.floor(p[0] / 12), gy = Math.floor(p[1] / 12);
@@ -303,6 +372,14 @@
     if (K.to.cars.some(function (o) { return o.s < room(c, o) + 1 && o.v < 3; })) return false;   // no entering a junction you cannot get out of (꼬리물기)
     var mid = K.pts[Math.floor(K.pts.length / 2)]; if (Math.hypot(taxi.x - mid[0], taxi.y - mid[1]) < K.len / 2 + 3 && taxi.v < 3) return false;   // the taxi standing in the way
     return true; }
+  /* how far ahead (from this car's front bumper) another car's body first comes into the strip this car will drive
+     through: its corners and edge midpoints are tried against a rectangle as wide as this car and 0.35 m either side;
+     negative when it is already alongside; null when it is not in the way */
+  var GAPB = 1.2;
+  function inWay(c, q, o, oq, look) { var hw = (c.wd || 1.85) / 2 + .35, hl = lenOf(c) / 2, ol = lenOf(o) / 2, ow = (o.wd || 1.85) / 2, best = null;
+    for (var a = -1; a <= 1; a++) for (var b = -1; b <= 1; b += 2) { var px = oq.x + oq.hx * ol * a - oq.hy * ow * b, py = oq.y + oq.hy * ol * a + oq.hx * ow * b, ex = px - q.x, ey = py - q.y, u = ex * q.hx + ey * q.hy, v = ex * q.hy - ey * q.hx;
+      if (Math.abs(v) > hw || u < -hl + .5 || u > hl + look) continue; var g = u - hl; if (best == null || g < best) best = g; }
+    return best; }
   function carStep(c, dt) {
     var p = c.p, ahead = 1e9, rem = p.len - c.s;
     for (var i = 0; i < p.cars.length; i++) { var o = p.cars[i]; if (o !== c && o.s > c.s) ahead = Math.min(ahead, o.s - c.s - room(c, o)); }
@@ -312,13 +389,17 @@
       else if (c.next) { c.next.cars.forEach(function (o) { ahead = Math.min(ahead, rem + o.s - room(c, o)); }); c.next.to.cars.forEach(function (o) { ahead = Math.min(ahead, rem + c.next.len + o.s - room(c, o)); }); }
       if (!c.next) ahead = Math.min(ahead, rem - 1);
     } else c.next = null, p.to.cars.forEach(function (o) { if (o.s < 40) ahead = Math.min(ahead, rem + o.s - room(c, o)); });
-    /* any car in front, on whatever lane or move it is (a slip road merging, ways drawn close together): keep clear; two
-       that see each other across an angle settle it by number */
-    var q0 = c.q || posOn(p, c.s), gx = Math.floor(q0.x / 12), gy = Math.floor(q0.y / 12);
-    for (var a1 = -1; a1 <= 1; a1++) for (var b1 = -1; b1 <= 1; b1++) (cgrid[(gx + a1) + ',' + (gy + b1)] || []).forEach(function (o) { if (o === c || !o.q || o.p === p) return;
-      var ex2 = o.q.x - q0.x, ey2 = o.q.y - q0.y, al2 = ex2 * q0.hx + ey2 * q0.hy, lat2 = Math.abs(ex2 * q0.hy - ey2 * q0.hx); if (al2 <= 0 || al2 > 24 || lat2 > 1.9) return;
-      var dot = o.q.hx * q0.hx + o.q.hy * q0.hy; if (dot < .7) { var bx = -ex2, by = -ey2, al3 = bx * o.q.hx + by * o.q.hy, lat3 = Math.abs(bx * o.q.hy - by * o.q.hx); if (al3 > 0 && al3 < 24 && lat3 < 1.9 && c.id < o.id) return; }
-      ahead = Math.min(ahead, al2 - room(c, o)); });
+    /* every other car's body, on whatever lane or move it is, as a driver sees it: the strip ahead as wide as this car
+       (and a little), as long as it needs to stop in, is kept clear of any part of another car. Two that each have the
+       other in their way (crossing at an angle, or side by side where two roads' lanes run close) settle it as drivers
+       do: the one nearer the meeting point goes, a tie by number; a car already alongside and ahead is let go first */
+    var q0 = c.q || posOn(p, c.s), gx = Math.floor(q0.x / 12), gy = Math.floor(q0.y / 12), look = Math.min(32, 5 + c.v * HEAD + c.v * c.v / (2 * DEC));
+    for (var a1 = -2; a1 <= 2; a1++) for (var b1 = -2; b1 <= 2; b1++) (cgrid[(gx + a1) + ',' + (gy + b1)] || []).forEach(function (o) { if (o === c || !o.q || o.p === p) return;
+      var dx0 = o.q.x - q0.x, dy0 = o.q.y - q0.y; if (dx0 * dx0 + dy0 * dy0 > (look + 8) * (look + 8)) return;
+      var g1 = inWay(c, q0, o, o.q, look); if (g1 == null) return;
+      var g2 = inWay(o, o.q, c, q0, Math.min(32, 5 + o.v * HEAD + o.v * o.v / (2 * DEC)));
+      if (g2 != null) { if (g1 < -.5 && g2 < -.5) { if ((dx0 * q0.hx + dy0 * q0.hy) < 0) return; } else if (g2 < g1 - .8 || (Math.abs(g2 - g1) <= .8 && o.id < c.id)) {} else return; }   // the other yields
+      ahead = Math.min(ahead, g1 - GAPB); });
     // the taxi in front
     var q = posOn(p, c.s), ex = taxi.x - q.x, ey = taxi.y - q.y, al = ex * q.hx + ey * q.hy, lat = Math.abs(ex * q.hy - ey * q.hx); if (al > 0 && al < 40 && lat < 2.2) ahead = Math.min(ahead, al - (lenOf(c) + 4.8) / 2 - GAP0);
     /* the speed that still stops in time: ahead >= v x HEAD + v^2 / (2 DEC) */
@@ -523,10 +604,31 @@
     segs.forEach(function (s) { ribbon(g, s.pts, s.w, .08, asph); s.pts.forEach(function (p, i) { if (i && i < s.pts.length - 1) disc(g, p[0], p[1], s.w / 2, .08, asph, 10); }); });
     junctions.forEach(function (J) { (J.ribs || []).forEach(function (pts) { ribbon(g, pts, LW * 1.6, .08, asph); pts.forEach(function (p) { disc(g, p[0], p[1], LW * .8, .08, asph, 10); }); }); if (paved(J)) poly(g, J.hull, .08, asph); });
     segs.forEach(function (s) { if (s.r.k !== 'service' && s.core.length > 1) [s.w / 2 + .15, -s.w / 2 - .15].forEach(function (e) { ownRuns(offset(s.core, e), s).forEach(function (run) { ribbon(g, run, .3, .085, rgb('#bdb7aa')); }); }); });   // granite kerbs, stopping where the junction starts   // granite kerbs
-    segs.forEach(function (s) { if (s.r.k === 'service' || s.core.length < 2) return;
+    segs.forEach(function (s) { if (s.r.k === 'service' || s.core.length < 2 || s.meas) return;   // a measured road gets its real lines, below
       var own = function (pts, f) { ownRuns(pts, s).forEach(f); };
-      if (!s.r.o) { own(offset(s.core, .12), function (r) { ribbon(g, r, .12, .1, yel); }); own(offset(s.core, -.12), function (r) { ribbon(g, r, .12, .1, yel); }); var n = Math.max(1, Math.floor(s.r.l / 2)); for (var i = 1; i < n; i++) { own(offset(s.core, i * s.lw + .2), function (r) { dashes(g, r, .1, wht, 3, 5); }); own(offset(s.core, -i * s.lw - .2), function (r) { dashes(g, r, .1, wht, 3, 5); }); } }
-      else for (var j = 1; j < s.r.l; j++) own(offset(s.core, (j - s.r.l / 2) * s.lw), function (r) { dashes(g, r, .1, wht, 3, 5); }); });
+      if (!s.r.o) { own(offset(s.core, s.yc + .12), function (r) { ribbon(g, r, .12, .1, yel); }); own(offset(s.core, s.yc - .12), function (r) { ribbon(g, r, .12, .1, yel); }); for (var i = 1; i < s.nf; i++) own(offset(s.core, s.yc + i * s.lw + .2), function (r) { dashes(g, r, .1, wht, 3, 5); }); for (i = 1; i < s.nb; i++) own(offset(s.core, s.yc - i * s.lw - .2), function (r) { dashes(g, r, .1, wht, 3, 5); }); }
+      else for (var j = 1; j < s.nf; j++) own(offset(s.core, (j - s.nf / 2) * s.lw), function (r) { dashes(g, r, .1, wht, 3, 5); }); });
+    /* the lines painted on the measured roads, as Seoul's register has them: centre lines single, double or broken,
+       white lane lines broken (3 m on, 5 m off as Korea paints them) or solid, the no-change lines before junctions, blue
+       bus lanes, yellow no-parking edges, stop lines; and the guide lines through a junction all of whose roads were
+       measured. Only the parts on a measured road are drawn: the register is from 2021 and the rest of it is not used */
+    var blu = rgb('#2f6fd6'), onMeas = function (x, y) { for (var i = -1; i <= 1; i++) for (var j = -1; j <= 1; j++) { var cell = hash[(Math.floor(x / 25) + i) + ',' + (Math.floor(y / 25) + j)] || []; for (var k = 0; k < cell.length; k++) { var o = cell[k][1]; if (o.meas && distLine(x, y, o.pts) < o.w / 2 + 1.2) return true; } } return false; };
+    var allMeas = junctions.filter(function (J) { var ss = segs.filter(function (o) { return (o.A === J || o.B === J) && o.r.k !== 'service'; }); return ss.length >= 2 && ss.every(function (o) { return o.meas; }) && paved(J); });
+    var inMeasJ = function (x, y) { return allMeas.some(function (J) { return len2(J.c, [x, y]) < J.r + 25 && inPoly(x, y, J.hull); }); };
+    var runsOf = function (pts, test) { var c = cumOf(pts), L = c[c.length - 1], out = [], cur = []; for (var d = 0; d <= L + .01; d += 1) { var q = cut(pts, Math.min(d, L - .01), Math.min(d, L - .01) + .01)[0]; if (test(q[0], q[1])) cur.push(q); else { if (cur.length > 1) out.push(cur); cur = []; } } if (cur.length > 1) out.push(cur); return out; };
+    var paint = function (r, col, style, w) { w = w || .15; var y = .1;
+      if (style === 'solid') ribbon(g, r, w, y, col); else if (style === 'dash') dashes(g, r, y, col, 3, 5, w); else if (style === 'short') dashes(g, r, y, col, 1, 1, w);
+      else if (style === 'double') { ribbon(g, offset(r, .15), w, y, col); ribbon(g, offset(r, -.15), w, y, col); }
+      else if (style === 'soliddash') { ribbon(g, offset(r, .15), w, y, col); dashes(g, offset(r, -.15), y, col, 3, 5, w); }
+      else if (style === 'dashsolid') { dashes(g, offset(r, .15), y, col, 3, 5, w); ribbon(g, offset(r, -.15), w, y, col); }
+      else if (style === 'doubledash') { dashes(g, offset(r, .15), y, col, 3, 5, w); dashes(g, offset(r, -.15), y, col, 3, 5, w); } };
+    var LOOK = { '001': [yel, { '001': 'solid', '002': 'dash', '003': 'double', '004': 'soliddash', '005': 'dashsolid' }], '002': [yel, { '001': 'double', '002': 'doubledash' }], '003': [wht, { '001': 'dash' }],
+      '005': [blu, { '001': 'solid', '002': 'dash', '003': 'double', '004': 'doubledash' }], '017': [blu, { '001': 'solid', '002': 'dash', '003': 'double', '004': 'doubledash' }],
+      '006': [wht, { '001': 'solid', '002': 'dash' }], '007': [wht, { '001': 'solid' }], '008': [wht, { '001': 'solid', '002': 'soliddash', '003': 'dashsolid' }], '009': [yel, { '001': 'dash', '002': 'dash' }], '010': [yel, { '001': 'solid', '002': 'double' }], '014': [yel, { '001': 'solid' }] };
+    (window.SEOULLINES || []).forEach(function (l) { if (l.p.length < 2) return;
+      if (l.k === '012') { runsOf(l.p, inMeasJ).forEach(function (r) { paint(r, wht, 'short', .12); }); return; }   // 주행유도선: short white dashes through the junction
+      if (l.k === '004') { runsOf(l.p, onMeas).forEach(function (r) { paint(r, wht, 'solid', .45); }); return; }
+      var lk = LOOK[l.k]; if (!lk) return; var st = lk[1][l.k2] || 'solid'; runsOf(l.p, onMeas).forEach(function (r) { paint(r, lk[0], st); }); });
     /* road arrows on each lane into a signal junction, 8 m behind the stop line: the ways that lane may go */
     var arrow = function (L) { var e = L.pts[L.pts.length - 1], h = L.hE, r = [h[1], -h[0]], w = L.seg.lw, base = [e[0] - h[0] * 13, e[1] - h[1] * 13];
       var P = function (u, v) { return [base[0] + h[0] * u + r[0] * v, .105, base[1] + h[1] * u + r[1] * v]; }, Q = function (u0, v0, u1, v1, wd) { var du = u1 - u0, dv = v1 - v0, l = Math.hypot(du, dv) || 1, nu = -dv / l * wd / 2, nv = du / l * wd / 2; g.quad(P(u0 - nu, v0 - nv), P(u0 + nu, v0 + nv), P(u1 + nu, v1 + nv), P(u1 - nu, v1 - nv), wht, UP); g.quad(P(u1 - nu, v1 - nv), P(u1 + nu, v1 + nv), P(u0 + nu, v0 + nv), P(u0 - nu, v0 - nv), wht, UP); };   // both windings: drawn whichever way the lane runs
@@ -559,7 +661,7 @@
       var q = posOn(L, at); draw({ x: q.x, y: q.y, hx: q.hx, hy: q.hy, k: a.k, len: ln, sc: Math.min(1, L.seg.lw / 3.2) }); });
     // at a signal: a stop line across the lanes coming in, a crosswalk across the whole road just beyond it
     lanes.forEach(function (L) { if (!L.B.sig) return; var LW = L.seg.lw, e = L.pts[L.pts.length - 1], h = L.hE, r = [-h[1], h[0]], a = [e[0] - h[0] * 3.2, e[1] - h[1] * 3.2];
-      g.quad([a[0] - r[0] * LW / 2, .11, a[1] - r[1] * LW / 2], [a[0] + r[0] * LW / 2, .11, a[1] + r[1] * LW / 2], [a[0] + r[0] * LW / 2 + h[0] * .45, .11, a[1] + r[1] * LW / 2 + h[1] * .45], [a[0] - r[0] * LW / 2 + h[0] * .45, .11, a[1] - r[1] * LW / 2 + h[1] * .45], wht, UP);
+      if (!L.stopReal) g.quad([a[0] - r[0] * LW / 2, .11, a[1] - r[1] * LW / 2], [a[0] + r[0] * LW / 2, .11, a[1] + r[1] * LW / 2], [a[0] + r[0] * LW / 2 + h[0] * .45, .11, a[1] + r[1] * LW / 2 + h[1] * .45], [a[0] - r[0] * LW / 2 + h[0] * .45, .11, a[1] - r[1] * LW / 2 + h[1] * .45], wht, UP);
       zebra(e, h, r, L.seg.lw, 2.4); });
     /* on a two-way road the crosswalk runs on across the lanes going out, so it spans the whole road as on the street */
     lanes.forEach(function (L) { if (!L.A.sig || L.seg.r.o) return; var e = L.pts[0], h = [-L.hS[0], -L.hS[1]], r = [-h[1], h[0]]; zebra(e, h, r, L.seg.lw, 2.4); });
@@ -585,7 +687,7 @@
     carMesh.castShadow = true;
     /* near the camera, the game's painted car models (cars.js: Sonata taxis, sedans, SUVs, light cars, buses, trucks) */
     taxiMesh = MT.carModel('taxi', '#e8762c'); taxiMesh.children[taxiMesh.children.length - 1].visible = false; scene.add(taxiMesh);   // (the head-lamp beam: day)
-    cars.forEach(function (c, i) { var r = (c.id * 2654435761 >>> 0) % 100; c.kind = r < 5 ? 'bus' : r < 12 ? 'truck' : r < 30 ? 'taxi' : 'car'; c.col = c.kind === 'bus' ? (r % 2 ? '#3b9b48' : '#2f6fc0') : c.kind === 'truck' ? '#2f5fae' : c.kind === 'taxi' ? (r % 5 ? '#d9dde0' : '#e8762c') : CC[r % CC.length]; c.body = ['sedan', 'sedan', 'suv', 'suv', 'small'][r % 5]; c.len = MT.carSize(c.kind === 'taxi' ? 'car' : c.kind, c.body).L; c.k *= c.kind === 'bus' || c.kind === 'truck' ? .85 : 1; carMesh.setColorAt(i, new THR.Color(c.col)); });
+    cars.forEach(function (c, i) { var r = (c.id * 2654435761 >>> 0) % 100; c.kind = r < 5 ? 'bus' : r < 12 ? 'truck' : r < 30 ? 'taxi' : 'car'; c.col = c.kind === 'bus' ? (r % 2 ? '#3b9b48' : '#2f6fc0') : c.kind === 'truck' ? '#2f5fae' : c.kind === 'taxi' ? (r % 5 ? '#d9dde0' : '#e8762c') : CC[r % CC.length]; c.body = ['sedan', 'sedan', 'suv', 'suv', 'small'][r % 5]; c.len = MT.carSize(c.kind === 'taxi' ? 'car' : c.kind, c.body).L; c.wd = c.kind === 'bus' || c.kind === 'truck' ? 2.5 : 1.85; c.k *= c.kind === 'bus' || c.kind === 'truck' ? .85 : 1; carMesh.setColorAt(i, new THR.Color(c.col)); });
   }
   RR.cars = cars; RR.lanes = lanes; RR.links = links; RR.junctions = junctions; RR.segs = segs; RR.taxi = taxi; RR.ground = ground; RR.roadAt = roadAt;
 
