@@ -18,17 +18,26 @@
     var tx0 = Math.round(cx / T) - 1, ty0 = Math.round(cy / T) - 1; RG.X0 = tx0 * T; RG.Y0 = ty0 * T; RG.tx0 = tx0; RG.ty0 = ty0;
     RG.start = st ? { x: st.x - RG.X0, y: st.y - RG.Y0, a: st.a, v: st.v || 0, keep: st.keep || null } : null;
     var want = []; for (var i = 0; i < RG.n; i++) for (var j = 0; j < RG.n; j++) if (have[(tx0 + i) + '_' + (ty0 + j)]) want.push([tx0 + i, ty0 + j]);
-    return Promise.all(want.map(function (t) { return getTile(t[0], t[1]); })).then(function (tl) { build(tl.filter(Boolean), IX); });
+    return Promise.all(want.map(function (t) { return getTile(t[0], t[1]); })).then(function (tl) { tl = tl.filter(Boolean);
+      /* a big river is kept once, in w/<id>.json.gz; fetch each the region's tiles name */
+      var ids = {}; tl.forEach(function (t) { ['water', 'islands'].forEach(function (k) { (t[k] || []).forEach(function (it) { if (it.f) ids[it.id] = 1; }); }); });
+      var ks = Object.keys(ids), big = {};
+      return Promise.all(ks.map(function (id) { return fetch('seoul/w/' + id + '.json.gz').then(function (r) { return r.arrayBuffer(); }).then(gunzip).then(function (p) { big[id] = p; }).catch(function () {}); }))
+        .then(function () { tl.forEach(function (t) { ['water', 'islands'].forEach(function (k) { (t[k] || []).forEach(function (it) { if (it.f) it.p = big[it.id]; }); t[k] = (t[k] || []).filter(function (it) { return !it.f || it.p; }); }); }); build(tl, IX); }); });
   }).catch(function (e) { document.body.insertAdjacentHTML('beforeend', '<div class="chip" style="left:50%;top:45%;transform:translateX(-50%)">지도를 불러오지 못했어요: ' + e + '</div>'); });
   function build(tl, IX) {
     var X0 = RG.X0, Y0 = RG.Y0, Wr = RG.n * RG.T, Hr = RG.n * RG.T, sh = function (p) { return [Math.round((p[0] - X0) * 10) / 10, Math.round((p[1] - Y0) * 10) / 10]; };
     var nodes = {}, ways = {}, D = { name: '서울', w: Wr, h: Hr, pts: [], sig: [], roads: [], blds: [], parks: [], water: [], plazas: [], islands: [], walls: [], trees: [], monu: [], pois: [], stops: [], exits: [], restr: [], credit: IX.credit, region: { X0: X0, Y0: Y0 } };
-    var arrows = [], lines = {}, sigs = {}, restr = {};
+    var arrows = [], lines = {}, sigs = {}, restr = {}, whole = { water: {}, islands: {} };
     tl.forEach(function (t) { var nd = t.nodes || {}; for (var k in nd) nodes[k] = nd[k]; (t.ways || []).forEach(function (w) { ways[w.id] = w; }); (t.sig || []).forEach(function (s) { sigs[s] = 1; }); (t.restr || []).forEach(function (r) { restr[r.f + '>' + r.v + '>' + r.to + r.t] = r; });
-      (t.blds || []).forEach(function (b) { b.p = b.p.map(sh); D.blds.push(b); }); ['parks', 'water', 'plazas', 'islands'].forEach(function (k) { (t[k] || []).forEach(function (r) { D[k].push(r.map(sh)); }); });
+      (t.blds || []).forEach(function (b) { b.p = b.p.map(sh); D.blds.push(b); }); ['parks', 'plazas'].forEach(function (k) { (t[k] || []).forEach(function (r) { D[k].push(r.map(sh)); }); });
+      ['water', 'islands'].forEach(function (k) { (t[k] || []).forEach(function (it) { if (it.p) whole[k][it.id] = it.p; else D[k].push(it.map(sh)); }); });   /* water comes whole (one river is one shape), cut to the region below */
       (t.walls || []).forEach(function (w) { D.walls.push(w.map(sh)); }); (t.trees || []).forEach(function (p) { D.trees.push(sh(p)); });
       ['monu', 'pois', 'stops', 'exits'].forEach(function (k) { (t[k] || []).forEach(function (q) { var p = sh([q.x, q.y]); q.x = p[0]; q.y = p[1]; D[k].push(q); }); });
       (t.arrows || []).forEach(function (a) { var p = sh([a.x, a.y]); a.x = p[0]; a.y = p[1]; arrows.push(a); }); (t.lines || []).forEach(function (l) { if (!lines[l.i]) { l.p = l.p.map(sh); lines[l.i] = l; } }); });
+    var clip = function (r) { var out = r; [[1, 0, 0], [-1, 0, -Wr], [0, 1, 0], [0, -1, -Hr]].forEach(function (E) { if (!out.length) return; var inp = out; out = []; for (var i = 0; i < inp.length; i++) { var A = inp[i], B = inp[(i + 1) % inp.length], da = A[0] * E[0] + A[1] * E[1] - E[2], db = B[0] * E[0] + B[1] * E[1] - E[2];
+      if (da >= 0) out.push(A); if ((da >= 0) !== (db >= 0)) { var t = da / (da - db); out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); } } }); return out; };
+    ['water', 'islands'].forEach(function (k) { Object.keys(whole[k]).forEach(function (id) { var c = clip(whole[k][id].map(sh)); if (c.length > 2) D[k].push(c); }); });
     // the roads: whole ways from the tiles, cut to the parts inside the region (as osm2game.py cut them to its box)
     var idx = {}, inside = function (p) { return p[0] >= X0 - 2 && p[0] <= X0 + Wr + 2 && p[1] >= Y0 - 2 && p[1] <= Y0 + Hr + 2; }, ix = function (id) { if (idx[id] == null) { idx[id] = D.pts.length; D.pts.push(sh(nodes[id])); } return idx[id]; };
     Object.keys(ways).forEach(function (id) { var w = ways[id], run = [];

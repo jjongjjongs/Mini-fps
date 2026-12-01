@@ -9,7 +9,7 @@ so tiles put side by side meet. A tile holds:
   ways   the roads cars use that touch it, whole (so a road crossing tiles is the same road in each), with their nodes
   nodes  {osm node id: [x, y]} for those ways; sig: the ids of traffic signals among them; restr: turn restrictions
   blds   buildings whose middle is in it (rings, height, kind, name, roof and colour tags, building:part pieces)
-  parks, water, plazas, islands   areas clipped to the tile's square (a river or a forest spans many tiles)
+  parks, plazas   areas clipped to the tile's square (a forest spans many tiles); water, islands: whole, with an id
   walls, trees, monu, pois, stops, exits
 Only tiles that touch Seoul's boundary (relation 2297418, 서울특별시) are written. Map data (c) OpenStreetMap contributors,
 under the ODbL; the mode shows the credit on screen.
@@ -78,6 +78,15 @@ def clip(r, x0, y0, x1, y1):
             if (da >= 0) != (db >= 0): t = da / (da - db); out.append([round(A[0] + (B[0] - A[0]) * t, 1), round(A[1] + (B[1] - A[1]) * t, 1)])
         if not out: break
     return out
+WID = [0]; BIG = {}
+def put_whole(kind, rr):
+    """water and its islands go whole (with an id) into every tile they touch, not cut at the tiles' edges: the mode sinks
+    rivers below the street and walls their banks, and a cut would put a wall across the river at each tile's edge"""
+    xs = [p[0] for p in rr]; ys = [p[1] for p in rr]; WID[0] += 1; item = {'id': WID[0], 'p': rr}
+    if len(rr) > 150: BIG[WID[0]] = rr; item = {'id': WID[0], 'f': 1}   # a big river goes once into w/<id>.json, not into every tile
+    for ix in range(int(min(xs) // T), int(max(xs) // T) + 1):
+        for iy in range(int(min(ys) // T), int(max(ys) // T) + 1):
+            if (ix, iy) in seoul: tiles[(ix, iy)][kind].append(item)
 def put_area(kind, rr):
     xs = [p[0] for p in rr]; ys = [p[1] for p in rr]
     for ix in range(int(min(xs) // T), int(max(xs) // T) + 1):
@@ -162,12 +171,12 @@ class H(osmium.SimpleHandler):
         if t.get('leisure') in ('park', 'garden', 'pitch') or t.get('landuse') in ('grass', 'park', 'forest', 'recreation_ground', 'meadow') or t.get('natural') in ('wood', 'scrub', 'grassland'):
             for o in outers: put_area('parks', o)
         elif t.get('natural') == 'water' or t.get('waterway') == 'riverbank' or t.get('landuse') in ('reservoir', 'basin'):
-            for o in outers: put_area('water', o)
+            for o in outers: put_whole('water', o)
             try:
                 for o in a.outer_rings():
                     for inn in a.inner_rings(o):
                         r = [xy(n.lon, n.lat) for n in inn][:-1]
-                        if len(r) > 2: put_area('islands', r)
+                        if len(r) > 2: put_whole('islands', r)
             except osmium.InvalidLocationError: pass
         elif (t.get('highway') == 'pedestrian' and t.get('area') == 'yes') or t.get('place') == 'square' or t.get('area:highway') == 'pedestrian':
             for o in outers: put_area('plazas', o)
@@ -209,8 +218,8 @@ def chain(ways):
 nw = 0
 for rid, mem in wr.rel.items():
     if rid in h.done: continue
-    for o in chain([wgeo.get(ref) for ref, role in mem if role in ('outer', '')]): put_area('water', o); nw += 1
-    for o in chain([wgeo.get(ref) for ref, role in mem if role == 'inner']): put_area('islands', o)
+    for o in chain([wgeo.get(ref) for ref, role in mem if role in ('outer', '')]): put_whole('water', o); nw += 1
+    for o in chain([wgeo.get(ref) for ref, role in mem if role == 'inner']): put_whole('islands', o)
 print('water rings joined by hand', nw, flush=True)
 # restrictions go to the tile(s) holding their via node
 for k, tl in tiles.items():
@@ -223,6 +232,9 @@ for (ix, iy), tl in sorted(tiles.items()):
         seen = set(); d[kk] = [w for w in d.get(kk, []) if not (w['id'] in seen or seen.add(w['id']))]
     txt = json.dumps(d, ensure_ascii=False, separators=(',', ':')); tot += len(txt.encode())
     open(os.path.join(outdir, '%d_%d.json' % (ix, iy)), 'w', encoding='utf-8').write(txt); index.append([ix, iy, len(d.get('blds', [])), len(d.get('ways', []))])
+os.makedirs(os.path.join(outdir, 'w'), exist_ok=True)
+for i, rr in BIG.items():
+    txt = json.dumps(rr, separators=(',', ':')); tot += len(txt); open(os.path.join(outdir, 'w', '%d.json' % i), 'w').write(txt)
 json.dump({'W': W, 'S': S, 'E': E, 'N': N, 'kx': kx, 'ky': ky, 'T': T, 'nx': NX, 'ny': NY, 'tiles': index, 'boundary': bring[::max(1, len(bring) // 600)],
            'credit': '© OpenStreetMap contributors (ODbL)'}, open(os.path.join(outdir, 'index.json'), 'w'), separators=(',', ':'))
 print('tiles', len(tiles), 'MB', round(tot / 1e6, 1))

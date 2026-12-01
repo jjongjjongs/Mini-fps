@@ -367,6 +367,26 @@
     var xs = topR.map(function (p) { return p[0]; }), ys = topR.map(function (p) { return p[1]; });
     for (var y = Math.max(0, Math.floor(Math.min.apply(null, ys))); y < Math.min(GH, Math.max.apply(null, ys)); y++) for (var x = Math.max(0, Math.floor(Math.min.apply(null, xs))); x < Math.min(GW, Math.max.apply(null, xs)); x++) { var k = (y * GW + x) * 4; if (ras[k] === 255 && inPoly(x + .5, y + .5, topR)) ras[k] = 0; } });
   RR.chans = chans;
+  /* ---------- rivers: the Han and the wide streams sunk below the street ----------
+     The Han's normal water level is about EL. 2.5 m at the Hangang bridge gauge, the riverside roads and parks stand
+     about EL. 8-12 m (한강홍수통제소; 한강사업본부), so the water here is 7 m under the street; a stream wider than 30 m
+     (Jungnangcheon, Anyangcheon, Tancheon...) 4 m. The banks are stone revetments sloping 1 in 1.5 to the water. Water
+     is a river when it is over 30 m across (twice its area over its perimeter) and over 300 m round; a channel is taken
+     above. Its islands keep their ground, with banks of their own. Roads over a river stand on bridges (drawn below). */
+  var rivers = [], rmask = null;
+  (D.water || []).forEach(function (w) { if (chans.some(function (c) { return c.src === w; })) return; var per = 0; for (var i = 0; i < w.length; i++) per += len2(w[i], w[(i + 1) % w.length]); if (per < 300 || w.length < 6) return;
+    var A = Math.abs(ringArea(w)), wid = 2 * A / per; if (wid < 30) return; rivers.push({ ring: w, deep: wid > 150 ? 7 : 4 }); });
+  var risl = [];
+  if (rivers.length) { var mcv = document.createElement('canvas'); mcv.width = GW; mcv.height = GH; var mx2 = mcv.getContext('2d'); mx2.fillStyle = '#000'; mx2.fillRect(0, 0, GW, GH);
+    var fillR = function (r, c) { mx2.fillStyle = c; mx2.beginPath(); r.forEach(function (p, i) { if (i) mx2.lineTo(p[0], p[1]); else mx2.moveTo(p[0], p[1]); }); mx2.closePath(); mx2.fill(); };
+    rivers.forEach(function (R, i) { fillR(R.ring, 'rgb(' + (i + 1) + ',0,0)'); });
+    (D.islands || []).forEach(function (r) { var c = r[0], k = (Math.floor(c[1]) * GW + Math.floor(c[0])), md = mx2.getImageData(Math.max(0, Math.min(GW - 1, Math.floor(c[0]))), Math.max(0, Math.min(GH - 1, Math.floor(c[1]))), 1, 1).data[0]; if (md) risl.push({ ring: r, deep: rivers[md - 1].deep }); });
+    risl.forEach(function (I) { fillR(I.ring, '#000'); });
+    var md2 = mx2.getImageData(0, 0, GW, GH).data; rmask = new Uint8Array(GW * GH); for (var q = 0; q < GW * GH; q++) rmask[q] = md2[q * 4]; mcv = null;
+    // the taxi cannot drive into the river: solid but for the roads (the bridges)
+    for (var q2 = 0; q2 < GW * GH; q2++) if (rmask[q2] && ras[q2 * 4] === 255) ras[q2 * 4] = 0; }
+  function riverAt(x, y) { x = Math.floor(x); y = Math.floor(y); if (!rmask || x < 0 || y < 0 || x >= GW || y >= GH) return null; var v = rmask[y * GW + x]; return v ? rivers[v - 1] : null; }
+  RR.rivers = rivers; RR.riverAt = riverAt;
 
   // ---------- traffic ----------
   var cars = [], taxi = { x: 0, y: 0, a: 0, v: 0, steer: 0, gas: 0, brake: 0, hp: 1, knocks: 0, fines: 0 }, T = 0, CL = 4.9;
@@ -760,8 +780,8 @@
     ren.shadowMap.enabled = true; ren.shadowMap.type = THR.PCFSoftShadowMap; sun.castShadow = true; var sc2 = sun.shadow.camera; sc2.left = -120; sc2.right = 120; sc2.top = 120; sc2.bottom = -120; sc2.near = 10; sc2.far = 600; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .4;
     var g = new GB(), grass = rgb('#93ad6e'), walk = rgb('#b9b8b3'), asph = rgb('#4a4d53'), yel = rgb('#f2c230'), wht = rgb('#eeeeee');
     var pavedC = rgb('#a19d94'); [[-400, -400, GW + 400, -2], [-400, GH + 2, GW + 400, GH + 400], [-400, -2, -2, GH + 2], [GW + 2, -2, GW + 400, GH + 2]].forEach(function (r) { g.quad([r[0], -.05, r[1]], [r[0], -.05, r[3]], [r[2], -.05, r[3]], [r[2], -.05, r[1]], pavedC, UP); });   /* the ground beyond the box, a frame round it */
-    polyH(g, [[-2, -2], [GW + 2, -2], [GW + 2, GH + 2], [-2, GH + 2]], chans.map(function (c) { return c.top; }), 0, pavedC);   /* the box's ground, with the stream cut out of it */   /* the ground between buildings: paved, as it is downtown (forecourts, yards, car parks); grass only where OSM maps a park or a lawn */
-    var lawn = rgb('#6fa152'); D.parks.forEach(function (pp) { poly(g, pp, .02, lawn); }); D.plazas.forEach(function (pp) { poly(g, pp, .04, rgb('#d9d2c4')); }); (D.islands || []).forEach(function (pp) { poly(g, pp, .035, rgb('#8fae6a')); }); D.water.forEach(function (pp) { if (!chans.some(function (c) { return c.src === pp; })) poly(g, pp, .03, rgb('#4f8fd0')); });
+    polyH(g, [[-2, -2], [GW + 2, -2], [GW + 2, GH + 2], [-2, GH + 2]], chans.map(function (c) { return c.top; }).concat(rivers.map(function (c) { return c.ring; })), 0, pavedC);   /* the box's ground, with the stream cut out of it */   /* the ground between buildings: paved, as it is downtown (forecourts, yards, car parks); grass only where OSM maps a park or a lawn */
+    var lawn = rgb('#6fa152'); D.parks.forEach(function (pp) { poly(g, pp, .02, lawn); }); D.plazas.forEach(function (pp) { poly(g, pp, .04, rgb('#d9d2c4')); }); (D.islands || []).forEach(function (pp) { poly(g, pp, .035, rgb('#8fae6a')); }); D.water.forEach(function (pp) { if (!chans.some(function (c) { return c.src === pp; }) && !rivers.some(function (c) { return c.ring === pp; })) poly(g, pp, .03, rgb('#4f8fd0')); });
     /* pavements: 3 m, less where the buildings stand closer (down to the 1.5 m strip of an old street), none in an alley */
     segs.forEach(function (s) { var pw = ALLEY[s.r.k] ? .4 : Math.max(1.5, Math.min(3, (s.clear || 16) - s.w / 2)); ribbon(g, s.pts, s.w + 2 * pw, .05, walk); s.pts.forEach(function (p) { disc(g, p[0], p[1], s.w / 2 + pw, .05, walk, 8); }); });
     junctions.forEach(function (J) { (J.ribs || []).forEach(function (pts) { ribbon(g, pts, LW * 1.6 + 6, .05, walk); pts.forEach(function (p) { disc(g, p[0], p[1], LW * .8 + 3, .05, walk, 10); }); }); if (paved(J)) poly(g, J.hull.map(function (p) { var dx = p[0] - J.c[0], dy = p[1] - J.c[1], l = Math.hypot(dx, dy) || 1; return [p[0] + dx / l * 3, p[1] + dy / l * 3]; }), .05, walk); });
@@ -870,6 +890,26 @@
       var wg2 = new GB(); chans.forEach(function (ch) { poly(wg2, ch.low, -DEEP - LOW + .4, rgb('#ffffff')); }); wg2.u = []; for (var i3 = 0; i3 < wg2.p.length; i3 += 3) wg2.u.push(wg2.p[i3] / 6, wg2.p[i3 + 2] / 6);
       var wtex = grain(function (x) { x.fillStyle = '#3e6a6c'; x.fillRect(0, 0, 128, 128); for (var i = 0; i < 260; i++) { x.fillStyle = 'rgba(200,225,225,' + (.1 + rnd(i) * .3) + ')'; x.fillRect(rnd(i + .4) * 128 | 0, rnd(i + .8) * 128 | 0, 4 + (rnd(i + .2) * 10 | 0), 1); } });
       RR.waterTex = wtex; var wm2 = new THR.Mesh(wg2.geo(), new THR.MeshLambertMaterial({ map: wtex, transparent: true, opacity: .88 })); RR.waterMat = wm2.material; wm2.receiveShadow = true; scene.add(wm2); }
+    /* the rivers: stone revetments sloping down 1 in 1.5 from the street to the water (not along the region's edge, where
+       the river goes on), the water itself, and the bridges: every road over a river stands on a concrete deck 2.2 m
+       deep with parapets 1.1 m high (도로안전시설 설치 및 관리지침: 교량용 방호울타리), on piers about every 45 m (the
+       Han's bridges span 40-120 m; Mapo Bridge's spans are about 45 m) */
+    if (rivers.length) { var rg = new GB(), revC = rgb('#9b958a'), conc = rgb('#bab5ab'), pierC = rgb('#a39e94'), edgeOf = function (A, B) { var e = .6; return (Math.abs(A[0]) < e && Math.abs(B[0]) < e) || (Math.abs(A[0] - GW) < e && Math.abs(B[0] - GW) < e) || (Math.abs(A[1]) < e && Math.abs(B[1]) < e) || (Math.abs(A[1] - GH) < e && Math.abs(B[1] - GH) < e); };
+      var bank = function (r, deep) { var run = deep * 1.5, u = 0; for (var i = 0; i < r.length; i++) { var A = r[i], B = r[(i + 1) % r.length], L = len2(A, B); if (L < .05 || edgeOf(A, B)) continue;
+          var nx = -(B[1] - A[1]) / L, ny = (B[0] - A[0]) / L, mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2; if (!riverAt(mx + nx * 1.5, my + ny * 1.5)) { nx = -nx; ny = -ny; }
+          var A2 = [A[0] + nx * run, A[1] + ny * run], B2 = [B[0] + nx * run, B[1] + ny * run], Q = [[A[0], .01, A[1]], [B[0], .01, B[1]], [B2[0], -deep, B2[1]], [A2[0], -deep, A2[1]]], nrm = [nx * .55, .83, ny * .55];
+          var cr = (Q[1][0] - Q[0][0]) * (Q[3][2] - Q[0][2]) - (Q[1][2] - Q[0][2]) * (Q[3][0] - Q[0][0]); if (cr > 0) Q.reverse(); rg.quad(Q[0], Q[1], Q[2], Q[3], revC, nrm, [u / 1.2, 0, (u + L) / 1.2, run * 1.2 / 1.2]); u += L; } };
+      rivers.forEach(function (R) { bank(R.ring, R.deep); }); risl.forEach(function (I) { bank(I.ring, I.deep); });
+      segs.forEach(function (sx) { if (sx.tn || (sx.ly || 0) < 0) return; var c = cumOf(sx.pts), L = c[c.length - 1], over = 0, rv = null;
+        for (var d = 0; d < L; d += 2) { var p0 = cut(sx.pts, d, Math.min(L, d + 2)); if (p0.length < 2) continue; var a2 = p0[0], b2 = p0[p0.length - 1], m2 = [(a2[0] + b2[0]) / 2, (a2[1] + b2[1]) / 2], R = riverAt(m2[0], m2[1]);
+          if (!R) { over = 0; continue; } rv = R; over += 2; var l2 = len2(a2, b2) || 1, R1 = { cx: m2[0], cy: m2[1], ux: (b2[0] - a2[0]) / l2, uy: (b2[1] - a2[1]) / l2 }, hw = sx.w / 2 + 1.2;
+          rbox(rg, R1, -l2 / 2 - .05, l2 / 2 + .05, -hw, hw, -2.2, -.02, conc); [-1, 1].forEach(function (g2) { rbox(rg, R1, -l2 / 2 - .05, l2 / 2 + .05, g2 * hw - .25, g2 * hw + .25, -.02, 1.1, conc); });
+          if (over % 46 === 24) { rbox(rg, R1, -1.1, 1.1, -hw + 1.5, hw - 1.5, -R.deep - .5, -2.2, pierC); rbox(rg, R1, -1.6, 1.6, -hw + .6, hw - .6, -2.9, -2.2, pierC); } } });
+      var rm = new THR.Mesh(rg.geo(), new THR.MeshLambertMaterial({ vertexColors: true, side: THR.DoubleSide, map: TX.slabs })); rm.receiveShadow = rm.castShadow = true; scene.add(rm);
+      var rw = new GB(); rivers.forEach(function (R) { var hs = risl.filter(function (I) { return inPoly(I.ring[0][0], I.ring[0][1], R.ring); }).map(function (I) { return I.ring; }); polyH(rw, R.ring, hs, -R.deep + 1.2, rgb('#ffffff')); });
+      rw.u = []; for (var i5 = 0; i5 < rw.p.length; i5 += 3) rw.u.push(rw.p[i5] / 9, rw.p[i5 + 2] / 9);
+      var rtex = grain(function (x) { x.fillStyle = '#41666f'; x.fillRect(0, 0, 128, 128); for (var i = 0; i < 320; i++) { x.fillStyle = 'rgba(205,225,230,' + (.08 + rnd(i + 3) * .25) + ')'; x.fillRect(rnd(i + .5) * 128 | 0, rnd(i + .9) * 128 | 0, 5 + (rnd(i + .3) * 14 | 0), 1); } });
+      RR.riverTex = rtex; var rwm = new THR.Mesh(rw.geo(), new THR.MeshLambertMaterial({ map: rtex })); RR.riverMat = rwm.material; rwm.receiveShadow = true; scene.add(rwm); }
     buildPlaces();
     // signal heads: one per road coming into a signal, over the outermost lane, lit by its phase
     var mats = { G: new THR.MeshBasicMaterial({ color: 0x3cff78 }), Y: new THR.MeshBasicMaterial({ color: 0xffc21a }), R: new THR.MeshBasicMaterial({ color: 0xff3a2a }), A: new THR.MeshBasicMaterial({ color: 0x3cff78 }), off: new THR.MeshBasicMaterial({ color: 0x262626 }) }, pole = new THR.MeshLambertMaterial({ color: 0x4a5058 }), done = new Set();
@@ -917,7 +957,7 @@
     var glow = Math.max(0, (nk - .25) / .75); if (NM.pool) NM.pool.opacity = glow * (.6 + rn * .4); if (NM.head) NM.head.color.setHex(nk > .3 ? 0xfff0b8 : 0x8a8a80);
     if (MT.beamMat) { MT.beamMat.opacity = glow * (.5 + rn * .3); MT.glareMat.opacity = glow * .95; MT.tailMat.opacity = glow * .75; }
     if (NM.road) { var wet = 1 - rn * .38; NM.road.color.setRGB(wet, wet, wet * (1 + rn * .06)); }
-    if (RR.waterMat) RR.waterMat.color.setRGB(1 - nk * .7, 1 - nk * .7, 1 - nk * .6); }
+    if (RR.waterMat) RR.waterMat.color.setRGB(1 - nk * .7, 1 - nk * .7, 1 - nk * .6); if (RR.riverMat) RR.riverMat.color.setRGB(1 - nk * .7, 1 - nk * .7, 1 - nk * .6); }
   var rainL = null, RN = 1600, RB = [60, 30, 60];
   function updRain(dt) { var rn = RR.rain;
     if (!rainL) { var pos = new Float32Array(RN * 6); for (var i = 0; i < RN; i++) { var x = Math.random() * RB[0], y = Math.random() * RB[1], z = Math.random() * RB[2]; pos.set([x, y, z, x - .1, y + .9, z], i * 6); }
@@ -933,7 +973,7 @@
   var ftAvg = 1 / 60, ftT = 0, PRmax = Math.min(2, devicePixelRatio || 1), PR = PRmax;
   function dynRes(rawDt) { if (!(rawDt > 0) || rawDt > .5 || !ren) return; ftAvg += (rawDt - ftAvg) * .05; ftT += rawDt; if (ftT < 2) return; ftT = 0;
     var np = PR; if (ftAvg > 1 / 38) np = Math.max(PRmax * .6, PR * .85); else if (ftAvg < 1 / 52) np = Math.min(PRmax, PR * 1.1); if (Math.abs(np - PR) > .02) { PR = np; ren.setPixelRatio(PR); ren.setSize(innerWidth, innerHeight); } RR.pr = PR; }
-  function frame(now) { requestAnimationFrame(frame); var dt = Math.min(.05, (now - (last || now)) / 1000); last = now; dynRes((now - (RR._lastRaw || now)) / 1000); RR._lastRaw = now; if (RR.waterTex) RR.waterTex.offset.x -= dt * .05; RR.clock = (RR.clock + dt) % 1440; RR.rain += Math.max(-dt * .2, Math.min(dt * .2, RR.rainTo - RR.rain)); if (NM.wind) { NM.wind.value += dt; NM.gust.value = .3 + RR.rain * .7; } if (scene) { light(); updRain(dt); } if (!RR.paused) RR.step(dt);
+  function frame(now) { requestAnimationFrame(frame); var dt = Math.min(.05, (now - (last || now)) / 1000); last = now; dynRes((now - (RR._lastRaw || now)) / 1000); RR._lastRaw = now; if (RR.waterTex) RR.waterTex.offset.x -= dt * .05; if (RR.riverTex) RR.riverTex.offset.x -= dt * .02; RR.clock = (RR.clock + dt) % 1440; RR.rain += Math.max(-dt * .2, Math.min(dt * .2, RR.rainTo - RR.rain)); if (NM.wind) { NM.wind.value += dt; NM.gust.value = .3 + RR.rain * .7; } if (scene) { light(); updRain(dt); } if (!RR.paused) RR.step(dt);
     var zero = new THR.Vector3(0, 0, 0), cpos = cam.position;
     cars.forEach(function (c, k) { var q = c.q || posOn(c.p, c.s), near = Math.hypot(q.x - cpos.x, q.y - cpos.z) < 140;
       if (near && !c.m) { c.m = MT.carModel(c.kind, c.col, c.body); if (c.m.children.length > 2) c.m.children[c.m.children.length - 1].visible = false; scene.add(c.m); }
