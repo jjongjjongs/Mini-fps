@@ -24,6 +24,9 @@
   #act { position: fixed; left: 50%; bottom: 120px; transform: translateX(-50%); padding: 10px 18px; font-size: 17px; background: #f2c230; color: #111; border: 3px solid #111; border-radius: 8px; box-shadow: 3px 3px 0 #000; font-family: inherit; }
   .scr { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(10, 12, 18, .72); z-index: 5; }
   [hidden] { display: none !important; }
+  .chip, .btn, #wheel, .pedal, #act { z-index: 2; } canvas#mini { z-index: 2; }
+  #cab { position: fixed; inset: 0; z-index: 1; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; pointer-events: none; }
+  #horn { left: calc(176px + env(safe-area-inset-left)); bottom: 24px; width: 54px; height: 54px; font-size: 17px; border-radius: 50%; border-color: rgba(242, 194, 48, .7); display: flex; align-items: center; justify-content: center; padding: 0; } #horn.on { background: rgba(242, 194, 48, .5); }
   #s-title { background: linear-gradient(180deg, rgba(12, 14, 24, .1), rgba(12, 14, 24, .45) 60%, rgba(12, 14, 24, .8)); justify-content: flex-start; padding-left: calc(6vw + env(safe-area-inset-left)); }
   .check { height: 14px; background: repeating-linear-gradient(90deg, #111 0 14px, #f2c230 14px 28px); border-top: 3px solid #111; border-bottom: 3px solid #111; }
   .roof { position: relative; display: inline-block; background: #f7f1dc; border: 4px solid #111; border-radius: 18px 18px 6px 6px; padding: 8px 22px 6px; box-shadow: 0 0 28px rgba(255, 214, 110, .55), 5px 5px 0 #000; }
@@ -48,7 +51,7 @@
   <path d="M-45-3H-16M16-3H45M-7 12L-12 45M7 12L12 45" stroke="#2b2e36" stroke-width="11"/><circle r="19" fill="#20232a" stroke="#565c6a" stroke-width="3"/><rect x="-4" y="-58" width="8" height="13" fill="#f2c230"/></g></svg>
 <div id="brake" class="pedal"><span>브레이크·후진</span></div><div id="gas" class="pedal"><span>가속</span></div>
 <div id="meter" class="chip"><span class="st" id="m-st">빈차</span><b class="fare" id="m-fare">-</b><span class="to" id="m-to"></span></div>
-<div id="money" class="chip">0원</div><canvas id="mini" width="104" height="104"></canvas><div id="guide" class="chip" hidden></div><button id="act" hidden></button>
+<div id="money" class="chip">0원</div><canvas id="mini" width="104" height="104"></canvas><div id="guide" class="chip" hidden></div><button id="act" hidden></button><canvas id="cab" hidden></canvas><div id="horn" class="btn">빵</div>
 <section id="s-title" class="scr" hidden><div class="tcard">
   <div class="thead"><div class="roof"><div class="t1">TAXI</div><div class="t2">미니 택시</div></div><div class="meterbox"><span class="lamp">빈차</span><span class="dig">4,800</span></div></div>
   <div class="check"></div>
@@ -56,10 +59,10 @@
   <div class="check"></div>
   <div class="tsmall" id="up-state"></div>
   <div class="tsmall">서울 어디든 실제 크기 · 손 흔드는 손님 곁에 멈추면 탑니다 · 빨간 빛기둥 앞에 멈추면 요금을 받습니다 · <span id="ver"></span></div>
-  <div class="tsmall" style="opacity:.6;font-size:11px">지도 © OpenStreetMap 기여자 (ODbL) · 노면 화살표·차선: 서울특별시 (공공누리 1유형) · 글꼴: 갈무리 (SIL OFL 1.1)</div>
+  <div class="tsmall" style="opacity:.6;font-size:11px">지도 © OpenStreetMap 기여자 (ODbL) · 노면 화살표·차선: 서울특별시 (공공누리 1유형) · 거리 소음: DrTrumpet, Wikimedia Commons (CC BY-SA 4.0) · 글꼴: 갈무리 (SIL OFL 1.1)</div>
 </div></section>
 <section id="s-pause" class="scr" hidden><div class="card"><div style="font-size:24px;margin-bottom:4px">일시정지</div><div class="sub" id="p-stat"></div>
-  <button id="p-go" class="mbtn">계속 운행</button><button id="p-title" class="mbtn alt">처음 화면</button></div></section>
+  <button id="p-go" class="mbtn">계속 운행</button><button id="p-snd" class="mbtn alt">소리 · 켬</button><button id="p-title" class="mbtn alt">처음 화면</button></div></section>
 <section id="s-upd" class="scr" hidden><div class="card">
   <div id="u-eye" style="font-size:18px"></div><div class="sub"><span id="u-cur"></span> → <b id="u-title"></b> <span id="u-size"></span></div>
   <ul class="notes" id="u-notes"></ul><div id="u-prog" hidden><div id="u-fill"></div></div><div class="sub" id="u-msg"></div>

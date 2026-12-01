@@ -28,6 +28,6 @@ if not art:
     shutil.copytree(here / 'seoul', sd)   # Seoul's tiles (© OpenStreetMap contributors, ODbL; 서울특별시, 공공누리 1유형)
 rh = (here / 'real' / 'real.html').read_text(encoding='utf-8')
 lib = '\n'.join('<script>\n%s\n</script>' % (here / 'src' / n).read_text(encoding='utf-8') for n in ('pix.js', 'cars.js'))
-own = '\n'.join('<script>\n%s\n</script>' % (here / 'real' / n).read_text(encoding='utf-8') for n in ('region.js', 'biz.js'))
+own = '\n'.join('<script>\n%s\n</script>' % (here / 'real' / n).read_text(encoding='utf-8') for n in ('region.js', 'biz.js', 'sound.js'))
 rh = rh.replace('Galmuri11-Bold.woff2', font).replace('<!--SCRIPTS-->', '<script src="%s"></script>\n%s\n%s' % (three, lib, own))
 out.write_text(rh, encoding='utf-8'); print('wrote', out, len(rh.encode('utf-8')), 'bytes')
