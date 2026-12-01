@@ -1,4 +1,4 @@
-// real.js — the real-roads mode (a test): a piece of Seoul drawn from OpenStreetMap at its true size (1 unit = 1 m), with
+// real.js — the game's world: a piece of Seoul drawn from OpenStreetMap at its true size (1 unit = 1 m), with
 // cars that keep to their lanes, turn through junctions on curves and stop at the signals, and the taxi to drive in it.
 // Map data (c) OpenStreetMap contributors, ODbL (shown on screen).
 //   Roads: ways are chained through their plain bends into segments between junctions; junction nodes joined by short
@@ -11,7 +11,7 @@
 'use strict';
 (function () {
   var THR = window.THREE, D = window.OSMDATA, LW = 3.2, $ = function (id) { return document.getElementById(id); };
-  var P = D.pts, RR = window.RR = {};
+  var P = D.pts, RR = window.RR = window.RR || {};
 
   // ---------- the road graph ----------
   function len2(a, b) { return Math.hypot(b[0] - a[0], b[1] - a[1]); }
@@ -699,12 +699,13 @@
         rbox(rf, { cx: (A2.x + B2.x) / 2 - uy2 * .15, cy: (A2.y + B2.y) / 2 + ux2 * .15, ux: ux2, uy: uy2 }, -L2 / 2, L2 / 2, -.15, .15, h, h + .9, parC);
         aog.quad([A2.x, .07, A2.y], [B2.x, .07, B2.y], [B2.x + uy2 * 1.4, .07, B2.y - ux2 * 1.4], [A2.x + uy2 * 1.4, .07, A2.y - ux2 * 1.4], [0, 0, 0], UP, [1, 0, 1, 1]); }
       if (h > 7 && kind !== 'stone') { var Rr = rect(c), q2 = rh2, ru = Math.max(.5, Rr.hu - 2), rv = Math.max(.5, Rr.hv - 2), unit = rgb('#b7bbbe'), dark = rgb('#7c8288');
-        var put = function (fu, fv, a1, b1, hh, col) { var u = (fu * 2 - 1) * Math.max(0, ru - a1), v = (fv * 2 - 1) * Math.max(0, rv - b1); rbox(rf, Rr, u - a1, u + a1, v - b1, v + b1, h, h + hh, col); };
+        var cp = c.map(function (v) { return [v.x, v.y]; }), onRoof = function (R, u0, u1, v0, v1) { return [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].every(function (q) { return inPoly(R.cx + R.ux * q[0] - R.uy * q[1], R.cy + R.uy * q[0] + R.ux * q[1], cp); }); };   /* an L, a U or a courtyard leaves part of the bounding rectangle open air: nothing stands there */
+        var put = function (fu, fv, a1, b1, hh, col) { var u = (fu * 2 - 1) * Math.max(0, ru - a1), v = (fv * 2 - 1) * Math.max(0, rv - b1); if (onRoof(Rr, u - a1, u + a1, v - b1, v + b1)) rbox(rf, Rr, u - a1, u + a1, v - b1, v + b1, h, h + hh, col); };
         if (Rr.hu > 3 && Rr.hv > 3) put((q2 % 7) / 6, (q2 % 5) / 4, 1.6, 1.4, 2.8, rgb('#d3d0c8'));
         for (var n2 = 0; n2 < 1 + (q2 % 4); n2++) put(((q2 >> (3 + n2)) % 9) / 8, ((q2 >> (7 + n2)) % 9) / 8, .7, .5, 1.1, n2 % 2 ? unit : dark);
         if (q2 % 3 === 0 && Rr.hu > 4) put(((q2 >> 11) % 5) / 4, ((q2 >> 13) % 5) / 4, 1.1, 1.1, 2.2, rgb('#9fb3c3')); }
       if (kind === 'stone') { var Rs = rect(c); rbox(rf, Rs, -Rs.hu - 2, Rs.hu + 2, -Rs.hv - 2, Rs.hv + 2, h - 1.6, h, rgb('#d8d1c2')); }   // the Sejong Center: thick simplified eaves (추녀) over the colonnade
-      if (h > 25 && area > 400) { var R2 = rect(c); rbox(rf, R2, -Math.min(5, R2.hu * .4), Math.min(5, R2.hu * .4), -Math.min(3.5, R2.hv * .4), Math.min(3.5, R2.hv * .4), h, h + 3.2, rgb('#c8ccd0')); }
+      if (h > 25 && area > 400) { var R2 = rect(c), cp2 = c.map(function (v) { return [v.x, v.y]; }); if (inPoly(R2.cx, R2.cy, cp2)) rbox(rf, R2, -Math.min(5, R2.hu * .4), Math.min(5, R2.hu * .4), -Math.min(3.5, R2.hv * .4), Math.min(3.5, R2.hv * .4), h, h + 3.2, rgb('#c8ccd0')); }
     });
     var aoTex = (function () { var c = document.createElement('canvas'); c.width = 4; c.height = 64; var x = c.getContext('2d'), gr = x.createLinearGradient(0, 0, 0, 64); gr.addColorStop(0, 'rgba(0,0,0,.42)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 4, 64); return new THR.CanvasTexture(c); })();
     var aoM = new THR.Mesh(aog.geo(), new THR.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false, side: THR.DoubleSide })); aoM.renderOrder = 1; scene.add(aoM);
@@ -814,10 +815,21 @@
     segs.forEach(function (s) { ribbon(g, s.pts, s.w, .08, asph); s.pts.forEach(function (p, i) { if (i && i < s.pts.length - 1) disc(g, p[0], p[1], s.w / 2, .08, asph, 10); }); });
     junctions.forEach(function (J) { (J.ribs || []).forEach(function (pts) { ribbon(g, pts, LW * 1.6, .08, asph); pts.forEach(function (p) { disc(g, p[0], p[1], LW * .8, .08, asph, 10); }); }); if (paved(J)) poly(g, J.hull, .08, asph); });
     segs.forEach(function (s) { if (s.r.k !== 'service' && s.core.length > 1) [s.w / 2 + .15, -s.w / 2 - .15].forEach(function (e) { ownRuns(offset(s.core, e), s).forEach(function (run) { for (var i = 0; i < run.length - 1; i++) { var p1 = run[i], p2 = run[i + 1], L = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]); if (L < .05) continue; rbox(g, { cx: (p1[0] + p2[0]) / 2, cy: (p1[1] + p2[1]) / 2, ux: (p2[0] - p1[0]) / L, uy: (p2[1] - p1[1]) / L }, -L / 2 - .02, L / 2 + .02, -.12, .12, 0, .16, rgb('#c9c4b8')); } }); }); });   /* granite kerbs standing 15 cm proud of the road, stopping where the junction starts */   // granite kerbs
+    var oneW = segs.filter(function (o) { return o.r.o && o.r.k !== 'service'; }); oneW.forEach(function (o) { var xs = o.pts.map(function (p) { return p[0]; }), ys = o.pts.map(function (p) { return p[1]; }), m = o.w / 2 + 18; o.bb = [Math.min.apply(null, xs) - m, Math.min.apply(null, ys) - m, Math.max.apply(null, xs) + m, Math.max.apply(null, ys) + m]; });
+    var oppLeft = function (s) { if (!s.r.o || s.len < 15) return false; var c = cumOf(s.pts), L = c[c.length - 1], hits = 0, tries = 0;
+      for (var d = 5; d < L - 4; d += 10) { tries++; var q = cut(s.pts, d, Math.min(L, d + 1)), a = q[0], b = q[q.length - 1], l = len2(a, b) || 1, hx = (b[0] - a[0]) / l, hy = (b[1] - a[1]) / l, lx = hy, ly = -hx;   /* the driver's left (x east, y south) */
+        var found = oneW.some(function (o) { if (o === s || a[0] < o.bb[0] || a[0] > o.bb[2] || a[1] < o.bb[1] || a[1] > o.bb[3]) return false; for (var i = 0; i < o.pts.length - 1; i++) { var A = o.pts[i], B = o.pts[i + 1], ol = len2(A, B) || 1, ox = (B[0] - A[0]) / ol, oy = (B[1] - A[1]) / ol; if (ox * hx + oy * hy > -.8) continue;
+            var t = Math.max(0, Math.min(1, ((a[0] - A[0]) * ox + (a[1] - A[1]) * oy) / ol)), px = A[0] + (B[0] - A[0]) * t, py = A[1] + (B[1] - A[1]) * t, side = (px - a[0]) * lx + (py - a[1]) * ly, dd = Math.hypot(px - a[0], py - a[1]);
+            if (side > 0 && dd < s.w / 2 + o.w / 2 + 6) return true; } return false; });
+        if (found) hits++; } return tries > 0 && hits >= tries * .5; };
     segs.forEach(function (s) { if (s.r.k === 'service' || s.core.length < 2 || s.meas) return;   // a measured road gets its real lines, below
       var own = function (pts, f) { ownRuns(pts, s).forEach(f); };
       if (!s.r.o) { own(offset(s.core, s.yc + .12), function (r) { ribbon(g, r, .12, .1, yel); }); own(offset(s.core, s.yc - .12), function (r) { ribbon(g, r, .12, .1, yel); }); for (var i = 1; i < s.nf; i++) own(offset(s.core, s.yc + i * s.lw + .2), function (r) { dashes(g, r, .1, wht, 3, 5); }); for (i = 1; i < s.nb; i++) own(offset(s.core, s.yc - i * s.lw - .2), function (r) { dashes(g, r, .1, wht, 3, 5); }); }
-      else for (var j = 1; j < s.nf; j++) own(offset(s.core, (j - s.nf / 2) * s.lw), function (r) { dashes(g, r, .1, wht, 3, 5); }); });
+      else { for (var j = 1; j < s.nf; j++) own(offset(s.core, (j - s.nf / 2) * s.lw), function (r) { dashes(g, r, .1, wht, 3, 5); });
+        /* one carriageway of a road OSM maps as two one-way ways (Sejong-daero, most of the big avenues): where the other
+           direction runs alongside on the left, its edge there is the centre line, painted yellow (도로교통법 시행규칙
+           별표 6, 501 중앙선) - the two halves' lines side by side make the double yellow line */
+        if (oppLeft(s)) own(offset(s.core, -s.nf / 2 * s.lw + .2), function (r) { ribbon(g, r, .14, .1, yel); }); } });
     /* the lines painted on the measured roads, as Seoul's register has them: centre lines single, double or broken,
        white lane lines broken (3 m on, 5 m off as Korea paints them) or solid, the no-change lines before junctions, blue
        bus lanes, yellow no-parking edges, stop lines; and the guide lines through a junction all of whose roads were
@@ -990,7 +1002,7 @@
     taxiMesh = MT.carModel('taxi', '#e8762c'); taxiMesh.children[taxiMesh.children.length - 1].visible = false; scene.add(taxiMesh);   // (the head-lamp beam: day)
     cars.forEach(function (c, i) { var r = (c.id * 2654435761 >>> 0) % 100; c.kind = r < 5 ? 'bus' : r < 12 ? 'truck' : r < 30 ? 'taxi' : 'car'; c.col = c.kind === 'bus' ? (r % 2 ? '#3b9b48' : '#2f6fc0') : c.kind === 'truck' ? '#2f5fae' : c.kind === 'taxi' ? (r % 5 ? '#d9dde0' : '#e8762c') : CC[r % CC.length]; c.body = ['sedan', 'sedan', 'suv', 'suv', 'small'][r % 5]; c.len = MT.carSize(c.kind === 'taxi' ? 'car' : c.kind, c.body).L; c.wd = MT.carSize(c.kind === 'taxi' ? 'car' : c.kind, c.body).W; c.k *= c.kind === 'bus' || c.kind === 'truck' ? .85 : 1; carMesh.setColorAt(i, new THR.Color(c.col)); });
   }
-  RR.cars = cars; RR.lanes = lanes; RR.links = links; RR.junctions = junctions; RR.segs = segs; RR.taxi = taxi; RR.ground = ground; RR.roadAt = roadAt;
+  RR.cars = cars; RR.lanes = lanes; RR.links = links; RR.junctions = junctions; RR.segs = segs; RR.taxi = taxi; RR.ground = ground; RR.roadAt = roadAt; RR.posOn = posOn; RR.D = D; RR.LW = LW; RR.scene = function () { return scene; }; RR.camMode = function () { return camMode; }; RR.camera = function () { return cam; };
 
   // ---------- loop ----------
   var mt = new THR.Matrix4(), qt = new THR.Quaternion(), up = new THR.Vector3(0, 1, 0), one = new THR.Vector3(1, 1, 1), camMode = 'chase', last = 0, hudT = 0, toastT = 0;
@@ -1041,15 +1053,16 @@
     taxiMesh.visible = camMode === 'chase'; taxiMesh.position.set(taxi.x, 0, taxi.y); taxiMesh.rotation.y = Math.atan2(-Math.sin(taxi.a), Math.cos(taxi.a));
     var so = RR.sunOff || [-120, 200, 90]; sun.position.set(taxi.x + so[0], so[1], taxi.y + so[2]); sun.target.position.set(taxi.x, 0, taxi.y); if (RR.sky) RR.sky.position.set(cpos.x, 0, cpos.z);
     lightMs.forEach(function (l) { var st = lightFor(l.L, 0, T), ar = l.lamps.A ? lightFor(l.L, -1, T) : null; ['R', 'Y', 'G'].forEach(function (c) { var on = st === c || (c === 'Y' && ar === 'Y'); l.lamps[c].material = on ? RR.lightMats[c] : RR.offMats[c]; }); if (l.lamps.A) l.lamps.A.material = ar === 'G' ? RR.lightMats.A : RR.offMats.A; });
+    if (RR.onFrame) RR.onFrame(dt);   /* the game (biz.js): fares, the meter, the route, the title's camera */
     var hx = Math.sin(taxi.a), hy = -Math.cos(taxi.a);
     if (camMode === 'free' && freeP) { cam.position.set(freeP[0][0], freeP[0][1], freeP[0][2]); cam.lookAt(freeP[1][0], freeP[1][1], freeP[1][2]); }
-    else if (camMode === 'chase') { var cpx = taxi.x - hx * 10, cpz = taxi.y - hy * 10; cam.position.lerp(new THR.Vector3(cpx, 4.4, cpz), Math.min(1, dt * 6)); cam.lookAt(taxi.x + hx * 6, 1.4, taxi.y + hy * 6); }
+    else if (camMode === 'chase') { var cpx = taxi.x - hx * 10, cpz = taxi.y - hy * 10; if (camSnap) { cam.position.set(cpx, 4.4, cpz); camSnap = false; } else cam.position.lerp(new THR.Vector3(cpx, 4.4, cpz), Math.min(1, dt * 6)); cam.lookAt(taxi.x + hx * 6, 1.4, taxi.y + hy * 6); }
     else { cam.position.set(taxi.x + hx * .2 - hy * .35, 1.25, taxi.y + hy * .2 + hx * .35); cam.lookAt(taxi.x + hx * 30, 1, taxi.y + hy * 30); }
     if (NM.camP) { if (camMode === 'chase') { NM.camP.value.copy(cam.position); NM.tgtP.value.set(taxi.x, 1.2, taxi.y); } else NM.camP.value.set(0, -999, 0), NM.tgtP.value.set(0, -999, 0); }
     ren.render(scene, cam);
     hudT -= dt; if (hudT <= 0) { hudT = .25; var rd = roadAt(taxi.x, taxi.y); $('spd').textContent = Math.round(Math.abs(taxi.v) * 3.6) + ' km/h'; $('road').textContent = rd ? (rd.r.nm || '이름 없는 길') : '도로 밖'; }
     toastT -= dt; if (toastT <= 0) $('toast').style.opacity = 0;
-    if (window.REGION && REGION.edgeNear && !RR.carried && !RR.paused && RR.start0 && Math.hypot(taxi.x - RR.start0[0], taxi.y - RR.start0[1]) > 30 && REGION.edgeNear(taxi.x, taxi.y)) { RR.carried = true; REGION.carry(taxi.x, taxi.y, taxi.a, taxi.v); }   /* near the region's edge: on into the next one */
+    if (window.REGION && REGION.edgeNear && !RR.carried && !RR.paused && RR.start0 && Math.hypot(taxi.x - RR.start0[0], taxi.y - RR.start0[1]) > 30 && REGION.edgeNear(taxi.x, taxi.y)) { RR.carried = true; REGION.carry(taxi.x, taxi.y, taxi.a, taxi.v, RR.keepState ? RR.keepState() : null); }   /* near the region's edge: on into the next one */
   }
   function start() { build();
     /* where the taxi starts: carried over from the last region, at the lane nearest where it was and going its way (the
@@ -1060,7 +1073,8 @@
     if (!q) { var big = { motorway: 6, trunk: 5, primary: 4, secondary: 3, tertiary: 2 }, mid = function (sg) { var m = sg.pts[sg.pts.length >> 1]; return Math.hypot(m[0] - D.w / 2, m[1] - D.h / 2); }, s0 = (RS ? null : segs.filter(function (s) { return s.r.nm === '세종대로' && s.len > 60 && mid(s) < D.w * .3; }).sort(function (a, b) { return b.len - a.len; })[0]) || segs.filter(function (s) { return s.len > 40 && s.r.k !== 'service'; }).sort(function (a, b) { return (mid(a) - (big[a.r.k] || 0) * 120) - (mid(b) - (big[b.r.k] || 0) * 120); })[0] || segs[0], L0 = lanes.filter(function (L) { return L.seg === s0; })[0]; q = posOn(L0, L0.len * .3); }
     taxi.x = q.x; taxi.y = q.y; taxi.a = Math.atan2(q.hx, -q.hy); RR.start0 = [q.x, q.y]; try { sessionStorage.removeItem('minitaxi.region'); } catch (e) {}   /* a big road near the region's middle, not at its edge */
     cam.position.set(taxi.x, 5, taxi.y + 10); requestAnimationFrame(frame); RR.ready = true; }
-  RR.setCam = function (m) { camMode = m; };
+  RR.setCam = function (m) { if (m === 'chase' && camMode !== 'chase') camSnap = true; camMode = m; };   /* back to the chase view: straight behind the taxi, no glide from the driver's seat */
+  var camSnap = true;
   var freeP = null; RR.freeCam = function (pos, look) { freeP = [pos, look]; };   // a fixed camera (for pictures)
   addEventListener('resize', function () { if (!ren) return; ren.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); });
   start();
@@ -1083,5 +1097,4 @@
   var TODS = [[null, '시간: 지금'], [12 * 60, '시간: 낮'], [19 * 60, '시간: 노을'], [22.5 * 60, '시간: 밤']], todI = 0; $('tod').addEventListener('click', function () { todI = (todI + 1) % TODS.length; RR.hold = TODS[todI][0]; $('tod').textContent = TODS[todI][1]; });
   $('wx').addEventListener('click', function () { RR.rainTo = RR.rainTo > .5 ? 0 : 1; $('wx').textContent = RR.rainTo > .5 ? '날씨: 비' : '날씨: 맑음'; });
   var cm = 'chase'; $('cam').addEventListener('click', function () { cm = cm === 'chase' ? 'cab' : 'chase'; RR.setCam(cm); $('cam').textContent = cm === 'chase' ? '운전석' : '뒤에서'; });
-  window.SV = { back: function () { location.href = 'index.html'; return true; } }; $('back').addEventListener('click', function () { SV.back(); });
 })();

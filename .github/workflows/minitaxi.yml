@@ -42,7 +42,7 @@ jobs:
         run: |
           python3 minitaxi/web/build.py
           # 문법 오류가 있는 채로 APK 가 되면 폰에서는 빈 화면만 보인다.
-          for f in minitaxi/web/src/*.js; do node --check "$f"; done
+          for f in minitaxi/web/src/*.js minitaxi/web/real/*.js; do node --check "$f"; done
 
       - name: Assemble debug APK
         run: ./gradlew :minitaxi:assembleDebug --stacktrace

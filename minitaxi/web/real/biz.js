@@ -1,0 +1,197 @@
+// biz.js — the taxi business on the real map of Seoul: the title screen, passengers hailing at the kerb, the route to where
+// they are going, the meter (Seoul's mid-size taxi fare), the money and the save; the pause and update screens.
+//
+// The fare: Seoul mid-size taxi from 1 February 2023 (서울특별시 택시요금 조정, seoul.go.kr): 4,800 won for the first 1.6 km,
+// then 100 won per 131 m, or per 30 s while slower than 15.72 km/h (time and distance together, 시간·거리 병산); the night
+// surcharge 20 % from 22 to 23 h and from 2 to 4 h, 40 % from 23 to 2 h. Here the map is real size, so the meter counts the
+// metres driven and the seconds as they pass.
+//
+// The save is the one the old pixel-city game used (localStorage 'minitaxi.save.v1'): its money, trips and kilometres go
+// on; its career (shifts, the garage, the licence, the company) is kept as it was, to be brought over to this map later.
+'use strict';
+(function () {
+  var $ = function (id) { return document.getElementById(id); }, KEY = 'minitaxi.save.v1';
+  var FARE = { base: 4800, baseM: 1600, stepM: 131, stepS: 30, step: 100, slowMs: 15.72 / 3.6 };
+  function surcharge(min) { var h = ((min / 60) % 24 + 24) % 24; return h >= 23 || h < 2 ? .4 : h >= 22 || (h >= 2 && h < 4) ? .2 : 0; }
+  function won(n) { return Math.round(n).toLocaleString('ko-KR') + '원'; }
+  function load() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }
+  var saved = load(), G = { money: 0, trips: 0, km: 0, today: 0, todayTrips: 0 };
+  if (saved) { G.money = saved.money || 0; G.trips = saved.trips || 0; G.km = saved.km || 0; }
+  var carried = !!(window.REGION && REGION.carried);
+
+  // ---------- screens: title, pause, update ----------
+  var cur = null, playing = false;
+  function show(id) { cur = id; ['s-title', 's-pause', 's-upd'].forEach(function (s) { $(s).hidden = s !== id; }); document.body.classList.toggle('intitle', id === 's-title' || (!playing && id === 's-upd')); }
+  var st = document.createElement('style'); st.textContent = 'body.intitle .btn, body.intitle #wheel, body.intitle .pedal, body.intitle #info, body.intitle #meter, body.intitle #money, body.intitle #mini, body.intitle #guide, body.intitle #act { display: none !important; }'; document.head.appendChild(st);
+  function titleLabels() { var s = load(); $('go-cont').hidden = !s; if (s) $('go-cont').textContent = '이어서 운행 · ' + won(s.money || 0); }
+  titleLabels();
+  var ready = function () { return window.RR && RR.ready; };
+  function setLoading() { var r = ready(); ['go-cont', 'go-new'].forEach(function (id) { $(id).disabled = !r; $(id).style.opacity = r ? 1 : .55; }); if (!r) $('up-state').textContent = '서울 지도를 불러오는 중…'; else if ($('up-state').textContent === '서울 지도를 불러오는 중…') $('up-state').textContent = ''; }
+  function play() { if (!ready()) return; playing = true; show(null); RR.setCam(camPref()); RR.paused = false; save(); }
+  $('go-cont').addEventListener('click', play);
+  $('go-new').addEventListener('click', function () { if (!ready()) return; var s = load(); G.money = 0; G.trips = 0; G.km = 0; G.today = 0; G.todayTrips = 0; occ = null; clearFares(); clearRoute(); destMark(null);
+    try { localStorage.setItem(KEY, JSON.stringify({ money: 0, trips: 0, km: 0, fuel: 1, v: 3, career: null })); } catch (e) {} if (s) toast('새로 시작합니다', 2); play(); });
+  $('back').addEventListener('click', function () { openPause(); });
+  function openPause() { save(); $('p-stat').textContent = '운행 ' + G.trips + '회 · ' + won(G.money) + ' · ' + G.km.toFixed(1) + ' km'; RR.paused = true; show('s-pause'); }
+  $('p-go').addEventListener('click', function () { RR.paused = false; show(null); });
+  $('p-title').addEventListener('click', function () { save(); titleLabels(); playing = false; RR.paused = false; show('s-title'); });
+  var camPref = function () { return $('cam').textContent === '뒤에서' ? 'cab' : 'chase'; };
+  /* the Android back key (MainActivity asks SV.back): out of a screen, else into the pause screen; on the title, let the app close */
+  window.SV = window.SV || {};
+  SV.back = function () { if (cur === 's-upd') { show(playing ? null : 's-title'); return true; } if (cur === 's-pause') { RR.paused = false; show(null); return true; } if (cur === 's-title') return false; if (playing) { openPause(); return true; } return false; };
+  document.addEventListener('visibilitychange', function () { if (document.hidden) { save(); if (playing && cur === null) openPause(); } });
+
+  // the in-app update (Android: window.MiniUpdate; events come back through SV.upd.on) - as on the old title
+  var MU = window.MiniUpdate, upd = { meta: null, phase: 'idle' }, mine = {};
+  if (MU) { try { mine = JSON.parse(MU.version() || '{}'); } catch (e) {} $('go-upd').hidden = false; $('ver').textContent = mine.name ? 'v' + mine.name : ''; setTimeout(function () { MU.check(); }, 600); }
+  function kb(n) { return Math.round(n / 1024).toLocaleString('ko-KR') + ' KB'; }
+  function updShow(phase, msg) { var m = upd.meta || {}; upd.phase = phase; $('u-cur').textContent = '지금 ' + (mine.name || ''); $('u-title').textContent = m.versionName || ''; $('u-size').textContent = m.size ? '약 ' + kb(m.size) : '';
+    var ul = $('u-notes'); ul.textContent = ''; (m.notes || []).slice(0, 4).forEach(function (t) { var li = document.createElement('li'); li.textContent = t; ul.appendChild(li); }); ul.hidden = phase !== 'notice'; $('u-prog').hidden = phase !== 'down';
+    $('u-eye').textContent = { notice: '새 버전이 있습니다', down: '새 버전을 받는 중', ready: '받기 완료', installing: '설치하는 중', error: '업데이트 실패' }[phase];
+    $('u-go').textContent = { notice: '지금 업데이트', down: '받는 중…', ready: '설치', installing: '설치 창을 확인해 주세요', error: '다시 확인' }[phase]; $('u-go').disabled = phase === 'down' || phase === 'installing';
+    $('u-later').textContent = phase === 'down' ? '취소' : '나중에'; $('u-msg').textContent = msg || (phase === 'notice' ? '번 돈과 진행 상황은 그대로 남습니다.' : ''); show('s-upd'); }
+  SV.upd = { on: function (ev, d) {
+    if (ev === 'checked') { upd.meta = d; $('up-state').textContent = d.newer ? '새 버전 ' + d.versionName + ' 이 있습니다' : '최신 버전입니다'; if (d.newer && cur === 's-title') updShow('notice'); }
+    else if (ev === 'progress') { if (upd.phase === 'down') { $('u-fill').style.width = d.pct + '%'; $('u-msg').textContent = d.pct + '% · ' + kb(d.done) + ' / ' + kb(d.total); } }
+    else if (ev === 'ready') updShow('ready'); else if (ev === 'installing') updShow('installing');
+    else if (ev === 'cancelled') { upd.phase = 'idle'; show(playing ? null : 's-title'); } else if (ev === 'error') { $('up-state').textContent = d.message; if (cur === 's-upd') updShow('error', d.message); } } };
+  $('go-upd').addEventListener('click', function () { $('up-state').textContent = '확인하는 중…'; MU.check(); });
+  $('u-go').addEventListener('click', function () { if (upd.phase === 'notice') { updShow('down'); MU.download(); } else if (upd.phase === 'ready') MU.install(); else if (upd.phase === 'error') { show('s-title'); MU.check(); } });
+  $('u-later').addEventListener('click', function () { if (upd.phase === 'down' || upd.phase === 'ready') MU.cancel(); upd.phase = 'idle'; show(playing ? null : 's-title'); });
+
+  if (carried) { playing = true; show(null); } else show('s-title');
+  setLoading();
+  var toastT = 0; function toast(t, s) { $('toast').textContent = t; $('toast').style.opacity = 1; toastT = s; }
+
+  // ---------- the save: money and progress, and where the taxi was (absolute metres in the Seoul tiles) ----------
+  function save() { if (!ready()) return; var s = load() || {}; s.money = G.money; s.trips = G.trips; s.km = G.km; s.v = 3; if (s.fuel == null) s.fuel = 1;
+    var t = RR.taxi; s.pos = { x: t.x + REGION.X0, y: t.y + REGION.Y0, a: t.a }; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} }
+  setInterval(function () { if (playing) save(); }, 8000);
+
+  // ---------- waiting until the map is built ----------
+  var THR = window.THREE, occ = null, fares = [], route = null, routeMesh = null, dest = null, destM = null, groups = null, hash = null, mini = null, miniT = 0, spawnT = 0, guideT = 0, rerouteT = 0, titleA = 0;
+  (function wait() { if (!ready()) { setLoading(); return setTimeout(wait, 200); } setLoading(); init(); })();
+
+  function init() {
+    var keep = REGION.start && REGION.start.keep; if (keep && keep.G) { G.today = keep.G.today || 0; G.todayTrips = keep.G.todayTrips || 0; }
+    if (keep && keep.occ) { occ = keep.occ; var dx = occ.dest.ax - REGION.X0, dy = occ.dest.ay - REGION.Y0; setDest({ x: dx, y: dy, nm: occ.dest.nm }); }
+    RR.keepState = function () { save(); return { G: { today: G.today, todayTrips: G.todayTrips }, occ: occ ? { E: occ.E, fare: occ.fare, steps: occ.steps, t: occ.t, nm: occ.nm, dest: { ax: dest.x + REGION.X0, ay: dest.y + REGION.Y0, nm: dest.nm } } : null }; };
+    buildMini(); RR.onFrame = frame;
+    if (!playing) RR.setCam('free');
+    if (occ) toast(occ.dest.nm + ' 쪽으로 계속 갑니다', 3);
+  }
+
+  // ---------- the road graph, by carriageway: a segment's lanes one way are one node (a lane change is free) ----------
+  function gkey(L) { return L.seg.id + (L.rev ? 'r' : 'f'); }
+  function buildGroups() { groups = {}; RR.lanes.forEach(function (L) { var k = gkey(L), g = groups[k] || (groups[k] = { k: k, lanes: [], len: L.len, out: {} }); g.lanes.push(L); });
+    RR.lanes.forEach(function (L) { var g = groups[gkey(L)]; L.links.forEach(function (K) { var k2 = gkey(K.to); if (!g.out[k2] || K.len < g.out[k2].len) g.out[k2] = K; }); });
+    hash = {}; RR.lanes.forEach(function (L) { for (var s = 0; s <= L.len; s += 4) { var q = RR.posOn(L, Math.min(s, L.len - .01)), c = Math.floor(q.x / 25) + ',' + Math.floor(q.y / 25); (hash[c] = hash[c] || []).push({ L: L, s: s, x: q.x, y: q.y, hx: q.hx, hy: q.hy }); } }); }
+  /* the lane point nearest (x, y); with a heading, only lanes going that way */
+  function nearLane(x, y, hx, hy, r) { var best = null, bd = (r || 40) * (r || 40), cx = Math.floor(x / 25), cy = Math.floor(y / 25), n = Math.ceil((r || 40) / 25);
+    for (var i = -n; i <= n; i++) for (var j = -n; j <= n; j++) (hash[(cx + i) + ',' + (cy + j)] || []).forEach(function (q) { if (hx != null && q.hx * hx + q.hy * hy < .3) return; var d = (q.x - x) * (q.x - x) + (q.y - y) * (q.y - y); if (d < bd) { bd = d; best = q; } }); return best; }
+  /* the shortest way from the lane point a to the lane point b (Dijkstra over carriageways), as a line with the turns marked */
+  function findRoute(a, b) {
+    var ka = gkey(a.L), kb2 = gkey(b.L), dist = {}, prev = {}, open = [ka]; dist[ka] = 0;
+    while (open.length) { var bi = 0; for (var i = 1; i < open.length; i++) if (dist[open[i]] < dist[open[bi]]) bi = i; var k = open[bi]; open.splice(bi, 1); if (k === kb2) break;
+      var g = groups[k]; for (var k2 in g.out) { var K = g.out[k2], nd = dist[k] + g.len + K.len; if (dist[k2] == null || nd < dist[k2]) { if (dist[k2] == null) open.push(k2); dist[k2] = nd; prev[k2] = k; } } }
+    if (dist[kb2] == null) return null; var path = [kb2]; while (path[0] !== ka) path.unshift(prev[path[0]]);
+    var line = [], marks = [], push = function (pts) { pts.forEach(function (p) { var l = line[line.length - 1]; if (!l || Math.hypot(p[0] - l[0], p[1] - l[1]) > .5) line.push([p[0], p[1]]); }); };
+    var lenOf = function () { var d = 0; for (var i = 1; i < line.length; i++) d += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]); return d; };
+    if (path.length === 1) { if (b.s < a.s) return null; push(cutL(a.L, a.s, b.s)); }
+    else for (var q = 0; q < path.length - 1; q++) { var K2 = groups[path[q]].out[path[q + 1]]; push(cutL(K2.from, q === 0 ? Math.min(a.s, K2.from.len) : 0, K2.from.len)); marks.push({ d: lenOf(), turn: K2.turn }); push(K2.pts); if (q === path.length - 2) push(cutL(K2.to, 0, Math.min(b.s, K2.to.len))); }
+    var cum = [0]; for (var c = 1; c < line.length; c++) cum.push(cum[c - 1] + Math.hypot(line[c][0] - line[c - 1][0], line[c][1] - line[c - 1][1]));
+    return { line: line, cum: cum, marks: marks, len: cum[cum.length - 1], at: 0 }; }
+  function cutL(L, s0, s1) { var out = []; for (var s = s0; s < s1; s += 3) { var p = RR.posOn(L, s); out.push([p.x, p.y]); } var e = RR.posOn(L, Math.max(s0, Math.min(s1, L.len - .01))); out.push([e.x, e.y]); return out; }
+
+  // ---------- drawing: the route on the road, a passenger, the red pillar of light at the destination ----------
+  function clearRoute() { if (routeMesh) { RR.scene().remove(routeMesh); routeMesh.geometry.dispose(); routeMesh = null; } route = null; }
+  function drawRoute() { if (routeMesh) { RR.scene().remove(routeMesh); routeMesh.geometry.dispose(); routeMesh = null; } if (!route) return; var P = [], ln = route.line, w = .7;
+    for (var i = 0; i < ln.length - 1; i++) { var a = ln[i], b = ln[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l * w, ny = dx / l * w, y = .14;
+      P.push(a[0] - nx, y, a[1] - ny, b[0] - nx, y, b[1] - ny, b[0] + nx, y, b[1] + ny, a[0] - nx, y, a[1] - ny, b[0] + nx, y, b[1] + ny, a[0] + nx, y, a[1] + ny); }
+    var g = new THR.BufferGeometry(); g.setAttribute('position', new THR.Float32BufferAttribute(P, 3));
+    routeMesh = new THR.Mesh(g, new THR.MeshBasicMaterial({ color: 0xffd23a, transparent: true, opacity: .55, depthWrite: false, side: THR.DoubleSide })); routeMesh.renderOrder = 2; RR.scene().add(routeMesh); }
+  var SHIRT = [0x3d6fb8, 0xc94a3a, 0x3f8f5a, 0xe0c050, 0x8a5ab0, 0x2b2b30, 0xe8e4dc, 0x6b4a32];
+  function person(f) { var o = new THR.Group(), m = function (c) { return new THR.MeshLambertMaterial({ color: c }); }, bx = function (w, h, d, x, y, z, c) { var b = new THR.Mesh(new THR.BoxGeometry(w, h, d), m(c)); b.position.set(x, y, z); o.add(b); return b; };
+    var sh = SHIRT[Math.floor(Math.random() * SHIRT.length)]; bx(.18, .8, .2, -.11, .4, 0, 0x2b2f3a); bx(.18, .8, .2, .11, .4, 0, 0x2b2f3a); bx(.5, .66, .28, 0, 1.13, 0, sh); bx(.28, .28, .28, 0, 1.62, 0, 0xe8c4a0); bx(.3, .1, .3, 0, 1.8, 0, 0x1d1b1a);
+    bx(.12, .6, .14, -.31, 1.05, 0, sh); f.arm = bx(.12, .6, .14, .33, 1.62, 0, sh);   /* the right arm up: hailing */
+    var mk = new THR.Mesh(new THR.OctahedronGeometry(.32), new THR.MeshBasicMaterial({ color: 0xffd23a })); mk.position.y = 2.6; o.add(mk); f.mk = mk;
+    var pl = new THR.Mesh(new THR.CylinderGeometry(.45, .45, 16, 10, 1, true), new THR.MeshBasicMaterial({ color: 0xffc81e, transparent: true, opacity: .35, depthWrite: false, side: THR.DoubleSide, blending: THR.AdditiveBlending })); pl.position.y = 8; o.add(pl);   /* a yellow pillar of light over somebody hailing, seen over the street trees */
+    o.position.set(f.x, 0, f.y); o.rotation.y = Math.atan2(f.fx, f.fy); RR.scene().add(o); f.o = o; }
+  function destMark(p) { if (destM) { RR.scene().remove(destM); destM = null; } if (!p) return; destM = new THR.Mesh(new THR.CylinderGeometry(2.2, 2.2, 40, 18, 1, true), new THR.MeshBasicMaterial({ color: 0xff3a2a, transparent: true, opacity: .35, depthWrite: false, side: THR.DoubleSide, blending: THR.AdditiveBlending }));
+    destM.position.set(p.x, 20, p.y); RR.scene().add(destM); }
+
+  // ---------- passengers ----------
+  function clearFares() { fares.forEach(function (f) { if (f.o) RR.scene().remove(f.o); }); fares = []; }
+  /* somebody on the footway beside the kerb lane of an ordinary street (not a motorway, a slip road, a tunnel or a bridge), 80-350 m away */
+  function spawnFare() { var t = RR.taxi;
+    for (var tries = 0; tries < 40; tries++) { var a = Math.random() * 6.283, r = 80 + Math.random() * 270, q = nearLane(t.x + Math.cos(a) * r, t.y + Math.sin(a) * r, null, null, 40); if (!q) continue; var L = q.L, k = L.seg.r.k;
+      if (L.i !== L.n - 1 || /motorway|trunk|_link/.test(k) || L.seg.r.tn || (RR.riverAt && RR.riverAt(q.x, q.y))) continue; if (q.s < 15 || q.s > L.len - 15) continue;
+      var e = RR.LW / 2 + 1.1, x = q.x - q.hy * e, y = q.y + q.hx * e; if (RR.ground(x, y) !== 255) continue; if (fares.some(function (o) { return Math.hypot(o.x - x, o.y - y) < 60; })) continue;
+      var f = { x: x, y: y, fx: q.hy, fy: -q.hx, L: L, s: q.s, t: 0 }; person(f); fares.push(f); return; } }
+  function pickDest(from) { var D = RR.D, c = (D.pois || []).filter(function (p) { if (!p.nm) return false; var d = Math.hypot(p.x - from.x, p.y - from.y); return d > 500 && d < 1700; });
+    for (var tries = 0; tries < 30; tries++) { var nm = null, x, y; if (c.length && Math.random() < .8) { var p = c[Math.floor(Math.random() * c.length)]; x = p.x; y = p.y; nm = p.nm; } else { var a = Math.random() * 6.283, r = 500 + Math.random() * 1100; x = from.x + Math.cos(a) * r; y = from.y + Math.sin(a) * r; }
+      var q = nearLane(x, y, null, null, 45); if (!q || q.L.i !== q.L.n - 1 || /motorway|_link/.test(q.L.seg.r.k) || q.L.seg.r.tn) continue; var rd = q.L.seg.r.nm;
+      var e = RR.LW / 2 + 1.1; return { x: q.x - q.hy * e, y: q.y + q.hx * e, lx: q.x, ly: q.y, nm: nm || (rd ? rd + ' 근처' : '저기 길가'), q: q }; } return null; }
+  function setDest(d) { dest = d; destMark(d); rerouteT = 0; }
+  /* a destination the taxi can reach without leaving the region (a one-way street fed only from outside it is not one) */
+  function reachableDest(t) { var a = nearLane(t.x, t.y, Math.sin(t.a), -Math.cos(t.a), 30), d = null; for (var i = 0; i < 12; i++) { d = pickDest(t); if (!d || !a) return d; if (findRoute(a, d.q)) return d; } return d; }
+  function board(f) { var t = RR.taxi, d = reachableDest(t); if (!d) return; fares.splice(fares.indexOf(f), 1); RR.scene().remove(f.o);
+    occ = { E: 0, fare: Math.round(FARE.base * (1 + surcharge(clock()))), steps: 0, t: 0, nm: d.nm, dest: d }; setDest(d); RR.sound && RR.sound('door');
+    toast('손님: "' + d.nm + (d.nm.slice(-2) === '근처' ? '로' : '(으)로') + ' 가 주세요"', 4); }
+  function dropOff() { var fare = Math.round(occ.fare / 100) * 100; G.money += fare; G.trips++; G.todayTrips++; G.today += fare; G.km += occ.E / 1000;
+    toast('도착 · 요금 ' + won(fare) + (surcharge(clock()) ? ' (심야 할증)' : '') + ' · 거리 ' + (occ.E / 1000).toFixed(1) + ' km', 4); occ = null; dest = null; destMark(null); clearRoute(); RR.sound('coin'); save(); }
+  function clock() { return RR.hold != null ? RR.hold : RR.clock; }
+
+  // ---------- the minimap: the region's roads once; the taxi, the route, fares and the destination on it ----------
+  function buildMini() { var D = RR.D, k = .25, c = document.createElement('canvas'); c.width = Math.ceil(D.w * k); c.height = Math.ceil(D.h * k); var x = c.getContext('2d'); x.fillStyle = '#2a2f37'; x.fillRect(0, 0, c.width, c.height);
+    var poly = function (r, col) { x.fillStyle = col; x.beginPath(); r.forEach(function (p, i) { if (i) x.lineTo(p[0] * k, p[1] * k); else x.moveTo(p[0] * k, p[1] * k); }); x.closePath(); x.fill(); };
+    (D.parks || []).forEach(function (r) { poly(r, '#3d5a35'); }); (D.water || []).forEach(function (r) { poly(r, '#2f5f8c'); }); (D.islands || []).forEach(function (r) { poly(r, '#3d5a35'); });
+    x.lineCap = 'round'; x.strokeStyle = '#8a8f99'; RR.segs.forEach(function (s) { x.lineWidth = Math.max(1, s.w * k * .8); x.beginPath(); s.pts.forEach(function (p, i) { if (i) x.lineTo(p[0] * k, p[1] * k); else x.moveTo(p[0] * k, p[1] * k); }); x.stroke(); });
+    mini = { c: c, k: k, x: $('mini').getContext('2d') }; }
+  function drawMini() { var t = RR.taxi, m = mini, x = m.x, W = 104, k = m.k, sx = t.x * k - W / 2, sy = t.y * k - W / 2, P = function (px, py) { return [px * k - sx, py * k - sy]; };
+    x.fillStyle = '#20242b'; x.fillRect(0, 0, W, W); x.drawImage(m.c, -sx, -sy);
+    if (route) { x.strokeStyle = '#ffd23a'; x.lineWidth = 2; x.beginPath(); route.line.forEach(function (p, i) { var q = P(p[0], p[1]); if (i) x.lineTo(q[0], q[1]); else x.moveTo(q[0], q[1]); }); x.stroke(); }
+    fares.forEach(function (f) { var q = P(f.x, f.y); x.fillStyle = '#000'; x.fillRect(q[0] - 3, q[1] - 3, 6, 6); x.fillStyle = '#ffd23a'; x.fillRect(q[0] - 2, q[1] - 2, 4, 4); });
+    if (dest) { var q = P(dest.x, dest.y); q = [Math.max(4, Math.min(W - 4, q[0])), Math.max(4, Math.min(W - 4, q[1]))]; x.fillStyle = '#000'; x.fillRect(q[0] - 4, q[1] - 4, 8, 8); x.fillStyle = '#ff4a3a'; x.fillRect(q[0] - 3, q[1] - 3, 6, 6); }
+    x.save(); x.translate(W / 2, W / 2); x.rotate(t.a); x.fillStyle = '#000'; x.beginPath(); x.moveTo(0, -7); x.lineTo(5, 5); x.lineTo(-5, 5); x.fill(); x.fillStyle = '#e8913a'; x.beginPath(); x.moveTo(0, -5); x.lineTo(3.5, 3.5); x.lineTo(-3.5, 3.5); x.fill(); x.restore(); }
+
+  // ---------- every frame ----------
+  var TURN = { '-1': '좌회전', '1': '우회전', '2': '유턴' };
+  function frame(dt) { var t = RR.taxi;
+    if (!groups) buildGroups();
+    if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').style.opacity = 0; }
+    if (!playing) { titleA += dt * .12; RR.setCam('free'); RR.freeCam([t.x + Math.cos(titleA) * 16, 6, t.y + Math.sin(titleA) * 16], [t.x, 1.2, t.y]); return; }
+    if (RR.paused) return;
+    // fares: up to four waiting near; the far ones go home
+    spawnT -= dt; if (spawnT <= 0) { spawnT = 1.5; fares = fares.filter(function (f) { if (Math.hypot(f.x - t.x, f.y - t.y) > 500) { RR.scene().remove(f.o); return false; } return true; }); if (!occ && fares.length < 4) spawnFare(); }
+    fares.forEach(function (f) { f.t += dt; f.arm.rotation.z = Math.sin(f.t * 6) * .35; f.mk.rotation.y += dt * 2; f.mk.position.y = 2.6 + Math.sin(f.t * 3) * .12; });
+    var slow = Math.abs(t.v) < 1;
+    if (!occ && slow) fares.some(function (f) { if (Math.hypot(f.x - t.x, f.y - t.y) < 6.5) { board(f); return true; } return false; });
+    // the meter: metres while faster than 15.72 km/h, else seconds (30 s counted as 131 m); 100 won a step past the first 1.6 km
+    if (occ) { var sp = Math.abs(t.v); occ.E += sp >= FARE.slowMs ? sp * dt : dt * FARE.stepM / FARE.stepS; occ.t += dt;
+      var steps = Math.max(0, Math.floor((occ.E - FARE.baseM) / FARE.stepM)); while (occ.steps < steps) { occ.steps++; occ.fare += FARE.step * (1 + surcharge(clock())); }
+      if (dest && slow && Math.hypot(dest.x - t.x, dest.y - t.y) < 14) dropOff(); }
+    // the route: to the destination with a passenger, else to the nearest fare; again when the taxi leaves it
+    var goal = occ && dest ? dest : null; if (!goal && fares.length) { var nf = null; fares.forEach(function (f) { if (!nf || Math.hypot(f.x - t.x, f.y - t.y) < Math.hypot(nf.x - t.x, nf.y - t.y)) nf = f; }); goal = nf; }
+    rerouteT -= dt; if (goal && rerouteT <= 0) { rerouteT = 1.5; var off = !route || route.goal !== goal || offRoute(t);
+      if (off) { var hx = Math.sin(t.a), hy = -Math.cos(t.a), a = nearLane(t.x, t.y, hx, hy, 30), b = goal.q || nearLane(goal.lx != null ? goal.lx : goal.x, goal.ly != null ? goal.ly : goal.y, null, null, 30) || null;
+        if (goal.L && !goal.q) b = { L: goal.L, s: goal.s }; route = a && b ? findRoute(a, b) : null; if (route) route.goal = goal; drawRoute(); } }
+    if (!goal && route) clearRoute();
+    // the guide: how far, and the next turn
+    guideT -= dt; if (guideT <= 0) { guideT = .25; var g = $('guide'), txt = '';
+      if (route) { var at = progress(t), left = Math.max(0, route.len - at), nxt = null; route.marks.some(function (mk) { if (mk.d > at + 2 && mk.turn !== 0) { nxt = mk; return true; } return false; });
+        txt = (occ ? '목적지 ' + dest.nm : '손님') + ' · ' + dist(left) + (nxt && nxt.d - at < 400 ? ' · ' + dist(nxt.d - at) + ' 앞 ' + TURN[nxt.turn] : ''); }
+      else if (occ && dest) txt = '목적지 ' + dest.nm + ' · 직선 ' + dist(Math.hypot(dest.x - t.x, dest.y - t.y));
+      g.hidden = !txt; g.textContent = txt;
+      $('m-st').textContent = occ ? '주행' + (surcharge(clock()) ? ' · 할증' : '') : '빈차'; $('m-st').className = 'st' + (occ ? ' on' : ''); $('m-fare').textContent = occ ? won(Math.round(occ.fare / 100) * 100) : '-'; $('m-to').textContent = occ ? dest.nm : '';
+      $('money').textContent = won(G.money) + ' · 오늘 ' + G.todayTrips + '회'; }
+    miniT -= dt; if (miniT <= 0) { miniT = .2; drawMini(); } }
+  function dist(m) { return m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.round(m / 10) * 10 + ' m'; }
+  function progress(t) { var ln = route.line, best = route.at, bd = 1e9; for (var i = Math.max(0, route.at - 10); i < Math.min(ln.length, route.at + 60); i++) { var d = Math.hypot(ln[i][0] - t.x, ln[i][1] - t.y); if (d < bd) { bd = d; best = i; } } route.at = best; route.off = bd; return route.cum[best]; }
+  function offRoute(t) { progress(t); if (route.off > 22) { route.at = 0; var ln = route.line, bd = 1e9; for (var i = 0; i < ln.length; i++) { var d = Math.hypot(ln[i][0] - t.x, ln[i][1] - t.y); if (d < bd) { bd = d; route.at = i; } } route.off = bd; } return route.off > 22; }   /* lost the place on it: look along all of it before giving it up */
+
+  // the sounds the old game had for a door and a coin, as short beeps
+  var ac = null; function beep(f, t0, d, v) { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); var o = ac.createOscillator(), g = ac.createGain(); o.type = 'square'; o.frequency.value = f; g.gain.value = v || .05; o.connect(g); g.connect(ac.destination); o.start(ac.currentTime + t0); o.stop(ac.currentTime + t0 + d); } catch (e) {} }
+  window.RR = window.RR || {}; RR.sound = function (k) { if (k === 'coin') { beep(988, 0, .08); beep(1319, .08, .2); } else if (k === 'door') { beep(220, 0, .06, .08); beep(180, .07, .08, .06); } };
+  RR.biz = { findRoute: function (a, b) { if (!groups) buildGroups(); return findRoute(a, b); }, nearLane: function (x, y, hx, hy, r) { if (!groups) buildGroups(); return nearLane(x, y, hx, hy, r); }, pickDest: function (p) { return pickDest(p); }, G: G, fares: function () { return fares; }, occ: function () { return occ; }, route: function () { return route; }, dest: function () { return dest; }, play: play, board: board };
+})();

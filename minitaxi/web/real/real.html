@@ -1,12 +1,12 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<title>실제 도로 시험</title>
+<title>미니 택시</title>
 <style>
   @font-face { font-family: "Galmuri11"; src: url("Galmuri11-Bold.woff2") format("woff2"); font-weight: 700; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #9cc4e4; font-family: "Galmuri11", sans-serif; color: #fff; touch-action: none; user-select: none; -webkit-user-select: none; }
   canvas { display: block; touch-action: none; }
   .chip { position: fixed; background: rgba(20, 22, 28, .72); border: 2px solid rgba(255, 255, 255, .25); border-radius: 6px; padding: 4px 10px; font-size: 13px; }
-  #info { left: calc(8px + env(safe-area-inset-left)); top: 8px; } #info b { font-size: 20px; color: #ffcf4a; display: block; }
+  #info { left: calc(8px + env(safe-area-inset-left)); top: 8px; min-width: 104px; } #info b { font-size: 20px; color: #ffcf4a; display: block; }
   #credit { left: 50%; transform: translateX(-50%); bottom: 4px; font-size: 10px; padding: 1px 6px; border: none; background: rgba(0, 0, 0, .35); }
   #toast { left: 50%; top: 60px; transform: translateX(-50%); transition: opacity .3s; opacity: 0; }
   .btn { position: fixed; border: 2px solid rgba(255, 255, 255, .4); background: rgba(20, 22, 28, .55); color: #fff; border-radius: 8px; font: inherit; font-size: 13px; padding: 6px 10px; touch-action: none; }
@@ -15,12 +15,54 @@
   .pedal { position: fixed; bottom: 14px; border-radius: 8px; background: #1d1f24; border: 3px solid #8a8f99; background-image: repeating-linear-gradient(0deg, #1d1f24 0 6px, #3a3d45 6px 9px); touch-action: none; }
   #gas { right: calc(14px + env(safe-area-inset-right)); width: 64px; height: 140px; } #brake { right: calc(96px + env(safe-area-inset-right)); width: 100px; height: 96px; }
   .pedal span { position: absolute; bottom: -2px; left: 0; right: 0; text-align: center; font-size: 11px; text-shadow: 0 1px 2px #000; }
+  /* the game: the meter, money, the minimap; the title, pause and update screens (the look of the old title kept) */
+  #meter { left: 50%; top: 6px; transform: translateX(-50%); text-align: center; min-width: 170px; padding: 2px 12px 4px; }
+  #meter .st { font-size: 11px; color: #b9b2a1; } #meter .st.on { color: #ff7a5a; } #meter .fare { font-size: 20px; color: #ff9a4a; letter-spacing: .04em; display: block; } #meter .to { font-size: 11px; color: #f4efe2; display: block; }
+  #money { left: calc(8px + env(safe-area-inset-left)); top: 66px; color: #ffd76a; font-size: 13px; }
+  #mini { position: fixed; left: calc(8px + env(safe-area-inset-left)); top: 100px; width: 104px; height: 104px; border: 2px solid rgba(255, 255, 255, .3); border-radius: 6px; background: #20242b; }
+  #guide { left: 50%; top: 82px; transform: translateX(-50%); font-size: 14px; color: #ffe28a; white-space: nowrap; }
+  #act { position: fixed; left: 50%; bottom: 120px; transform: translateX(-50%); padding: 10px 18px; font-size: 17px; background: #f2c230; color: #111; border: 3px solid #111; border-radius: 8px; box-shadow: 3px 3px 0 #000; font-family: inherit; }
+  .scr { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(10, 12, 18, .72); z-index: 5; }
+  [hidden] { display: none !important; }
+  #s-title { background: linear-gradient(180deg, rgba(12, 14, 24, .1), rgba(12, 14, 24, .45) 60%, rgba(12, 14, 24, .8)); justify-content: flex-start; padding-left: calc(6vw + env(safe-area-inset-left)); }
+  .check { height: 14px; background: repeating-linear-gradient(90deg, #111 0 14px, #f2c230 14px 28px); border-top: 3px solid #111; border-bottom: 3px solid #111; }
+  .roof { position: relative; display: inline-block; background: #f7f1dc; border: 4px solid #111; border-radius: 18px 18px 6px 6px; padding: 8px 22px 6px; box-shadow: 0 0 28px rgba(255, 214, 110, .55), 5px 5px 0 #000; }
+  .roof .t1 { font-size: 13px; color: #e8913a; letter-spacing: .5em; } .roof .t2 { font-size: 44px; color: #111; letter-spacing: .06em; line-height: 1.05; }
+  .roof:after { content: ''; position: absolute; left: 12%; right: 12%; bottom: -14px; height: 10px; background: #111; border-radius: 0 0 4px 4px; }
+  .tcard { width: min(400px, max(48vw, 330px)); } .roof .t2, .meterbox .lamp, .tbtn { white-space: nowrap; }
+  .thead { display: flex; align-items: center; gap: 22px; margin-bottom: 16px; flex-wrap: wrap; width: max-content; max-width: 92vw; }
+  .meterbox { display: inline-flex; gap: 10px; align-items: center; margin: 8px 0 0; background: #111; border: 3px solid #333; border-radius: 6px; padding: 5px 12px; box-shadow: 4px 4px 0 #000; }
+  .meterbox .lamp { background: #d8342c; color: #fff; font-size: 12px; padding: 2px 6px; border-radius: 3px; } .meterbox .dig { font-size: 24px; color: #ff5a3a; text-shadow: 0 0 8px rgba(255, 70, 40, .7); letter-spacing: .08em; }
+  .tbtn { display: block; width: 100%; margin: 9px 0; padding: 11px 14px; font-size: 18px; text-align: left; border: 3px solid #111; border-radius: 6px; background: #f2c230; color: #111; box-shadow: 4px 4px 0 #000; font-family: inherit; position: relative; }
+  .tbtn:after { content: '▶'; position: absolute; right: 14px; } .tbtn.alt { background: #e8913a; } .tbtn.dim { background: #3a3f4a; color: #f4efe2; }
+  .tsmall { font-size: 12px; color: #d9d2c0; margin-top: 10px; line-height: 1.55; text-shadow: 1px 1px 0 #000; }
+  .card { background: #171b22; border: 3px solid #3a3f4a; border-radius: 8px; padding: 20px 24px; min-width: 300px; max-width: 86vw; text-align: center; box-shadow: 6px 6px 0 rgba(0, 0, 0, .5); }
+  .mbtn { display: block; width: 100%; margin: 6px 0; padding: 8px; font-size: 17px; border-radius: 6px; border: 3px solid #000; background: #e8913a; color: #1b1206; box-shadow: 3px 3px 0 #000; font-family: inherit; }
+  .mbtn.alt { background: #2c323c; color: #f4efe2; } .mbtn:disabled { opacity: .5; } .sub { color: #b9b2a1; font-size: 13px; margin-bottom: 14px; }
+  ul.notes { text-align: left; font-size: 13px; color: #b9b2a1; padding-left: 18px; } #u-prog { height: 10px; background: #333; border-radius: 3px; overflow: hidden; margin: 10px 0; } #u-fill { height: 100%; width: 0; background: #e8913a; }
 </style></head><body>
 <div id="info" class="chip"><b id="spd">0 km/h</b><span id="road">-</span> · 서울</div>
 <div id="toast" class="chip"></div>
-<button id="back" class="btn">← 게임으로</button><button id="cam" class="btn">운전석</button><button id="tod" class="btn">시간: 지금</button><button id="wx" class="btn">날씨: 맑음</button>
+<button id="back" class="btn">❚❚ 메뉴</button><button id="cam" class="btn">운전석</button><button id="tod" class="btn">시간: 지금</button><button id="wx" class="btn">날씨: 맑음</button>
 <svg id="wheel" viewBox="-60 -60 120 120"><g id="wg"><circle r="51" fill="none" stroke="#2b2e36" stroke-width="12"/><circle r="56.5" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="1.5"/>
   <path d="M-45-3H-16M16-3H45M-7 12L-12 45M7 12L12 45" stroke="#2b2e36" stroke-width="11"/><circle r="19" fill="#20232a" stroke="#565c6a" stroke-width="3"/><rect x="-4" y="-58" width="8" height="13" fill="#f2c230"/></g></svg>
 <div id="brake" class="pedal"><span>브레이크·후진</span></div><div id="gas" class="pedal"><span>가속</span></div>
+<div id="meter" class="chip"><span class="st" id="m-st">빈차</span><b class="fare" id="m-fare">-</b><span class="to" id="m-to"></span></div>
+<div id="money" class="chip">0원</div><canvas id="mini" width="104" height="104"></canvas><div id="guide" class="chip" hidden></div><button id="act" hidden></button>
+<section id="s-title" class="scr" hidden><div class="tcard">
+  <div class="thead"><div class="roof"><div class="t1">TAXI</div><div class="t2">미니 택시</div></div><div class="meterbox"><span class="lamp">빈차</span><span class="dig">4,800</span></div></div>
+  <div class="check"></div>
+  <button id="go-cont" class="tbtn" hidden>이어서 운행</button><button id="go-new" class="tbtn alt">새로 시작</button><button id="go-upd" class="tbtn dim" hidden>업데이트 확인</button>
+  <div class="check"></div>
+  <div class="tsmall" id="up-state"></div>
+  <div class="tsmall">서울 어디든 실제 크기 · 손 흔드는 손님 곁에 멈추면 탑니다 · 빨간 빛기둥 앞에 멈추면 요금을 받습니다 · <span id="ver"></span></div>
+  <div class="tsmall" style="opacity:.6;font-size:11px">지도 © OpenStreetMap 기여자 (ODbL) · 노면 화살표·차선: 서울특별시 (공공누리 1유형) · 글꼴: 갈무리 (SIL OFL 1.1)</div>
+</div></section>
+<section id="s-pause" class="scr" hidden><div class="card"><div style="font-size:24px;margin-bottom:4px">일시정지</div><div class="sub" id="p-stat"></div>
+  <button id="p-go" class="mbtn">계속 운행</button><button id="p-title" class="mbtn alt">처음 화면</button></div></section>
+<section id="s-upd" class="scr" hidden><div class="card">
+  <div id="u-eye" style="font-size:18px"></div><div class="sub"><span id="u-cur"></span> → <b id="u-title"></b> <span id="u-size"></span></div>
+  <ul class="notes" id="u-notes"></ul><div id="u-prog" hidden><div id="u-fill"></div></div><div class="sub" id="u-msg"></div>
+  <button id="u-go" class="mbtn">지금 업데이트</button><button id="u-later" class="mbtn alt">나중에</button></div></section>
 <!--SCRIPTS-->
 </body></html>

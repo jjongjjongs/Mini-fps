@@ -10,7 +10,7 @@ const OUT = process.argv[2], SIM = +(process.argv[3] || 600);
   const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const pg = await b.newPage({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 1 }), errs = [];
   pg.on('pageerror', e => errs.push(String(e)));
-  await pg.goto('http://127.0.0.1:8766/real.html'); await pg.waitForFunction(() => window.RR && RR.ready, null, { timeout: 180000 });
+  await pg.goto('http://127.0.0.1:8766/index.html'); await pg.evaluate(() => { localStorage.clear(); sessionStorage.clear(); }); await pg.reload(); await pg.waitForFunction(() => window.RR && RR.ready && RR.biz, null, { timeout: 300000 }); await pg.evaluate(() => RR.biz.play());
   const geo = await pg.evaluate(() => {
     const D = window.OSMDATA, R = {};
     const cv = document.createElement('canvas'); cv.width = D.w; cv.height = D.h; const x = cv.getContext('2d'); x.fillStyle = '#000';

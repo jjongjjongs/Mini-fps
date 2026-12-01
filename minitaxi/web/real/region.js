@@ -14,7 +14,10 @@
   function getJ(path) { return fetch(path + '.gz').then(function (r) { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(gunzip)
     .catch(function () { return fetch(path).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }); }); }
   function getTile(ix, iy) { return getJ('seoul/' + ix + '_' + iy + '.json').catch(function () { return null; }); }
-  var st = null; try { st = JSON.parse(sessionStorage.getItem('minitaxi.region') || 'null'); } catch (e) {}
+  /* where to build: where the taxi was carried over from (this page reloading itself at a region's edge), else where the
+     saved game left it, else by Gwanghwamun */
+  var st = null; try { st = JSON.parse(sessionStorage.getItem('minitaxi.region') || 'null'); } catch (e) {} RG.carried = !!st;
+  if (!st) try { var sv = JSON.parse(localStorage.getItem('minitaxi.save.v1') || 'null'); if (sv && sv.pos) st = { x: sv.pos.x, y: sv.pos.y, a: sv.pos.a, v: 0 }; } catch (e) {}
   fetch('seoul/index.json').then(function (r) { return r.json(); }).then(function (IX) {
     var T = IX.T, have = {}; IX.tiles.forEach(function (t) { have[t[0] + '_' + t[1]] = 1; }); RG.index = IX; RG.have = have;
     /* where to be: where the taxi was carried over from, else Sejong-daero by Gwanghwamun (37.5720 N, 126.9768 E) */
