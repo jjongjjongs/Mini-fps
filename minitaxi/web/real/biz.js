@@ -41,10 +41,15 @@ window.RR = window.RR || {};
   function titleLabels() { var s = load(); $('go-cont').hidden = !s; if (s) $('go-cont').textContent = '이어서 운행 · ' + won(s.money || 0); }
   titleLabels();
   var ready = function () { return window.RR && RR.ready; };
-  function setLoading() { setTimeout(fit, 0); var r = ready(); ['go-cont', 'go-new'].forEach(function (id) { $(id).disabled = !r; $(id).style.opacity = r ? 1 : .55; }); if (!r) $('up-state').textContent = '서울 지도를 불러오는 중…'; else if ($('up-state').textContent === '서울 지도를 불러오는 중…') $('up-state').textContent = ''; }
+  function setLoading() { setTimeout(fit, 0); var r = ready(); ['go-cont', 'go-new', 'go-drive'].forEach(function (id) { $(id).disabled = !r; $(id).style.opacity = r ? 1 : .55; }); if (!r) $('up-state').textContent = '서울 지도를 불러오는 중…'; else if ($('up-state').textContent === '서울 지도를 불러오는 중…') $('up-state').textContent = ''; }
   function play() { if (!ready()) return; playing = true; show(null); RR.setCam(camPref()); RR.paused = false; save(); }
-  $('go-cont').addEventListener('click', play);
-  $('go-new').addEventListener('click', function () { if (!ready()) return; var s = load(); G.money = START; G.trips = 0; G.km = 0; G.today = 0; G.todayTrips = 0; occ = null; clearFares(); clearRoute(); destMark(null); RR.career && RR.career.reset();
+  /* two games on one map: 택시 운행 (passengers and the meter, in Seoul and Gyeonggi) and 드라이브 (no passengers, anywhere
+     in the country) */
+  RR.mode = RR.mode || 'taxi';
+  function setMode(m) { RR.mode = m; document.body.classList.toggle('drive', m === 'drive'); if (m === 'drive') { occ = null; clearFares(); clearRoute(); destMark(null); dest = null; } }
+  $('go-cont').addEventListener('click', function () { setMode('taxi'); play(); });
+  $('go-drive').addEventListener('click', function () { if (!ready()) return; setMode('drive'); play(); toast('드라이브 · 손님 없이 전국 어디든 달려 보세요', 2.5); });
+  $('go-new').addEventListener('click', function () { if (!ready()) return; setMode('taxi'); var s = load(); G.money = START; G.trips = 0; G.km = 0; G.today = 0; G.todayTrips = 0; occ = null; clearFares(); clearRoute(); destMark(null); RR.career && RR.career.reset();
     try { localStorage.setItem(KEY, JSON.stringify({ money: START, trips: 0, km: 0, v: 4, biz: RR.career ? RR.career.save() : null })); } catch (e) {} if (s) toast('새로 시작합니다 · 모아 둔 돈 ' + won(START), 2.5); play(); });
   $('back').addEventListener('click', function () { openPause(); });
   /* how much memory this phone's browser gives the game and how much it uses (to judge building the next region ahead
@@ -87,12 +92,12 @@ window.RR = window.RR || {};
   var toastT = 0; function toast(t, s) { $('toast').textContent = t; $('toast').style.opacity = 1; toastT = s; } RR.toast = toast;
 
   // ---------- the save: money and progress, and where the taxi was (absolute metres in the Seoul tiles) ----------
-  function save() { if (!ready()) return; var s = load() || {}; s.money = G.money; s.trips = G.trips; s.km = G.km; s.v = 4; delete s.career; delete s.fuel; if (RR.career) s.biz = RR.career.save();   /* the old game's working life is not kept */
+  function save() { if (!ready() || RR.mode === 'drive') return;   /* a drive does not move the taxi's saved place */ var s = load() || {}; s.money = G.money; s.trips = G.trips; s.km = G.km; s.v = 4; delete s.career; delete s.fuel; if (RR.career) s.biz = RR.career.save();   /* the old game's working life is not kept */
     var t = RR.taxi; s.pos = { x: t.x + REGION.X0, y: t.y + REGION.Y0, a: t.a }; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} }
   setInterval(function () { if (playing) save(); }, 8000);
 
   // ---------- waiting until the map is built ----------
-  var THR = window.THREE, occ = null, fares = [], route = null, routeMesh = null, dest = null, destM = null, groups = null, hash = null, mini = null, miniT = 0, spawnT = 0, guideT = 0, rerouteT = 0, titleA = 0, lastV = 0, harshT = 0, lightsWas = null;
+  var areaT = 0, wasOK = true, THR = window.THREE, occ = null, fares = [], route = null, routeMesh = null, dest = null, destM = null, groups = null, hash = null, mini = null, miniT = 0, spawnT = 0, guideT = 0, rerouteT = 0, titleA = 0, lastV = 0, harshT = 0, lightsWas = null;
   (function wait() { if (!ready()) { setLoading(); return setTimeout(wait, 200); } setLoading(); init(); })();
 
   var bizGen = 0;
@@ -160,14 +165,15 @@ window.RR = window.RR || {};
   // ---------- passengers ----------
   function clearFares() { fares.forEach(function (f) { if (f.o) RR.scene().remove(f.o); }); fares = []; }
   /* somebody on the footway beside the kerb lane of an ordinary street (not a motorway, a slip road, a tunnel or a bridge), 80-350 m away */
+  var taxiOK = function (x, y) { return !window.REGION || !REGION.taxiOK || REGION.taxiOK(x, y); };
   function spawnFare() { var t = RR.taxi;
     for (var tries = 0; tries < 40; tries++) { var a = Math.random() * 6.283, r = 80 + Math.random() * 270, q = nearLane(t.x + Math.cos(a) * r, t.y + Math.sin(a) * r, null, null, 40); if (!q) continue; var L = q.L, k = L.seg.r.k;
       if (L.i !== L.n - 1 || /motorway|trunk|_link/.test(k) || L.seg.r.tn || (RR.riverAt && RR.riverAt(q.x, q.y))) continue; if (q.s < 15 || q.s > L.len - 15) continue;
-      var e = RR.LW / 2 + 1.1, x = q.x - q.hy * e, y = q.y + q.hx * e; if (RR.ground(x, y) !== 255) continue; if (fares.some(function (o) { return Math.hypot(o.x - x, o.y - y) < 60; })) continue;
+      var e = RR.LW / 2 + 1.1, x = q.x - q.hy * e, y = q.y + q.hx * e; if (RR.ground(x, y) !== 255 || !taxiOK(x, y)) continue; if (fares.some(function (o) { return Math.hypot(o.x - x, o.y - y) < 60; })) continue;
       var f = { x: x, y: y, fx: q.hy, fy: -q.hx, L: L, s: q.s, t: 0 }; person(f); fares.push(f); return; } }
   function pickDest(from) { var D = RR.D, c = (D.pois || []).filter(function (p) { if (!p.nm) return false; var d = Math.hypot(p.x - from.x, p.y - from.y); return d > 500 && d < 1700; });
     for (var tries = 0; tries < 30; tries++) { var nm = null, x, y; if (c.length && Math.random() < .8) { var p = c[Math.floor(Math.random() * c.length)]; x = p.x; y = p.y; nm = p.nm; } else { var a = Math.random() * 6.283, r = 500 + Math.random() * 1100; x = from.x + Math.cos(a) * r; y = from.y + Math.sin(a) * r; }
-      var q = nearLane(x, y, null, null, 45); if (!q || q.L.i !== q.L.n - 1 || /motorway|_link/.test(q.L.seg.r.k) || q.L.seg.r.tn) continue; var rd = q.L.seg.r.nm;
+      var q = nearLane(x, y, null, null, 45); if (!q || q.L.i !== q.L.n - 1 || /motorway|_link/.test(q.L.seg.r.k) || q.L.seg.r.tn || !taxiOK(q.x, q.y)) continue; var rd = q.L.seg.r.nm;
       var e = RR.LW / 2 + 1.1; return { x: q.x - q.hy * e, y: q.y + q.hx * e, lx: q.x, ly: q.y, nm: nm || (rd ? rd + ' 근처' : '저기 길가'), q: q }; } return null; }
   function setDest(d) { dest = d; destMark(d); rerouteT = 0; }
   /* a destination the taxi can reach without leaving the region (a one-way street fed only from outside it is not one) */
@@ -209,6 +215,8 @@ window.RR = window.RR || {};
     /* hard braking with a passenger (over 6.5 m/s2 from above 18 km/h) loses a star or so */
     if (occ) { var dec = (lastV - t.v) / dt; harshT -= dt; if (dec > 6.5 && lastV > 5 && harshT <= 0) { occ.harsh++; harshT = 2; } } lastV = t.v;
     // fares: up to four waiting near; the far ones go home
+    if (RR.mode === 'taxi') { areaT -= dt; if (areaT <= 0) { areaT = 2; var ok = taxiOK(t.x, t.y); if (!ok && wasOK) toast('택시 운행 구역(서울·경기) 밖이에요 · 여기선 손님이 없어요', 3); wasOK = ok; } }
+    if (RR.mode === 'drive') { G.dkm = (G.dkm || 0) + Math.abs(t.v) * dt / 1000; if (fares.length) clearFares(); spawnT = 1e9; } else if (spawnT > 1e8) spawnT = 0;   /* no passengers on a drive */
     spawnT -= dt; if (spawnT <= 0) { spawnT = 1.5; fares = fares.filter(function (f) { if (Math.hypot(f.x - t.x, f.y - t.y) > 500) { RR.scene().remove(f.o); return false; } return true; }); if (!occ && fares.length < RR.career.hails()) spawnFare(); }
     fares.forEach(function (f) { f.t += dt; f.arm.rotation.z = Math.sin(f.t * 6) * .35; f.mk.rotation.y += dt * 2; f.mk.position.y = 2.6 + Math.sin(f.t * 3) * .12; });
     var slow = Math.abs(t.v) < 1;
@@ -229,7 +237,8 @@ window.RR = window.RR || {};
         txt = (occ ? '목적지 ' + dest.nm : '손님') + ' · ' + dist(left) + (nxt && nxt.d - at < 400 ? ' · ' + dist(nxt.d - at) + ' 앞 ' + TURN[nxt.turn] : ''); }
       else if (occ && dest) txt = '목적지 ' + dest.nm + ' · 직선 ' + dist(Math.hypot(dest.x - t.x, dest.y - t.y));
       g.hidden = !txt; g.textContent = txt;
-      $('m-st').textContent = occ ? '주행' + (outside() ? ' · 시계외' : night(clock()) ? ' · 할증' : '') : '빈차'; $('m-st').className = 'st' + (occ ? ' on' : ''); $('m-fare').textContent = occ ? won(Math.round(occ.fare / 100) * 100) : '-'; $('m-to').textContent = occ ? dest.nm : '';
+      if (RR.mode === 'drive') { $('m-st').textContent = '드라이브'; $('m-st').className = 'st'; $('m-fare').textContent = (G.dkm || 0).toFixed(1) + ' km'; $('m-to').textContent = dest ? dest.nm : '목적지 없음'; } else {
+      $('m-st').textContent = occ ? '주행' + (outside() ? ' · 시계외' : night(clock()) ? ' · 할증' : '') : '빈차'; $('m-st').className = 'st' + (occ ? ' on' : ''); $('m-fare').textContent = occ ? won(Math.round(occ.fare / 100) * 100) : '-'; $('m-to').textContent = occ ? dest.nm : ''; }
       var cpm = RR.career.perMin(); $('money').textContent = won(G.money) + ' · 오늘 ' + G.todayTrips + '회' + (cpm ? ' · 회사 +' + won(cpm) + '/분' : ''); }
     miniT -= dt; if (miniT <= 0) { miniT = .2; drawMini(); } drawCab(); }
   function dist(m) { return m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.round(m / 10) * 10 + ' m'; }

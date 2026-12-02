@@ -70,7 +70,8 @@
     (window.TM = window.TM || []).push(['tiles fetched+merged', performance.now()]); return { D: D, arrows: arrows, lines: Object.keys(lines).map(function (k) { return lines[k]; }) }; }
   /* carrying the taxi over: called by real.js when the taxi nears the edge of the region and Seoul goes on that way */
   /* carrying the taxi over: the next region is built on this page (no reload), the chip shown meanwhile */
-  RG.carry = function (x, y, a, v, keep) { window.TM = [['carry', performance.now()]]; var st2 = { x: x + RG.X0, y: y + RG.Y0, a: a, v: v, keep: keep }, ra = regionAt(st2.x, st2.y);
+  RG.carry = function (x, y, a, v, keep) {
+    if (window.RR && RR.mode === 'taxi' && !RG.taxiOK(x, y)) { RR.carried = false; if (RR.toast) RR.toast('택시 운행은 서울·경기까지예요 · 드라이브 모드에서 가 보세요'); return; }   /* the taxi mode's limits: no region past them */ window.TM = [['carry', performance.now()]]; var st2 = { x: x + RG.X0, y: y + RG.Y0, a: a, v: v, keep: keep }, ra = regionAt(st2.x, st2.y);
     if (job && job.it && job.tx0 === ra.tx0 && job.ty0 === ra.ty0) { var j = job; RR.carried = false; j.bg.dead = Infinity; while (!j.bg.ready) j.it.next(); swap(j); return; }   /* the region being made is the one: finish it here */
     job = null; RG.carried = true; RG.t0 = performance.now();
     var chip = document.getElementById('rgchip'); if (!chip) { document.body.insertAdjacentHTML('beforeend', '<div id="rgchip" class="chip" style="left:50%;top:45%;transform:translateX(-50%);font-size:16px;z-index:9">다음 구역 불러오는 중…</div>'); chip = document.getElementById('rgchip'); } chip.hidden = false;
@@ -80,8 +81,16 @@
   /* which city a point is in (region metres): the cities' outlines are in the index (seoul_tiles.py --areas) - for the
      name on screen and the fare's city limits; null outside them all */
   var inRing = function (x, y, r) { var o = false; for (var i = 0, j = r.length - 1; i < r.length; j = i++) { var a = r[i], b = r[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / ((b[1] - a[1]) || 1e-9) + a[0]) o = !o; } return o; };
-  RG.areaAt = function (x, y) { var IX = RG.index; if (!IX || !IX.areas) return null; var ax = x + RG.X0, ay = y + RG.Y0;
-    for (var i = 0; i < IX.areas.length; i++) { var A = IX.areas[i]; for (var k = 0; k < A.rings.length; k++) if (inRing(ax, ay, A.rings[k])) return A; } return null; };
+  var bbOf = function (r) { if (!r.bb) { var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; r.forEach(function (p) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }); r.bb = [x0, y0, x1, y1]; } return r.bb; };
+  RG.areasAt = function (x, y) { var IX = RG.index, out = []; if (!IX || !IX.areas) return out; var ax = x + RG.X0, ay = y + RG.Y0;
+    IX.areas.forEach(function (A) { if (A.rings.some(function (r) { var b = bbOf(r); return ax >= b[0] && ax <= b[2] && ay >= b[1] && ay <= b[3] && inRing(ax, ay, r); })) out.push(A); }); return out; };
+  /* the city (the most local: 시·군, or a 특별시·광역시 itself) and the province (도, or the 특별시·광역시) */
+  RG.areaAt = function (x, y) { var as = RG.areasAt(x, y), best = null; as.forEach(function (A) { if (!best || (A.lv || 0) > (best.lv || 0)) best = A; }); var pr = as.filter(function (A) { return A.lv === 4; })[0];
+    if (pr && /(특별시|광역시|특별자치시)$/.test(pr.nm)) return { id: pr.id, nm: pr.nm.replace(/(특별자치시|특별시|광역시)$/, ''), lv: 4, sub: best }; return best; };
+  RG.provinceAt = function (x, y) { return RG.areasAt(x, y).filter(function (A) { return A.lv === 4; })[0] || null; };
+  /* the taxi works in Seoul and Gyeonggi only; everywhere else is for the drive mode (an older index without provinces:
+     everywhere) */
+  RG.taxiOK = function (x, y) { var IX = RG.index; if (!IX || !IX.areas || !IX.areas.some(function (A) { return A.lv === 4; })) return true; var P = RG.provinceAt(x, y); return !!P && /^(서울특별시|경기도)$/.test(P.nm); };
   RG.prefetch = function (x, y, a) { if (!RG.have) return; var ax = x + RG.X0 + Math.sin(a) * 250, ay = y + RG.Y0 - Math.cos(a) * 250, ra = regionAt(ax, ay);
     ra.want.forEach(function (t) { cached('seoul/' + t[0] + '_' + t[1] + '.json'); });
     /* the region beyond the near edge (or edges, at a corner): 600 m past the taxi toward each edge within 700 m that it is heading for (350 m for the edge it has just come over: only if
@@ -99,7 +108,7 @@
      the rest is done there and then, behind the chip, as before */
   var job = null, BUDGET = 8;
   RG.job = function () { return job; };
-  function ahead(ra, ax, ay, a) { if (!window.RR || RR.carried || !RR.taxi || document.body.classList.contains('intitle')) return;
+  function ahead(ra, ax, ay, a) { if (window.RR && RR.mode === 'taxi' && !RG.taxiOK(ax - RG.X0, ay - RG.Y0)) return; if (!window.RR || RR.carried || !RR.taxi || document.body.classList.contains('intitle')) return;
     if (ra.tx0 === RG.tx0 && ra.ty0 === RG.ty0) return; if (job && job.tx0 === ra.tx0 && job.ty0 === ra.ty0) return;
     var T = RG.T, j = job = { tx0: ra.tx0, ty0: ra.ty0, X0: ra.tx0 * T, Y0: ra.ty0 * T, t0: performance.now(), work: 0, steps: 0, maxStep: 0 };
     tilesOf(ra).then(function (tl) { if (job !== j) return; var t1 = performance.now(), d = build(tl, RG.index, j.X0, j.Y0); j.work += performance.now() - t1;
