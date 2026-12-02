@@ -90,7 +90,8 @@
      name on screen and the fare's city limits; null outside them all */
   var inRing = function (x, y, r) { var o = false; for (var i = 0, j = r.length - 1; i < r.length; j = i++) { var a = r[i], b = r[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / ((b[1] - a[1]) || 1e-9) + a[0]) o = !o; } return o; };
   var bbOf = function (r) { if (!r.bb) { var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; r.forEach(function (p) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }); r.bb = [x0, y0, x1, y1]; } return r.bb; };
-  RG.text = getJ;   /* a map file's text (drive.js: the main roads' network) */
+  RG.text = getJ;   /* a map file's text (drive.js: the main roads' network, the coast) */
+  RG.tile = getTile;   /* a tile as parsed (drive.js: the map's close look) */
   RG.areasAtAbs = function (x, y) { return RG.areasAt(x - RG.X0, y - RG.Y0); };
   RG.areasAt = function (x, y) { var IX = RG.index, out = []; if (!IX || !IX.areas) return out; var ax = x + RG.X0, ay = y + RG.Y0;
     IX.areas.forEach(function (A) { if (A.rings.some(function (r) { var b = bbOf(r); return ax >= b[0] && ax <= b[2] && ay >= b[1] && ay <= b[3] && inRing(ax, ay, r); })) out.push(A); }); return out; };

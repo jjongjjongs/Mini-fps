@@ -70,6 +70,31 @@
 
   // ---------- the map ----------
   var view = { x: 0, y: 0, s: 20 }, cv = null, ctx = null, pend = null;
+  var sched = function () { if (!pend) pend = requestAnimationFrame(function () { pend = null; draw(); }); };
+  /* the coast (tools/korea_coast.py: OSM's coastline joined into rings, simplified to 120 m for the whole country and
+     12 m for a closer look) and the big rivers and lakes, each line with its box so only those in view are drawn */
+  var COAST = null;
+  function loadCoast() { if (COAST !== null) return; COAST = false; REGION.text('seoul/coast.json').then(function (t) { var d = JSON.parse(t), o = {};
+      ['lo', 'hi', 'wa'].forEach(function (k) { o[k] = (d[k] || []).map(function (e) { var x = e[1], y = e[2], P = [x, y], b = [x, y, x, y]; for (var i = 3; i + 1 < e.length; i += 2) { x += e[i]; y += e[i + 1]; P.push(x, y); if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; } return { c: e[0], p: P, b: b }; }); });
+      COAST = o; sched(); }).catch(function () {}); }
+  /* a close look (100 px under about 1 km): each 1 km tile's own roads, water, parks, buildings and the names of its
+     stations and such, from the map's tiles (REGION.tile), cut down to what the map draws and kept */
+  var RCL = { motorway: 0, motorway_link: 1, trunk: 1, trunk_link: 2, primary: 2, primary_link: 3, secondary: 3, secondary_link: 4, tertiary: 4, tertiary_link: 4, residential: 5, unclassified: 5, living_street: 6, service: 6 };
+  var RW = [26, 20, 16, 13, 10, 7, 4.5], RC = ['#e8913a', '#f2c230', '#fffdf6', '#fffdf6', '#fffdf6', '#ffffff', '#f4f1ea'];
+  var LABK = { station: 1, townhall: 1, hospital: 2, attraction: 2, museum: 2, police: 3, hotel: 3, university: 2, school: 3, college: 3, theatre: 3, supermarket: 4, bank: 4 };
+  var DT = {}, DTo = [], BIGW = {};
+  function reduce(t) { var nd = t.nodes || {}, o = { roads: [], water: [], parks: [], blds: [], lab: [], isl: [] };
+    (t.ways || []).forEach(function (w) { var c = RCL[w.k]; if (c == null) return; var P = []; w.n.forEach(function (id) { var q = nd[id]; if (q) P.push(q[0], q[1]); }); if (P.length > 3) o.roads.push({ c: c, p: P, nm: w.nm || '' }); });
+    (t.water || []).forEach(function (it) { if (it.f) { var id = it.id; if (BIGW[id] === undefined) { BIGW[id] = null; REGION.text('seoul/w/' + id + '.json').then(function (x) { BIGW[id] = JSON.parse(x); sched(); }).catch(function () {}); } o.water.push(id); } else o.water.push(it.p || it); });
+    (t.islands || []).forEach(function (it) { if (!it.f) o.isl.push(it.p || it); });   /* the islands in a river (밤섬, 노들섬) */
+    (t.parks || []).concat(t.woods || []).forEach(function (r) { o.parks.push(r); });
+    (t.blds || []).forEach(function (b) { o.blds.push(b.p); });
+    (t.gp || []).forEach(function (q) { var x = q[2], y = q[3], P = [[x / 2, y / 2]]; for (var i = 4; i + 1 < q.length; i += 2) { x += q[i]; y += q[i + 1]; P.push([x / 2, y / 2]); } o.blds.push(P); });
+    (t.pois || []).forEach(function (p) { if (LABK[p.k] && p.nm) o.lab.push({ x: p.x, y: p.y, nm: p.nm, r: LABK[p.k] }); }); return o; }
+  function tileD(ix, iy) { var k = ix + '_' + iy; if (k in DT) return DT[k]; if (!REGION.have || !REGION.have[k]) { DT[k] = false; return false; }
+    DT[k] = null; DTo.push(k); if (DTo.length > 120) delete DT[DTo.shift()]; REGION.tile(ix, iy).then(function (t) { DT[k] = t ? reduce(t) : false; sched(); }).catch(function () { DT[k] = false; }); return null; }
+  function poly(P, close) { if (!P.length) return; var q = toScr(P[0][0], P[0][1]); ctx.moveTo(q[0], q[1]); for (var i = 1; i < P.length; i++) { q = toScr(P[i][0], P[i][1]); ctx.lineTo(q[0], q[1]); } if (close) ctx.closePath(); }
+  function flat(P, close) { var q = toScr(P[0], P[1]); ctx.moveTo(q[0], q[1]); for (var i = 2; i + 1 < P.length; i += 2) { q = toScr(P[i], P[i + 1]); ctx.lineTo(q[0], q[1]); } if (close) ctx.closePath(); }
   var COL = ['#e8913a', '#f2c230', '#ffffff', '#e2ded4', '#cfcac0'], WID = [3.2, 2.6, 2, 1.5, 1.1];
   function build() { if ($('dmap')) return;
     document.body.insertAdjacentHTML('beforeend', '<section id="dmap" hidden style="position:fixed;inset:0;z-index:6;background:#d9d4c7"><canvas id="dmc" style="position:absolute;inset:0;width:100%;height:100%;touch-action:none"></canvas>' +
@@ -89,26 +114,57 @@
     cv.addEventListener('wheel', function (e) { e.preventDefault(); zoom(e.deltaY > 0 ? 1.25 : .8); }, { passive: false });
     addEventListener('resize', function () { if (!$('dmap').hidden) draw(); }); }
   function zoom(k) { view.s = Math.max(1.5, Math.min(2500, view.s * k)); draw(); }
-  function openMap() { build(); $('dmap').hidden = false; RR.paused = true; var p = absTaxi(); if (!W) { view.x = p[0]; view.y = p[1]; } info('큰길 지도를 불러오는 중…'); load().then(function () { info(); draw(); }); draw(); }
+  function openMap() { build(); $('dmap').hidden = false; RR.paused = true; var p = absTaxi(); if (!W) { view.x = p[0]; view.y = p[1]; } loadCoast(); info('큰길 지도를 불러오는 중…'); load().then(function () { info(); draw(); }); draw(); }
   function closeMap() { $('dmap').hidden = true; RR.paused = false; }
   function info(t) { var el = $('dm-info'); if (!el) return; if (t) { el.textContent = t; return; }
     el.textContent = W ? (W.nm + ' · ' + (W.len / 1000).toFixed(W.len < 10000 ? 1 : 0) + ' km · 약 ' + hm(W.secs)) : '지도를 눌러 목적지를 고르세요'; }
   function hm(s) { var m = Math.round(s / 60); return m >= 60 ? Math.floor(m / 60) + '시간 ' + (m % 60) + '분' : m + '분'; }
   function toScr(x, y) { return [(x - view.x) / view.s + cv.width / 2 / devicePixelRatio, (y - view.y) / view.s + cv.height / 2 / devicePixelRatio]; }
+  /* what a tapped place is called: a station or such within 150 m, else the nearest named road within 60 m (when the close look is in) */
+  function nearName(x, y) { var bl = null, bd = 150, br = null, brd = 60, t = DT[Math.floor(x / 1000) + '_' + Math.floor(y / 1000)];
+    for (var i = -1; i <= 1; i++) for (var j = -1; j <= 1; j++) { var td = DT[(Math.floor(x / 1000) + i) + '_' + (Math.floor(y / 1000) + j)]; if (!td) continue;
+      td.lab.forEach(function (l) { var d = Math.hypot(l.x - x, l.y - y) + l.r * 20; if (d < bd) { bd = d; bl = l.nm; } });
+      td.roads.forEach(function (r) { if (!r.nm) return; for (var k = 0; k + 1 < r.p.length; k += 2) { var d = Math.hypot(r.p[k] - x, r.p[k + 1] - y); if (d < brd) { brd = d; br = r.nm; } } }); }
+    return bl ? bl + ' 근처' : br ? br + ' 근처' : null; }
   function tap(cx, cy) { if (!NET) return; var r = cv.getBoundingClientRect(), x = view.x + (cx - r.left - r.width / 2) * view.s, y = view.y + (cy - r.top - r.height / 2) * view.s;
-    var A = REGION.areasAtAbs ? REGION.areasAtAbs(x, y) : [], city = A.filter(function (a) { return a.lv === 6; })[0] || A[0], nm = (city ? city.nm + ' ' : '') + '목적지';
+    var A = REGION.areasAtAbs ? REGION.areasAtAbs(x, y) : [], city = A.filter(function (a) { return a.lv === 6; })[0] || A[0], nm = (city ? city.nm + ' ' : '') + '목적지', near = nearName(x, y);
+    if (near) nm = (city ? city.nm + ' ' : '') + near;
     info('길을 찾는 중…'); setTimeout(function () { setWay([x, y], nm).then(function (w) { info(); draw(); if (w) RR.toast && RR.toast('길안내를 시작해요 · ' + (w.len / 1000).toFixed(1) + ' km'); }); }, 30); }
   function draw() { if (!cv || $('dmap').hidden) return; var dpr = devicePixelRatio || 1, Wd = cv.clientWidth, Hd = cv.clientHeight; if (cv.width !== Wd * dpr) { cv.width = Wd * dpr; cv.height = Hd * dpr; }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#d9d4c7'; ctx.fillRect(0, 0, Wd, Hd);
-    var x0 = view.x - Wd / 2 * view.s, x1 = view.x + Wd / 2 * view.s, y0 = view.y - Hd / 2 * view.s, y1 = view.y + Hd / 2 * view.s;
-    /* the provinces' outlines and, near enough, the cities' names (the index's outlines) */
-    var IX = REGION.index; if (IX && IX.areas) { ctx.strokeStyle = 'rgba(90,80,60,.45)'; ctx.lineWidth = 1; IX.areas.forEach(function (A) { if (A.lv !== 4 && !(A.lv === 6 && view.s < 60)) return; A.rings.forEach(function (r) { ctx.beginPath(); r.forEach(function (p, i) { var q = toScr(p[0], p[1]); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }); ctx.closePath(); ctx.stroke(); }); }); }
-    if (NET) { var maxC = view.s > 300 ? 1 : view.s > 120 ? 2 : view.s > 40 ? 3 : 4, seen = new Set();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); var x0 = view.x - Wd / 2 * view.s, x1 = view.x + Wd / 2 * view.s, y0 = view.y - Hd / 2 * view.s, y1 = view.y + Hd / 2 * view.s;
+    /* the sea, and the land on it (the coast); until the coast is in, all land */
+    var C = COAST && COAST[view.s > 25 ? 'lo' : 'hi'], inV = function (b, m) { return b[2] >= x0 - m && b[0] <= x1 + m && b[3] >= y0 - m && b[1] <= y1 + m; };
+    ctx.fillStyle = C ? '#b9d3e2' : '#e7e1d3'; ctx.fillRect(0, 0, Wd, Hd);
+    var land = function () { ctx.beginPath(); C.forEach(function (L) { if (L.c && inV(L.b, 0)) flat(L.p, true); }); };
+    if (C) { land(); ctx.fillStyle = '#e7e1d3'; ctx.fill(); ctx.strokeStyle = '#8fb3c9'; ctx.lineWidth = 1; ctx.stroke(); }
+    if (C && view.s <= 250) { ctx.fillStyle = '#9fc4dc'; ctx.beginPath(); COAST.wa.forEach(function (L) { if (inV(L.b, 0)) flat(L.p, true); }); ctx.fill(); }   /* the big rivers and lakes (한강, 낙동강, 소양호...) */
+    /* close: each tile's water, parks, buildings and every road, with their names */
+    var close = view.s <= 10, tiles = [], miss = 0;
+    if (close) { for (var tx = Math.floor(x0 / 1000); tx <= Math.floor(x1 / 1000); tx++) for (var ty = Math.floor(y0 / 1000); ty <= Math.floor(y1 / 1000); ty++) { var td = tileD(tx, ty); if (td) tiles.push(td); else if (td === null) miss++; }
+      ctx.fillStyle = '#c9dfb4'; ctx.beginPath(); tiles.forEach(function (t) { t.parks.forEach(function (r) { poly(r, true); }); }); ctx.fill();
+      ctx.fillStyle = '#9fc4dc'; ctx.beginPath(); var bw = {}; tiles.forEach(function (t) { t.water.forEach(function (w) { if (typeof w === 'number' || typeof w === 'string') { if (!bw[w] && BIGW[w]) { bw[w] = 1; poly(BIGW[w], true); } } else poly(w, true); }); }); ctx.fill();
+      ctx.fillStyle = '#e7e1d3'; ctx.beginPath(); tiles.forEach(function (t) { t.isl.forEach(function (r) { poly(r, true); }); }); ctx.fill();
+      if (view.s <= 3.5) { ctx.fillStyle = '#d6cfc0'; ctx.strokeStyle = '#c2b9a7'; ctx.lineWidth = .7; ctx.beginPath(); tiles.forEach(function (t) { t.blds.forEach(function (b) { poly(b, true); }); }); ctx.fill(); ctx.stroke(); } }
+    /* the provinces' outlines (only over the land: OSM's run out to sea) and, near enough, the cities' names (the index's outlines) */
+    var IX = REGION.index; if (IX && IX.areas) { ctx.save(); if (C) { land(); ctx.clip(); } ctx.strokeStyle = 'rgba(90,80,60,.45)'; ctx.lineWidth = view.s < 60 ? 1.5 : 1; ctx.setLineDash(view.s < 60 ? [6, 4] : []); IX.areas.forEach(function (A) { if (A.lv !== 4 && !(A.lv === 6 && view.s < 60)) return; A.rings.forEach(function (r) { ctx.beginPath(); poly(r, true); ctx.stroke(); }); }); ctx.restore(); }
+    if (close && tiles.length) { ctx.lineCap = ctx.lineJoin = 'round';
+      for (var pass = 0; pass < 2; pass++) for (var c2 = 6; c2 >= 0; c2--) { var wpx = Math.max(c2 < 5 ? 2.2 : 1.2, RW[c2] / view.s); ctx.lineWidth = pass ? wpx : wpx + 2; ctx.strokeStyle = pass ? RC[c2] : (c2 < 2 ? '#b8712a' : '#bdb5a5'); ctx.beginPath(); tiles.forEach(function (t) { t.roads.forEach(function (r) { if (r.c === c2) flat(r.p); }); }); ctx.stroke(); } }
+    if ((!close || miss || !tiles.length) && NET) { var maxC = view.s > 300 ? 1 : view.s > 120 ? 2 : view.s > 40 ? 3 : 4, seen = new Set();
       for (var c = maxC; c >= 0; c--) { ctx.strokeStyle = COL[c]; ctx.lineWidth = WID[c] * (view.s < 8 ? 2 : 1); ctx.beginPath();
         for (var gx = Math.floor(x0 / 10000); gx <= Math.floor(x1 / 10000); gx++) for (var gy = Math.floor(y0 / 10000); gy <= Math.floor(y1 / 10000); gy++) (NET.G[gx + ',' + gy] || []).forEach(function (k) { var e = NET.e[k]; if (e[2] !== c || seen.has(k)) return; seen.add(k);
           var p = toScr(NET.n[2 * e[0]], NET.n[2 * e[0] + 1]); ctx.moveTo(p[0], p[1]); for (var j = 0; j < e[5].length; j += 2) { p = toScr(e[5][j], e[5][j + 1]); ctx.lineTo(p[0], p[1]); } p = toScr(NET.n[2 * e[1]], NET.n[2 * e[1] + 1]); ctx.lineTo(p[0], p[1]); });
         ctx.stroke(); } }
-    if (IX && IX.areas && view.s < 60) { ctx.fillStyle = '#3b3326'; ctx.font = '12px Galmuri11, sans-serif'; ctx.textAlign = 'center'; IX.areas.forEach(function (A) { if (A.lv !== 6 || !A.rings[0]) return; var r = A.rings[0], sx = 0, sy = 0; r.forEach(function (p) { sx += p[0]; sy += p[1]; }); var q = toScr(sx / r.length, sy / r.length); if (q[0] > -50 && q[0] < Wd + 50 && q[1] > -20 && q[1] < Hd + 20) ctx.fillText(A.nm, q[0], q[1]); }); }
+    if (close && tiles.length) { ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.9)'; var drawn = [], free = function (x, y, r) { for (var i = 0; i < drawn.length; i++) if (Math.abs(drawn[i][0] - x) < r && Math.abs(drawn[i][1] - y) < 22) return false; drawn.push([x, y]); return true; }, byNm = {};
+      /* the roads' names along their longest stretch in view, one of each name to about 300 px */
+      if (view.s <= 6) { ctx.font = '11px Galmuri11, sans-serif'; ctx.fillStyle = '#4a4232'; tiles.forEach(function (t) { t.roads.forEach(function (r) { if (!r.nm || r.c > 5) return; var best = 0, bi = -1; for (var i = 2; i + 1 < r.p.length; i += 2) { var L = Math.hypot(r.p[i] - r.p[i - 2], r.p[i + 1] - r.p[i - 1]); if (L > best) { best = L; bi = i; } }
+          var wTxt = ctx.measureText(r.nm).width; if (bi < 0 || best / view.s < wTxt + 16) return; var a = toScr(r.p[bi - 2], r.p[bi - 1]), b = toScr(r.p[bi], r.p[bi + 1]), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; if (mx < 0 || my < 0 || mx > Wd || my > Hd) return;
+          var pr = byNm[r.nm]; if (pr && Math.hypot(pr[0] - mx, pr[1] - my) < 300) return; if (!free(mx, my, wTxt * .6)) return; byNm[r.nm] = [mx, my]; var ang = Math.atan2(b[1] - a[1], b[0] - a[0]); if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI;
+          ctx.save(); ctx.translate(mx, my); ctx.rotate(ang); ctx.strokeText(r.nm, 0, 0); ctx.fillText(r.nm, 0, 0); ctx.restore(); }); }); }
+      /* stations, town halls, hospitals and such: the more important first */
+      var labs = []; tiles.forEach(function (t) { t.lab.forEach(function (l) { if (l.r <= (view.s <= 2 ? 4 : view.s <= 4 ? 3 : 2)) labs.push(l); }); }); labs.sort(function (a, b) { return a.r - b.r; });
+      labs.forEach(function (l) { var q = toScr(l.x, l.y); if (q[0] < 0 || q[1] < 0 || q[0] > Wd || q[1] > Hd) return; ctx.font = (l.r === 1 ? 'bold 13px' : '11px') + ' Galmuri11, sans-serif'; if (!free(q[0], q[1] - 10, ctx.measureText(l.nm).width * .6 + 6)) return;
+        ctx.fillStyle = l.r === 1 ? '#2d5fa8' : '#7a3b2e'; ctx.beginPath(); ctx.arc(q[0], q[1], 3.5, 0, 6.283); ctx.fill(); ctx.strokeText(l.nm, q[0], q[1] - 11); ctx.fillText(l.nm, q[0], q[1] - 11); }); ctx.textBaseline = 'alphabetic'; }
+    if (IX && IX.areas && view.s < 60 && !(close && view.s <= 4)) { ctx.fillStyle = '#3b3326'; ctx.font = '12px Galmuri11, sans-serif'; ctx.textAlign = 'center'; IX.areas.forEach(function (A) { if (A.lv !== 6 || !A.rings[0]) return; var r = A.rings[0], sx = 0, sy = 0; r.forEach(function (p) { sx += p[0]; sy += p[1]; }); var q = toScr(sx / r.length, sy / r.length); if (q[0] > -50 && q[0] < Wd + 50 && q[1] > -20 && q[1] < Hd + 20) ctx.fillText(A.nm, q[0], q[1]); }); }
     if (W) { ctx.strokeStyle = '#ff5a1f'; ctx.lineWidth = 5; ctx.lineJoin = 'round'; ctx.beginPath(); W.pts.forEach(function (p, i) { var q = toScr(p[0], p[1]); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }); ctx.stroke();
       var dq = toScr(W.dest[0], W.dest[1]); ctx.fillStyle = '#d8342c'; ctx.beginPath(); ctx.arc(dq[0], dq[1] - 10, 7, 0, 6.283); ctx.fill(); ctx.beginPath(); ctx.moveTo(dq[0] - 5, dq[1] - 7); ctx.lineTo(dq[0], dq[1]); ctx.lineTo(dq[0] + 5, dq[1] - 7); ctx.fill(); }
     if (RR.taxi) { var p = absTaxi(), q = toScr(p[0], p[1]), a = RR.taxi.a; ctx.save(); ctx.translate(q[0], q[1]); ctx.rotate(a); ctx.fillStyle = '#1f6fd6'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, -11); ctx.lineTo(8, 9); ctx.lineTo(0, 4); ctx.lineTo(-8, 9); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore(); }
