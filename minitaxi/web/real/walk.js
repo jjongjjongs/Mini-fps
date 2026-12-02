@@ -3,7 +3,8 @@
 // walking pace, 1.2-1.5 m/s - 도로교통공단 보행속도 조사; twice that held right out, a run), a drag on the right of the
 // screen turns the head (the keyboard: W A S D or the arrows, the mouse dragged). The eyes are 1.6 m up (the average
 // Korean adult's eye height, about 1.5-1.6 m: 국가기술표준원 사이즈코리아 8차 인체치수조사). One cannot walk into a building,
-// the river or the sea, nor off the region; near the car again '승차' gets back in. The world goes on meanwhile.
+// the river or the sea, nor off the region; near the car again '승차' gets back in. The world goes on meanwhile. Each
+// step is heard (sound.js 'step'), and the head rises and falls with it.
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -46,8 +47,8 @@
     var kx = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0), ky = (keys.s || keys.arrowdown ? 1 : 0) - (keys.w || keys.arrowup ? 1 : 0), jx = joy.x + kx, jy2 = joy.y + ky, m = Math.min(1.4, Math.hypot(jx, jy2));
     if (m > .12 && !RR.paused) { var sp = (m > 1.1 ? WALK * 2 : WALK * Math.min(1, m)) * dt, fx = Math.sin(W.yaw), fy = -Math.cos(W.yaw), mx = (fx * -jy2 + -fy * jx) / Math.max(1, Math.hypot(jx, jy2)), my = (fy * -jy2 + fx * jx) / Math.max(1, Math.hypot(jx, jy2)), nx = W.x + mx * sp, ny = W.y + my * sp;
       if (free(nx, ny)) { W.x = nx; W.y = ny; } else if (free(nx, W.y)) W.x = nx; else if (free(W.x, ny)) W.y = ny;   /* along a wall, not stuck on it */
-      W.ph += sp * 3.6; }
-    var e = EYE + Math.sin(W.ph) * .025, cp = Math.cos(W.pitch);
+      var ph0 = W.ph; W.ph += sp * Math.PI / (m > 1.1 ? .9 : .7); if (Math.floor(ph0 / Math.PI) !== Math.floor(W.ph / Math.PI)) RR.sound && RR.sound('step', m > 1.1 ? 1 : .7); }   /* a step every 0.7 m (the usual stride, 0.9 m running): a footfall each */
+    var e = EYE + Math.abs(Math.sin(W.ph)) * .03 - .015, cp = Math.cos(W.pitch);
     RR.freeCam([W.x, e, W.y], [W.x + Math.sin(W.yaw) * cp * 10, e + Math.sin(W.pitch) * 10, W.y - Math.cos(W.yaw) * cp * 10]);
     var near = Math.hypot(W.x - t.x, W.y - t.y) < 3.5; b.hidden = !near; b.textContent = '승차'; }
   RR.walk = { out: getOut, in: getIn, state: function () { return W; }, move: function (x, y) { joy.x = x; joy.y = y; }, turn: function (dy, dp) { if (W) { W.yaw += dy; W.pitch += dp || 0; } } };   // (tests)

@@ -8,6 +8,7 @@
 //   rain     a hiss of filtered noise and drops on the roof; the wiper's sweep from the driver's seat
 //   meter    the door and the meter's chime when a passenger gets in, a click each time the fare goes up, coins when paid
 //   others   a car held up behind the taxi honks now and then
+//   steps    out of the car (walk.js): a footfall each step, a knock of the heel and the sole's scuff
 //   sea      surf by the sea: a breaker every 6-11 s (the swell's usual period on Korea's coasts, 국립해양조사원 파랑 관측: 평균 주기 5-9 s,
 //            longer on the East Sea) - a low roar as it falls and the hiss of the wash running back - louder the nearer the water
 'use strict';
@@ -55,6 +56,9 @@
     else if (k === 'door') { thud(.9, 300); beep(1046, .45, .1, .12); beep(1318, .57, .16, .12); }   // the door shuts, the meter starts
     else if (k === 'tick') beep(2200, 0, .03, .07);
     else if (k === 'knock') thud(1.2, 220);
+    else if (k === 'step') { var v = arguments[1] || .7, t0 = ac.currentTime, sb = ac.createBufferSource(), bp = filt('bandpass', 700 + Math.random() * 500, 1.2), lp = filt('lowpass', 2600), g = ac.createGain();   /* a footfall: a shoe's heel then sole on paving - a short knock and a scuff, each a little different */
+      sb.buffer = pinkShort; g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(.22 * v, t0 + .008); g.gain.exponentialRampToValueAtTime(.03 * v, t0 + .05); g.gain.linearRampToValueAtTime(.06 * v, t0 + .07); g.gain.exponentialRampToValueAtTime(.0005, t0 + .16);
+      sb.connect(bp); bp.connect(lp); lp.connect(g); g.connect(buses.fx); sb.start(t0, Math.random() * .2); sb.stop(t0 + .18); thud(.25 * v, 140); }
   };
   RR.audio = {
     horn: function (down) { if (!ac) return; set(horn.gain, down ? .22 : 0, .01); },

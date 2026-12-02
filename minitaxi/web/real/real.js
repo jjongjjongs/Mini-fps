@@ -21,7 +21,7 @@ window.realWorld = function (bg) { var it = worldGen(bg || null); if (bg) return
    inside worldGen they would keep the first region's whole world alive for good, as a closure's scope is shared */
 function attachOnce(cv) { var RR = window.RR; if (RR._orbitOn) return; RR._orbitOn = true; var id = null, lx = 0, ly = 0, orbit = RR.orbit;
   cv.addEventListener('pointerdown', function (e) { if (id != null || RR.camMode() !== 'chase') return; id = e.pointerId; lx = e.clientX; ly = e.clientY; orbit.held = true; try { cv.setPointerCapture(id); } catch (x) {} });
-  cv.addEventListener('pointermove', function (e) { if (e.pointerId !== id) return; orbit.yaw -= (e.clientX - lx) * .008; orbit.tilt = Math.max(-2.5, Math.min(8, orbit.tilt + (e.clientY - ly) * .03)); lx = e.clientX; ly = e.clientY; });
+  cv.addEventListener('pointermove', function (e) { if (e.pointerId !== id) return; orbit.yaw += (e.clientX - lx) * .008;   /* the finger to the left, the view to the left (the player found the other way round awkward) */ orbit.tilt = Math.max(-2.5, Math.min(8, orbit.tilt + (e.clientY - ly) * .03)); lx = e.clientX; ly = e.clientY; });
   ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (ev) { cv.addEventListener(ev, function (e) { if (e.pointerId !== id) return; id = null; orbit.held = false; orbit.upAt = performance.now(); }); });
   addEventListener('resize', function () { if (RR._onResize) RR._onResize(); }); }
 function* worldGen(bg) {
