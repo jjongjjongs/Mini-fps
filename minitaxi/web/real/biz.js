@@ -12,7 +12,9 @@
 window.RR = window.RR || {};
 (function () {
   var $ = function (id) { return document.getElementById(id); }, KEY = 'minitaxi.save.v1';
-  var FARE = { base: 4800, baseM: 1600, stepM: 131, stepS: 30, step: 100, slowMs: 15.72 / 3.6 };
+  /* the game pays twice the real fare (FARE_K): 9,600 won for the first 1.6 km, then 200 won per 131 m or 30 s - the steps
+     and the surcharges are Seoul's, only the money is doubled */
+  var FARE_K = 2, FARE = { base: 4800 * FARE_K, baseM: 1600, stepM: 131, stepS: 30, step: 100 * FARE_K, slowMs: 15.72 / 3.6 };
   function surcharge(min) { var h = ((min / 60) % 24 + 24) % 24; return h >= 23 || h < 2 ? .4 : h >= 22 || (h >= 2 && h < 4) ? .2 : 0; }
   function won(n) { return Math.round(n).toLocaleString('ko-KR') + '원'; }
   function load() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }
