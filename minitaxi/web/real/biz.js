@@ -48,6 +48,7 @@ window.RR = window.RR || {};
   RR.mode = RR.mode || 'taxi';
   function setMode(m) { RR.mode = m; document.body.classList.toggle('drive', m === 'drive'); if (m === 'drive') { occ = null; clearFares(); clearRoute(); destMark(null); dest = null; } }
   $('go-cont').addEventListener('click', function () { setMode('taxi'); play(); });
+  $('dmb').addEventListener('click', function () { if (RR.drive) RR.drive.open(); });
   $('go-drive').addEventListener('click', function () { if (!ready()) return; setMode('drive'); play(); toast('드라이브 · 손님 없이 전국 어디든 달려 보세요', 2.5); });
   $('go-new').addEventListener('click', function () { if (!ready()) return; setMode('taxi'); var s = load(); G.money = START; G.trips = 0; G.km = 0; G.today = 0; G.todayTrips = 0; occ = null; clearFares(); clearRoute(); destMark(null); RR.career && RR.career.reset();
     try { localStorage.setItem(KEY, JSON.stringify({ money: START, trips: 0, km: 0, v: 4, biz: RR.career ? RR.career.save() : null })); } catch (e) {} if (s) toast('새로 시작합니다 · 모아 둔 돈 ' + won(START), 2.5); play(); });
@@ -97,7 +98,7 @@ window.RR = window.RR || {};
   setInterval(function () { if (playing) save(); }, 8000);
 
   // ---------- waiting until the map is built ----------
-  var areaT = 0, wasOK = true, THR = window.THREE, occ = null, fares = [], route = null, routeMesh = null, dest = null, destM = null, groups = null, hash = null, mini = null, miniT = 0, spawnT = 0, guideT = 0, rerouteT = 0, titleA = 0, lastV = 0, harshT = 0, lightsWas = null;
+  var driveT = 0, areaT = 0, wasOK = true, THR = window.THREE, occ = null, fares = [], route = null, routeMesh = null, dest = null, destM = null, groups = null, hash = null, mini = null, miniT = 0, spawnT = 0, guideT = 0, rerouteT = 0, titleA = 0, lastV = 0, harshT = 0, lightsWas = null;
   (function wait() { if (!ready()) { setLoading(); return setTimeout(wait, 200); } setLoading(); init(); })();
 
   var bizGen = 0;
@@ -226,7 +227,8 @@ window.RR = window.RR || {};
       var steps = Math.max(0, Math.floor((occ.E - FARE.baseM) / FARE.stepM)); while (occ.steps < steps) { occ.steps++; var sc = surcharge(clock()); if (outside()) occ.out = 1; occ.fare += FARE.step * (1 + sc); }
       if (dest && slow && Math.hypot(dest.x - t.x, dest.y - t.y) < 14) dropOff(); }
     // the route: to the destination with a passenger, else to the nearest fare; again when the taxi leaves it
-    var goal = occ && dest ? dest : null; if (!goal && fares.length) { var nf = null; fares.forEach(function (f) { if (!nf || Math.hypot(f.x - t.x, f.y - t.y) < Math.hypot(nf.x - t.x, nf.y - t.y)) nf = f; }); goal = nf; }
+    if (RR.mode === 'drive' && RR.drive) { if (RR.drive.active() && RR.drive.arrived()) { RR.drive.clear(); toast('목적지에 도착했어요', 3); } driveT -= dt; if (RR.drive.active() && RR.drive.off() > 250 && driveT <= 0) { driveT = 10; RR.drive.reroute(); } }   /* the drive's way: arrived, or gone off it - found again */
+    var goal = RR.mode === 'drive' ? (RR.drive ? RR.drive.goal() : null) : occ && dest ? dest : null; if (!goal && fares.length && RR.mode !== 'drive') { var nf = null; fares.forEach(function (f) { if (!nf || Math.hypot(f.x - t.x, f.y - t.y) < Math.hypot(nf.x - t.x, nf.y - t.y)) nf = f; }); goal = nf; }
     rerouteT -= dt; if (goal && rerouteT <= 0) { rerouteT = 1.5; var off = !route || route.goal !== goal || offRoute(t);
       if (off) { var hx = Math.sin(t.a), hy = -Math.cos(t.a), a = nearLane(t.x, t.y, hx, hy, 30), b = goal.q || nearLane(goal.lx != null ? goal.lx : goal.x, goal.ly != null ? goal.ly : goal.y, null, null, 30) || null;
         if (goal.L && !goal.q) b = { L: goal.L, s: goal.s }; route = a && b ? findRoute(a, b) : null; if (route) route.goal = goal; drawRoute(); } }
@@ -234,10 +236,10 @@ window.RR = window.RR || {};
     // the guide: how far, and the next turn
     guideT -= dt; if (guideT <= 0) { guideT = .25; var g = $('guide'), txt = '';
       if (route) { var at = progress(t), left = Math.max(0, route.len - at), nxt = null; route.marks.some(function (mk) { if (mk.d > at + 2 && mk.turn !== 0) { nxt = mk; return true; } return false; });
-        txt = (occ ? '목적지 ' + dest.nm : '손님') + ' · ' + dist(left) + (nxt && nxt.d - at < 400 ? ' · ' + dist(nxt.d - at) + ' 앞 ' + TURN[nxt.turn] : ''); }
+        txt = (RR.mode === 'drive' && RR.drive && RR.drive.active() ? RR.drive.name() + ' · ' + dist(RR.drive.left()) : occ ? '목적지 ' + dest.nm + ' · ' + dist(left) : '손님 · ' + dist(left)) + (nxt && nxt.d - at < 400 ? ' · ' + dist(nxt.d - at) + ' 앞 ' + TURN[nxt.turn] : ''); }
       else if (occ && dest) txt = '목적지 ' + dest.nm + ' · 직선 ' + dist(Math.hypot(dest.x - t.x, dest.y - t.y));
       g.hidden = !txt; g.textContent = txt;
-      if (RR.mode === 'drive') { $('m-st').textContent = '드라이브'; $('m-st').className = 'st'; $('m-fare').textContent = (G.dkm || 0).toFixed(1) + ' km'; $('m-to').textContent = dest ? dest.nm : '목적지 없음'; } else {
+      if (RR.mode === 'drive') { $('m-st').textContent = '드라이브'; $('m-st').className = 'st'; $('m-fare').textContent = (G.dkm || 0).toFixed(1) + ' km'; $('m-to').textContent = RR.drive && RR.drive.active() ? RR.drive.name() : '전국 지도에서 목적지를 고르세요'; } else {
       $('m-st').textContent = occ ? '주행' + (outside() ? ' · 시계외' : night(clock()) ? ' · 할증' : '') : '빈차'; $('m-st').className = 'st' + (occ ? ' on' : ''); $('m-fare').textContent = occ ? won(Math.round(occ.fare / 100) * 100) : '-'; $('m-to').textContent = occ ? dest.nm : ''; }
       var cpm = RR.career.perMin(); $('money').textContent = won(G.money) + ' · 오늘 ' + G.todayTrips + '회' + (cpm ? ' · 회사 +' + won(cpm) + '/분' : ''); }
     miniT -= dt; if (miniT <= 0) { miniT = .2; drawMini(); } drawCab(); }

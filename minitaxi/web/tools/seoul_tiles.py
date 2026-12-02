@@ -115,7 +115,21 @@ def put_whole(kind, rr):
     for ix in range(int(min(xs) // T), int(max(xs) // T) + 1):
         for iy in range(int(min(ys) // T), int(max(ys) // T) + 1):
             if (ix, iy) in seoul: tiles[(ix, iy)][kind].append(item)
+def simplify(rr, tol):
+    """Douglas-Peucker on a ring: bends under tol metres taken out (a mountain's wood is mapped every metre or two; the game
+    draws it flat, and the detail only filled the files)"""
+    if len(rr) < 8: return rr
+    keep = [False] * len(rr); keep[0] = keep[-1] = True; st = [(0, len(rr) - 1)]
+    while st:
+        i, j = st.pop(); a, b = rr[i], rr[j]; dx, dy = b[0] - a[0], b[1] - a[1]; L = math.hypot(dx, dy) or 1e-9; best, bi = 0, -1
+        for k in range(i + 1, j):
+            d = abs((rr[k][0] - a[0]) * dy - (rr[k][1] - a[1]) * dx) / L
+            if d > best: best, bi = d, k
+        if best > tol: keep[bi] = True; st.append((i, bi)); st.append((bi, j))
+    out = [p for p, k in zip(rr, keep) if k]
+    return out if len(out) >= 3 else rr
 def put_area(kind, rr):
+    if kind in ('parks', 'woods'): rr = simplify(rr, 2.5)
     xs = [p[0] for p in rr]; ys = [p[1] for p in rr]
     for ix in range(int(min(xs) // T), int(max(xs) // T) + 1):
         for iy in range(int(min(ys) // T), int(max(ys) // T) + 1):
@@ -159,15 +173,22 @@ class H(osmium.SimpleHandler):
             way = {'id': str(w.id), 'k': h, 'l': max(1, min(ln, 10)), 'o': one, 'n': [p[0] for p in pts], 'nm': t.get('name', ''), 'br': 1 if t.get('bridge') == 'yes' else 0, 'tn': 1 if t.get('tunnel') in ('yes', 'building_passage') or t.get('covered') == 'yes' else 0}
             ly = t.get('layer');
             if ly and ly.lstrip('-').isdigit() and ly != '0': way['ly'] = int(ly)
-            keys = set()
-            for _, p in pts: keys.add(tkey(*p))
+            # each tile gets only its own stretch of the way - the nodes in it and one either side, from index 'of' (the
+            # region puts the stretches back together); whole in every tile, a long road filled two thirds of the map
+            idx = collections.defaultdict(set)
+            for i, (_, p) in enumerate(pts): idx[tkey(*p)].add(i)
             for i in range(1, len(pts)):   # the tiles between two nodes far apart (a long bridge)
                 a, c = pts[i - 1][1], pts[i][1]; L = math.hypot(c[0] - a[0], c[1] - a[1])
-                for j in range(1, int(L // 200) + 1): keys.add(tkey(a[0] + (c[0] - a[0]) * j * 200 / L, a[1] + (c[1] - a[1]) * j * 200 / L))
-            for k in keys:
+                for j in range(1, int(L // 200) + 1): idx[tkey(a[0] + (c[0] - a[0]) * j * 200 / L, a[1] + (c[1] - a[1]) * j * 200 / L)].update((i - 1, i))
+            for k, ii in idx.items():
                 if k not in seoul: continue
-                tl = tiles[k]; tl['ways'].append(way); nd = tl.setdefault('nodes', {})
-                for r, p in pts: nd[r] = p
+                keep = sorted({j for i in ii for j in (i - 1, i, i + 1) if 0 <= j < len(pts)})
+                tl = tiles[k]; nd = tl.setdefault('nodes', {}); run = [keep[0]]
+                for j in keep[1:] + [None]:
+                    if j is not None and j == run[-1] + 1: run.append(j); continue
+                    part = dict(way); part['n'] = [pts[q][0] for q in run]; part['of'] = run[0]; tl['ways'].append(part)
+                    for q in run: nd[pts[q][0]] = pts[q][1]
+                    if j is not None: run = [j]
         rw = t.get('railway')
         if rw in ('rail', 'subway', 'light_rail', 'narrow_gauge', 'monorail') and t.get('tunnel') not in ('yes', 'building_passage') and not (t.get('layer', '0').lstrip('-').isdigit() and int(t.get('layer', '0')) < 0) and t.get('location') != 'underground':
             try: pts = [xy(n.lon, n.lat) for n in w.nodes]
@@ -272,7 +293,7 @@ os.makedirs(outdir, exist_ok=True); tot = 0; index = []
 for (ix, iy), tl in sorted(tiles.items()):
     d = dict(tl); d['nodes'] = {str(k): v for k, v in tl.get('nodes', {}).items()}
     for kk in ('ways',):
-        seen = set(); d[kk] = [w for w in d.get(kk, []) if not (w['id'] in seen or seen.add(w['id']))]
+        seen = set(); d[kk] = [w for w in d.get(kk, []) if not ((w['id'], w.get('of')) in seen or seen.add((w['id'], w.get('of'))))]
     txt = json.dumps(d, ensure_ascii=False, separators=(',', ':')); tot += len(txt.encode())
     open(os.path.join(outdir, '%d_%d.json' % (ix, iy)), 'w', encoding='utf-8').write(txt); index.append([ix, iy, len(d.get('blds', [])), len(d.get('ways', []))])
 os.makedirs(os.path.join(outdir, 'w'), exist_ok=True)

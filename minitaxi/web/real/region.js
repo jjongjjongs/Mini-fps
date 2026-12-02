@@ -13,11 +13,15 @@
      has the plain .json - try that when the .gz is not there */
   function getJ(path) { return fetch(path + '.gz').then(function (r) { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(gunzip)
     .catch(function () { return fetch(path).then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); }); }); }
-  /* the files' text is kept (40 at most): the next region shares half its tiles with this one, and a tile fetched ahead
+  /* the files' text is kept (16 at most: a block holds up to 16 tiles): the next region shares half its tiles with this one, and a tile fetched ahead
      (RG.prefetch, as the taxi nears an edge) is ready when it is wanted. Each build parses its own copy, as it changes it */
-  var CACHE = {}, order = [], cached = function (path) { if (!CACHE[path]) { CACHE[path] = getJ(path).catch(function () { return null; }); order.push(path); if (order.length > 40) delete CACHE[order.shift()]; } return CACHE[path]; };
+  var CACHE = {}, order = [], cached = function (path) { if (!CACHE[path]) { CACHE[path] = getJ(path).catch(function () { return null; }); order.push(path); if (order.length > 16) delete CACHE[order.shift()]; } return CACHE[path]; };
   var parse = function (t) { try { return t ? JSON.parse(t) : null; } catch (e) { return null; } };
-  function getTile(ix, iy) { return cached('seoul/' + ix + '_' + iy + '.json').then(parse); }
+  /* a tile: from its block (pack_tiles.py: B x B tiles a file, a line a tile) when the index says the map is packed, else
+     its own file; only the tile's own line is parsed */
+  function tilePath(ix, iy) { var B = RG.index && RG.index.blk; return B ? 'seoul/b/' + Math.floor(ix / B) + '_' + Math.floor(iy / B) + '.txt' : 'seoul/' + ix + '_' + iy + '.json'; }
+  function getTile(ix, iy) { return cached(tilePath(ix, iy)).then(function (t) { if (!t || !(RG.index && RG.index.blk)) return parse(t);
+    var key = ix + '_' + iy + '\t', i = t.indexOf(key) === 0 ? 0 : t.indexOf('\n' + key); if (i < 0) return null; if (i > 0) i++; var j = t.indexOf('\n', i); return parse(t.slice(i + key.length, j < 0 ? t.length : j)); }); }
   /* where to build: where the taxi was carried over from (this page reloading itself at a region's edge), else where the
      saved game left it, else by Gwanghwamun */
   var st = null; try { st = JSON.parse(sessionStorage.getItem('minitaxi.region') || 'null'); } catch (e) {} RG.carried = !!st;
@@ -48,7 +52,7 @@
     var Wr = RG.n * RG.T, Hr = RG.n * RG.T, sh = function (p) { return [Math.round((p[0] - X0) * 10) / 10, Math.round((p[1] - Y0) * 10) / 10]; };
     var nodes = {}, ways = {}, D = { name: '서울', w: Wr, h: Hr, pts: [], sig: [], roads: [], blds: [], parks: [], water: [], plazas: [], islands: [], walls: [], trees: [], monu: [], pois: [], stops: [], exits: [], restr: [], rails: [], woods: [], gb: [], credit: IX.credit, region: { X0: X0, Y0: Y0 } };
     var arrows = [], lines = {}, rails = {}, sigs = {}, restr = {}, whole = { water: {}, islands: {} };
-    tl.forEach(function (t) { var nd = t.nodes || {}; for (var k in nd) nodes[k] = nd[k]; (t.ways || []).forEach(function (w) { ways[w.id] = w; }); (t.sig || []).forEach(function (s) { sigs[s] = 1; }); (t.restr || []).forEach(function (r) { restr[r.f + '>' + r.v + '>' + r.to + r.t] = r; });
+    tl.forEach(function (t) { var nd = t.nodes || {}; for (var k in nd) nodes[k] = nd[k]; (t.ways || []).forEach(function (w) { if (w.of == null) { ways[w.id] = w; return; } var W2 = ways[w.id]; if (!W2 || W2.of == null && !W2.part) { W2 = ways[w.id] = {}; for (var q in w) W2[q] = w[q]; W2.n = []; W2.part = 1; } for (var i = 0; i < w.n.length; i++) W2.n[w.of + i] = w.n[i]; });   /* a tile holds only its own stretch of a long road (from its index 'of' on); the stretches put back together, gaps left where no tile of the region has it */ (t.sig || []).forEach(function (s) { sigs[s] = 1; }); (t.restr || []).forEach(function (r) { restr[r.f + '>' + r.v + '>' + r.to + r.t] = r; });
       (t.blds || []).forEach(function (b) { b.p = b.p.map(sh); D.blds.push(b); }); ['parks', 'plazas'].forEach(function (k) { (t[k] || []).forEach(function (r) { D[k].push(r.map(sh)); }); });
       ['water', 'islands'].forEach(function (k) { (t[k] || []).forEach(function (it) { if (it.p) whole[k][it.id] = it.p; else D[k].push(it.map(sh)); }); });   /* water comes whole (one river is one shape), cut to the region below */
       (t.rails || []).forEach(function (r) { rails[r.id] = r; }); (t.woods || []).forEach(function (r) { D.woods.push(r.map(sh)); });
@@ -62,7 +66,8 @@
     // the roads: whole ways from the tiles, cut to the parts inside the region (as osm2game.py cut them to its box)
     var idx = {}, inside = function (p) { return p[0] >= X0 - 2 && p[0] <= X0 + Wr + 2 && p[1] >= Y0 - 2 && p[1] <= Y0 + Hr + 2; }, ix = function (id) { if (idx[id] == null) { idx[id] = D.pts.length; D.pts.push(sh(nodes[id])); } return idx[id]; };
     Object.keys(ways).forEach(function (id) { var w = ways[id], run = [];
-      w.n.concat([null]).forEach(function (r) { if (r != null && nodes[r] && inside(nodes[r])) { run.push(r); return; } if (run.length > 1) D.roads.push({ id: w.id, k: w.k, l: w.l, o: w.o, n: run.map(ix), nm: w.nm, br: w.br, tn: w.tn, ly: w.ly || 0 }); run = []; }); });
+      var nn = []; for (var i2 = 0; i2 < w.n.length; i2++) nn.push(w.n[i2] == null ? null : w.n[i2]); nn.push(null);   /* the gaps (undefined) break the road as the region's edge does */
+      nn.forEach(function (r) { if (r != null && nodes[r] && inside(nodes[r])) { run.push(r); return; } if (run.length > 1) D.roads.push({ id: w.id, k: w.k, l: w.l, o: w.o, n: run.map(ix), nm: w.nm, br: w.br, tn: w.tn, ly: w.ly || 0 }); run = []; }); });
     /* the railways, cut to the parts inside the region */
     Object.keys(rails).forEach(function (id) { var r = rails[id], run = []; r.p.concat([null]).forEach(function (p) { if (p && inside(p)) { run.push(sh(p)); return; } if (run.length > 1) D.rails.push({ k: r.k, br: r.br, sv: r.sv, p: run }); run = []; }); });
     Object.keys(sigs).forEach(function (s) { if (idx[s] != null) D.sig.push(idx[s]); });
@@ -82,6 +87,8 @@
      name on screen and the fare's city limits; null outside them all */
   var inRing = function (x, y, r) { var o = false; for (var i = 0, j = r.length - 1; i < r.length; j = i++) { var a = r[i], b = r[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / ((b[1] - a[1]) || 1e-9) + a[0]) o = !o; } return o; };
   var bbOf = function (r) { if (!r.bb) { var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; r.forEach(function (p) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }); r.bb = [x0, y0, x1, y1]; } return r.bb; };
+  RG.text = getJ;   /* a map file's text (drive.js: the main roads' network) */
+  RG.areasAtAbs = function (x, y) { return RG.areasAt(x - RG.X0, y - RG.Y0); };
   RG.areasAt = function (x, y) { var IX = RG.index, out = []; if (!IX || !IX.areas) return out; var ax = x + RG.X0, ay = y + RG.Y0;
     IX.areas.forEach(function (A) { if (A.rings.some(function (r) { var b = bbOf(r); return ax >= b[0] && ax <= b[2] && ay >= b[1] && ay <= b[3] && inRing(ax, ay, r); })) out.push(A); }); return out; };
   /* the city (the most local: 시·군, or a 특별시·광역시 itself) and the province (도, or the 특별시·광역시) */
@@ -92,7 +99,7 @@
      everywhere) */
   RG.taxiOK = function (x, y) { var IX = RG.index; if (!IX || !IX.areas || !IX.areas.some(function (A) { return A.lv === 4; })) return true; var P = RG.provinceAt(x, y); return !!P && /^(서울특별시|경기도)$/.test(P.nm); };
   RG.prefetch = function (x, y, a) { if (!RG.have) return; var ax = x + RG.X0 + Math.sin(a) * 250, ay = y + RG.Y0 - Math.cos(a) * 250, ra = regionAt(ax, ay);
-    ra.want.forEach(function (t) { cached('seoul/' + t[0] + '_' + t[1] + '.json'); });
+    ra.want.forEach(function (t) { cached(tilePath(t[0], t[1])); });
     /* the region beyond the near edge (or edges, at a corner): 600 m past the taxi toward each edge within 700 m that it is heading for (350 m for the edge it has just come over: only if
        it really turns back) - not along
        its heading, which swings at every turn and kept dropping the half-made region for another */
