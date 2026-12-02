@@ -44,7 +44,9 @@ window.RR = window.RR || {};
   /* how much memory this phone's browser gives the game and how much it uses (to judge building the next region ahead
      while the last one is still kept), and how long the last region change took */
   function memLine() { var m = performance.memory, out = []; if (m) out.push('메모리 ' + Math.round(m.usedJSHeapSize / 1048576) + ' / 한도 ' + Math.round(m.jsHeapSizeLimit / 1048576) + ' MB'); if (navigator.deviceMemory) out.push('기기 램 약 ' + navigator.deviceMemory + ' GB');
-    if (window.REGION && REGION.lastSwap) out.push('구역 넘어가기 ' + (REGION.lastSwap / 1000).toFixed(1) + '초' + (REGION.lastJob ? ' (미리 만들며 가장 긴 끊김 ' + REGION.lastJob.maxStep + 'ms)' : '')); return out.join(' · '); }
+    if (window.REGION && REGION.lastSwap) out.push('구역 넘어가기 ' + (REGION.lastSwap / 1000).toFixed(1) + '초' + (REGION.lastJob ? ' (미리 만들며 가장 긴 끊김 ' + REGION.lastJob.maxStep + 'ms)' : '')); var PF = RR.prof; if (PF && PF.n > 300) { var nm = ['차', '건물', '게임', '그리기', '미리만들기'], cnt = {}; PF.long.forEach(function (l) { var bi = 0; for (var i = 1; i < 5; i++) if (l[i + 1] > l[bi + 1]) bi = i; var k = l[bi + 1] > l[0] * .4 ? nm[bi] : '기타'; cnt[k] = (cnt[k] || 0) + 1; });
+      out.push('끊김(최근 ' + PF.long.length + '회) ' + (Object.keys(cnt).map(function (k) { return k + ' ' + cnt[k]; }).join(', ') || '없음')); }   /* what held up the slow frames (real.js RR.prof) */
+    return out.join(' · '); }
   function openPause() { save(); $('p-stat').textContent = '운행 ' + G.trips + '회 · ' + won(G.money) + ' · ' + G.km.toFixed(1) + ' km'; $('p-mem').textContent = memLine(); RR.paused = true; show('s-pause'); }
   $('p-go').addEventListener('click', function () { RR.paused = false; show(null); });
   $('p-gar').addEventListener('click', function () { show(null); document.body.classList.add('ingar'); RR.career.open('perf'); });

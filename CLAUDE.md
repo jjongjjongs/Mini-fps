@@ -12,7 +12,7 @@
 ## 게임과 그림
 - Mini-FPS 와 옛 픽셀 도시는 없앴다(git 기록에만 남아 있다). 지금 게임은 Mini-Taxi: 실제 서울 지도(OpenStreetMap + 서울시 노면표시)에서 택시를 몰고 손님을 태워 돈을 번다.
 - 앱이 여는 파일은 `minitaxi/web/real/real.html`(build.py 가 assets/index.html 로 묶음). 지도 칸 불러오기 `real/region.js`, 도로·교통·그림 `real/real.js`, 제목 화면·손님·길안내·요금·저장 `real/biz.js`, 차 모형 `src/cars.js`·`src/pix.js`.
-- 지도 데이터는 `tools/seoul_tiles.py`·`seoul_marks.py`·`seoul_fill.py`(OSM에 없는 건물을 서울시 건물 태양에너지 등급도 OA-15944 의 위치·층수·면적으로 채움) 순서로 1 km 칸(`web/seoul/`)을 만든다. 택시 주변 2x2 km 만 만들고, 끝에 가면 다음 구역으로 넘어간다(손님·요금은 이어진다). 다음 구역은 끝 800 m 안에서 운전하는 동안 프레임마다 조금씩 미리 만들고(`region.js` ahead/pump/swap, `real.js` 의 `worldGen(bg)` 제너레이터), 다 되면 그 자리에서 바꿔 탄다. 한 번만 다는 이벤트 리스너는 `worldGen` 밖(`attachOnce`)에 둔다 — 안에 두면 첫 구역 전체가 메모리에 남는다.
+- 지도 데이터는 `tools/seoul_tiles.py`·`seoul_marks.py`·`seoul_fill.py`(OSM에 없는 건물을 서울시 건물 태양에너지 등급도 OA-15944 의 위치·층수·면적으로 채움) 순서로 1 km 칸(`web/seoul/`)을 만든다. 택시 주변 2x2 km 만 만들고, 끝에 가면 다음 구역으로 넘어간다(손님·요금은 이어진다). 다음 구역은 향하는 끝 700 m 안에서 운전하는 동안 프레임마다 조금씩 미리 만들고(`region.js` ahead/pump/swap, `real.js` 의 `worldGen(bg)` 제너레이터), 다 되면 새 구역 450 m 안쪽에서 바꿔 탄다(되돌아가는 쪽은 350 m 안에서만 준비 — 경계에서 왔다 갔다 하지 않게). 한 번만 다는 이벤트 리스너는 `worldGen` 밖(`attachOnce`)에 둔다 — 안에 두면 첫 구역 전체가 메모리에 남는다.
 - 그림은 모두 코드로 만든다(three.js). 건물 높이·도로 폭·차선은 데이터에서 오고, 없으면 서울 실제 통계로 정한다(근거를 주석에).
 - 출퇴근·근무·월급·과태료는 없다. 처음부터 내 택시로 쭉 운행하며 번다. `real/career.js`: 차고(성능·외관·소품 업그레이드)와 택시회사 설립(차·기사·차고지, 회사 차가 분마다 벌고 지도에 회사 색으로 다닌다). 사람은 승객만 그린다.
 - 요금 같은 실제 수치는 출처를 찾아 쓰고 코드 주석에 출처를 적는다(서울 중형택시 2023.2.1 요금).

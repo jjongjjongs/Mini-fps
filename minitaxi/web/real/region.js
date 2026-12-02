@@ -29,7 +29,7 @@
     var T = IX.T, have = RG.have;
     /* where to be: where the taxi was carried over from, else Sejong-daero by Gwanghwamun (37.5720 N, 126.9768 E) */
     var cx = st ? st.x : (126.9768 - IX.W) * IX.kx, cy = st ? st.y : (IX.N - 37.5720) * IX.ky;
-    var ra = regionAt(cx, cy), tx0 = ra.tx0, ty0 = ra.ty0; RG.X0 = tx0 * T; RG.Y0 = ty0 * T; RG.tx0 = tx0; RG.ty0 = ty0;
+    var ra = regionAt(cx, cy), tx0 = ra.tx0, ty0 = ra.ty0; if (RG.X0 != null) RG.cameFrom = [-Math.sign(tx0 * T - RG.X0), -Math.sign(ty0 * T - RG.Y0)]; RG.X0 = tx0 * T; RG.Y0 = ty0 * T; RG.tx0 = tx0; RG.ty0 = ty0;
     RG.start = st ? { x: st.x - RG.X0, y: st.y - RG.Y0, a: st.a, v: st.v || 0, keep: st.keep || null } : null;
     return tilesOf(ra).then(function (tl) { var d = build(tl, IX, RG.X0, RG.Y0); window.OSMDATA = d.D; window.SEOULARROWS = d.arrows; window.SEOULLINES = d.lines;
       if (window.realWorld) window.realWorld(); else { var s = document.createElement('script'); s.src = 'real.js'; document.body.appendChild(s); } });
@@ -79,11 +79,16 @@
      only the building is left to do */
   RG.prefetch = function (x, y, a) { if (!RG.have) return; var ax = x + RG.X0 + Math.sin(a) * 250, ay = y + RG.Y0 - Math.cos(a) * 250, ra = regionAt(ax, ay);
     ra.want.forEach(function (t) { cached('seoul/' + t[0] + '_' + t[1] + '.json'); });
-    var bx = x + RG.X0 + Math.sin(a) * 600, by = y + RG.Y0 - Math.cos(a) * 600; ahead(regionAt(bx, by), bx, by, a); };   /* the region 600 m ahead: from 800 m out it is already the next one */
+    /* the region beyond the near edge (or edges, at a corner): 600 m past the taxi toward each edge within 700 m that it is heading for (350 m for the edge it has just come over: only if
+       it really turns back) - not along
+       its heading, which swings at every turn and kept dropping the half-made region for another */
+    var Wr = RG.n * RG.T, hx = Math.sin(a), hy = -Math.cos(a), cf = RG.cameFrom || [0, 0], lim = function (d, c) { return d === c ? 350 : 700; }, ex = x > Wr - lim(1, cf[0]) && hx > .3 ? 1 : x < lim(-1, cf[0]) && hx < -.3 ? -1 : 0, ey = y > Wr - lim(1, cf[1]) && hy > .3 ? 1 : y < lim(-1, cf[1]) && hy < -.3 ? -1 : 0; if (!ex && !ey) return;   /* only an edge it is going toward: just over into a region, the edge behind is near too, and making that region would carry it back */
+    var bx = x + RG.X0 + ex * 600, by = y + RG.Y0 + ey * 600; ahead(regionAt(bx, by), bx, by, a); };
   /* ---------- the next region made while this one is driven (as open-world games stream theirs) ----------
-     Within 800 m of an edge, the region the taxi is heading into is made in the background, BUDGET ms a frame
+     Within 700 m of an edge it is heading for, the region the taxi is heading into is made in the background, BUDGET ms a frame
      (realWorld(bg) runs its steps until the time is up and waits for the next frame). Once it is all made, and the taxi
-     is 300 m or more inside it, it takes over at once: the taxi kept exactly where it is, going as it was, the camera
+     is 450 m or more inside it (the edge just left behind then over 350 m away, so the old region is not made again at once -
+     a route zigzagging by an edge once carried the taxi back and forth), it takes over at once: the taxi kept exactly where it is, going as it was, the camera
      where it was. Only handing the new world to the graphics chip is left to that moment. If the taxi turns away for
      another region the job is dropped (nothing of it was on the chip); if it reaches the edge before the job is done,
      the rest is done there and then, behind the chip, as before */
@@ -94,16 +99,16 @@
     var T = RG.T, j = job = { tx0: ra.tx0, ty0: ra.ty0, X0: ra.tx0 * T, Y0: ra.ty0 * T, t0: performance.now(), work: 0, steps: 0, maxStep: 0 };
     tilesOf(ra).then(function (tl) { if (job !== j) return; var t1 = performance.now(), d = build(tl, RG.index, j.X0, j.Y0); j.work += performance.now() - t1;
       j.bg = { D: d.D, lines: d.lines, arrows: d.arrows, start: { x: ax - j.X0, y: ay - j.Y0, a: a, v: 0 }, dead: 0, go: false, ready: false, dbg: !!RG.dbg, gaps: [] };
-      j.it = window.realWorld(j.bg); requestAnimationFrame(pump); }).catch(function () { if (job === j) job = null; }); }
-  function pump() { var j = job; if (!j || !j.it || j.bg.go) return; requestAnimationFrame(pump);
-    if (!j.bg.ready) { var t0 = performance.now(), TMn = (window.TM || []).length, lab = TMn ? window.TM[TMn - 1][0] : ''; j.bg.dead = t0 + (RG.budget || BUDGET); j.bg.lastL = t0; j.bg.lastAt = 'pump'; j.it.next(); var dt = performance.now() - t0; j.work += dt; j.steps++; j.maxStep = Math.max(j.maxStep, dt); if (dt > 20) (j.big = j.big || []).push([lab, Math.round(dt)]); if (j.bg.ready) j.readyAt = performance.now(); return; }
+      j.it = window.realWorld(j.bg); requestAnimationFrame(function () { pump(j); }); }).catch(function () { if (job === j) job = null; }); }
+  function pump(j) { if (job !== j || !j.it || j.bg.go) return; requestAnimationFrame(function () { pump(j); });   /* one loop per job: a dropped job's loop ends (each loop once ran the current job, so a few dropped jobs made it several times the time a frame) */
+    if (!j.bg.ready) { var t0 = performance.now(), TMn = (window.TM || []).length, lab = TMn ? window.TM[TMn - 1][0] : ''; var W0 = RG.n * RG.T, e0 = Math.min(RR.taxi.x, RR.taxi.y, W0 - RR.taxi.x, W0 - RR.taxi.y); j.bg.dead = t0 + (RG.budget || BUDGET) * (e0 < 380 ? 2 : 1);   /* near the edge, more each frame: it should be made before the edge is reached */ j.bg.lastL = t0; j.bg.lastAt = 'pump'; j.it.next(); var dt = performance.now() - t0; RG.pumpMs = (RG.pumpMs || 0) + dt; j.work += dt; j.steps++; j.maxStep = Math.max(j.maxStep, dt); if (dt > 20) (j.big = j.big || []).push([lab, Math.round(dt)]); if (j.bg.ready) j.readyAt = performance.now(); return; }
     var t = RR.taxi; if (!t || RR.carried || RR.paused) return;
-    var lx = t.x + RG.X0 - j.X0, ly = t.y + RG.Y0 - j.Y0, W = RG.n * RG.T, m = 300; if (lx > m && ly > m && lx < W - m && ly < W - m) swap(j); }
+    var lx = t.x + RG.X0 - j.X0, ly = t.y + RG.Y0 - j.Y0, W = RG.n * RG.T, m = 450; if (lx > m && ly > m && lx < W - m && ly < W - m) swap(j); }
   /* the made world takes over: where the taxi and camera are now, in the new region's metres; the passenger and the day's
      takings handed over as at an edge (biz.js reads REGION.start.keep) */
   function swap(j) { var t0 = performance.now(), t = RR.taxi, cam = RR.camera ? RR.camera() : null, dX = j.X0 - RG.X0, dY = j.Y0 - RG.Y0, keep = RR.keepState ? RR.keepState() : null;
     var S = j.bg.start; S.x = t.x - dX; S.y = t.y - dY; S.a = t.a; S.v = t.v; S.keep = keep; S.exact = true; S.cam = cam ? [cam.position.x - dX, cam.position.y, cam.position.z - dY] : null;
-    RG.X0 = j.X0; RG.Y0 = j.Y0; RG.tx0 = j.tx0; RG.ty0 = j.ty0; RG.start = S; job = null;
+    RG.cameFrom = [-Math.sign(dX), -Math.sign(dY)]; RG.X0 = j.X0; RG.Y0 = j.Y0; RG.tx0 = j.tx0; RG.ty0 = j.ty0; RG.start = S; job = null;
     window.TM = [['swap begin', t0]]; j.bg.go = true; j.bg.dead = Infinity; while (!j.it.next().done) {}
     RG.lastJob = { work: Math.round(j.work), steps: j.steps, maxStep: Math.round(j.maxStep), wait: Math.round(t0 - (j.readyAt || t0)), made: Math.round((j.readyAt || t0) - j.t0), big: j.big || [], gaps: j.bg.gaps };
     (function done() { if (RR.ready) RG.lastSwap = performance.now() - t0; else requestAnimationFrame(done); })(); }

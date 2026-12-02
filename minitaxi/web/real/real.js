@@ -26,7 +26,7 @@ function attachOnce(cv) { var RR = window.RR; if (RR._orbitOn) return; RR._orbit
   addEventListener('resize', function () { if (RR._onResize) RR._onResize(); }); }
 function* worldGen(bg) {
   var late = function () { if (!bg) return false; var n = performance.now();
-    if (bg.dbg) { var at = new Error().stack.split('\n')[2]; if (n - bg.lastL > 20) bg.gaps.push([Math.round(n - bg.lastL), bg.lastAt, at]); bg.lastL = n; bg.lastAt = at; }   /* tests: where the long stretches without a break are */
+    if (bg.dbg) { var at = new Error().stack.split('\n')[2]; if (n - bg.lastL > 12) bg.gaps.push([Math.round(n - bg.lastL), bg.lastAt, at]); bg.lastL = n; bg.lastAt = at; }   /* tests: where the long stretches without a break are */
     return n > bg.dead; };
 (window.TM = window.TM || []).push(['real.js start', performance.now()]);   var THR = window.THREE, D = bg ? bg.D : window.OSMDATA, LW = 3.2, $ = function (id) { return document.getElementById(id); };
   var LINES0 = (bg ? bg.lines : window.SEOULLINES) || [], ARROWS0 = (bg ? bg.arrows : window.SEOULARROWS) || [], START0 = bg ? bg.start : (window.REGION && REGION.start);
@@ -162,6 +162,7 @@ if (late()) yield;
   /* the lanes of an alley fit between its buildings: the clear width either side is measured on a building map and the
      lanes narrowed (to 2.3 m at least) - in Seochon's alleys the mapped lane counts were wider than the street */
   var bcv = document.createElement('canvas'); bcv.width = D.w; bcv.height = D.h; var bx = bcv.getContext('2d'); bx.fillStyle = '#000'; D.blds.forEach(function (b) { bx.beginPath(); b.p.forEach(function (p, i) { if (i) bx.lineTo(p[0], p[1]); else bx.moveTo(p[0], p[1]); }); bx.closePath(); bx.fill(); });
+  if (late()) yield;
   var bdat = bx.getImageData(0, 0, D.w, D.h).data; bcv = null; var isB = function (x, y) { x = Math.floor(x); y = Math.floor(y); return x >= 0 && y >= 0 && x < D.w && y < D.h && bdat[(y * D.w + x) * 4 + 3] > 128; };
   /* each side measured on its own: OSM's line is often not in the middle of the street, so the road is moved over (up to
      2 m, eased in from its ends so its junctions stay put) to sit midway between its buildings, then its lanes narrowed
@@ -494,6 +495,7 @@ if (late()) yield;
   var ras = cx.getImageData(0, 0, GW, GH).data; cv = null;
   function ground(x, y) { x = Math.floor(x); y = Math.floor(y); if (x < 0 || y < 0 || x >= GW || y >= GH) return 0; return ras[(y * GW + x) * 4]; }   // 0 building / outside, 128 road, 255 open ground
   // nearest road name (spatial hash of segment points every 6 m)
+  if (late()) yield;
   var hash = {}; segs.forEach(function (s) { var c = cumOf(s.pts), L = c[c.length - 1]; for (var d = 0; d <= L; d += 6) { var p = cut(s.pts, d, d + .01)[0], k = Math.floor(p[0] / 25) + ',' + Math.floor(p[1] / 25); (hash[k] = hash[k] || []).push([p, s]); } });
   function roadAt(x, y) { var best = null, bd = 400; for (var i = -1; i <= 1; i++) for (var j = -1; j <= 1; j++) (hash[(Math.floor(x / 25) + i) + ',' + (Math.floor(y / 25) + j)] || []).forEach(function (q) { var d = (q[0][0] - x) * (q[0][0] - x) + (q[0][1] - y) * (q[0][1] - y); if (d < bd) { bd = d; best = q[1]; } }); return best; }
 
@@ -528,6 +530,7 @@ if (late()) yield;
      (Jungnangcheon, Anyangcheon, Tancheon...) 4 m. The banks are stone revetments sloping 1 in 1.5 to the water. Water
      is a river when it is over 30 m across (twice its area over its perimeter) and over 300 m round; a channel is taken
      above. Its islands keep their ground, with banks of their own. Roads over a river stand on bridges (drawn below). */
+  if (late()) yield;
   var rivers = [], rmask = null;
   (D.water || []).forEach(function (w) { if (chans.some(function (c) { return c.src === w; })) return; var per = 0; for (var i = 0; i < w.length; i++) per += len2(w[i], w[(i + 1) % w.length]); if (per < 300 || w.length < 6) return;
     var A = Math.abs(ringArea(w)), wid = 2 * A / per; if (wid < 30) return; rivers.push({ ring: w, deep: wid > 150 ? 7 : 4 }); });
@@ -537,12 +540,12 @@ if (late()) yield;
     rivers.forEach(function (R, i) { fillR(R.ring, 'rgb(' + (i + 1) + ',0,0)'); });
     (D.islands || []).forEach(function (r) { var c = r[0], k = (Math.floor(c[1]) * GW + Math.floor(c[0])), md = mx2.getImageData(Math.max(0, Math.min(GW - 1, Math.floor(c[0]))), Math.max(0, Math.min(GH - 1, Math.floor(c[1]))), 1, 1).data[0]; if (md) risl.push({ ring: r, deep: rivers[md - 1].deep }); });
     risl.forEach(function (I) { fillR(I.ring, '#000'); });
-    var md2 = mx2.getImageData(0, 0, GW, GH).data; rmask = new Uint8Array(GW * GH); for (var q = 0; q < GW * GH; q++) rmask[q] = md2[q * 4];
+    if (late()) yield; var md2 = mx2.getImageData(0, 0, GW, GH).data; rmask = new Uint8Array(GW * GH); for (var q = 0; q < GW * GH; q++) { if ((q & 262143) === 0 && late()) yield; rmask[q] = md2[q * 4]; }
     // the taxi cannot drive into the river: solid but for the roads (the bridges)
     /* but a junction on a bridge is all road (its paving is drawn as ribs, with open ground between) */
     mx2.fillStyle = '#000'; mx2.fillRect(0, 0, GW, GH); mx2.fillStyle = '#fff'; junctions.forEach(function (J) { if (J.hull.length > 2) { mx2.beginPath(); J.hull.forEach(function (p, i) { if (i) mx2.lineTo(p[0], p[1]); else mx2.moveTo(p[0], p[1]); }); mx2.closePath(); mx2.fill(); } });
     var jd = mx2.getImageData(0, 0, GW, GH).data; mcv = null; RR.bridgeJ = [];
-    for (var q2 = 0; q2 < GW * GH; q2++) if (rmask[q2] && ras[q2 * 4] === 255) ras[q2 * 4] = jd[q2 * 4] ? 128 : 0;
+    if (late()) yield; for (var q2 = 0; q2 < GW * GH; q2++) if (((q2 & 262143) !== 0 || !late() || (yield, true)) && rmask[q2] && ras[q2 * 4] === 255) ras[q2 * 4] = jd[q2 * 4] ? 128 : 0;
     junctions.forEach(function (J) { if (J.hull.length > 2 && riverAt(J.c[0], J.c[1])) RR.bridgeJ.push(J); }); }
   function riverAt(x, y) { x = Math.floor(x); y = Math.floor(y); if (!rmask || x < 0 || y < 0 || x >= GW || y >= GH) return null; var v = rmask[y * GW + x]; return v ? rivers[v - 1] : null; }
   RR.rivers = rivers; RR.riverAt = riverAt; RR.ground = ground;
@@ -570,9 +573,17 @@ if (late()) yield;
   function hidden(q) { if (!cam) return true; var cx = cam.position.x, cz = cam.position.z, fx = q.x - cx, fz = q.y - cz, d = Math.hypot(fx, fz) || 1, dir = new THR.Vector3(); cam.getWorldDirection(dir);
     if ((fx * dir.x + fz * dir.z) / (d * (Math.hypot(dir.x, dir.z) || 1)) < .2) return true;   // behind, or well off to the side of, the view
     for (var t = 3; t < d - 3; t += 2) if (ground(cx + fx / d * t, cz + fz / d * t) === 0) return true; return false; }   // a building in between
-  function spawn(c, near) { var R = 450, pool = [], tot = 0;
-    lanes.forEach(function (L) { if (L.len < 12 || L.seg.r.k === 'service') return; var m = L.pts[L.pts.length >> 1]; if (Math.hypot(m[0] - taxi.x, m[1] - taxi.y) > R + L.len / 2) return; var w = KW[L.seg.r.k] || .5;
-      for (var s0 = 4; s0 < L.len - 4; s0 += 6) { if (L.pocket && s0 < L.split + 6) continue; var q0 = posOn(L, s0); if (Math.hypot(q0.x - taxi.x, q0.y - taxi.y) > R) continue; tot += w; pool.push([L, tot, s0]); } });   /* every 6 m of lane inside the ring, a main road's counted more */
+  /* every 6 m of lane, a main road's counted more: the places a car may be put, worked out once and kept on a 100 m grid;
+     the ring round the taxi is taken from the grid when the taxi has moved 50 m (it was worked out afresh, over every lane
+     of the region, each time a car was put back - tens of milliseconds, felt as a stutter) */
+  var spGrid = null, spPool = null;
+  function spawnPool(R) { var key = Math.round(taxi.x / 50) + ',' + Math.round(taxi.y / 50); if (spPool && spPool.key === key) return spPool;
+    if (!spGrid) { spGrid = {}; lanes.forEach(function (L) { if (L.len < 12 || L.seg.r.k === 'service') return; var w = KW[L.seg.r.k] || .5;
+      for (var s0 = 4; s0 < L.len - 4; s0 += 6) { if (L.pocket && s0 < L.split + 6) continue; var q0 = posOn(L, s0), gk = Math.floor(q0.x / 100) + ',' + Math.floor(q0.y / 100); (spGrid[gk] = spGrid[gk] || []).push([L, s0, q0.x, q0.y, w]); } }); }
+    var pool = [], tot = 0, gx = Math.floor(taxi.x / 100), gy = Math.floor(taxi.y / 100), n = Math.ceil(R / 100);
+    for (var i = -n; i <= n; i++) for (var j = -n; j <= n; j++) (spGrid[(gx + i) + ',' + (gy + j)] || []).forEach(function (p) { if (Math.hypot(p[2] - taxi.x, p[3] - taxi.y) > R) return; tot += p[4]; pool.push([p[0], tot, p[1]]); });
+    spPool = { key: key, pool: pool, tot: tot }; return spPool; }
+  function spawn(c, near) { var R = 450, SP = spawnPool(R), pool = SP.pool, tot = SP.tot;
     for (var t = 0; t < 240 && pool.length; t++) { var r = Math.random() * tot, k = 0; if (t >= 120) k = (Math.random() * pool.length) | 0; else while (pool[k][1] < r) k++; var L = pool[k][0], s = Math.max(4, Math.min(L.len - 4, pool[k][2] + Math.random() * 6 - 3)), q = posOn(L, s);   /* the second half of the tries any place alike: the main roads may be full */
       var d = Math.hypot(q.x - taxi.x, q.y - taxi.y); if (d > R || d < (near ? 40 : 25)) continue; if (near && t % 120 < 90 && !hidden(q)) continue; if (near && t % 120 >= 90 && d < 150) continue;   // seen from here only far off, if nowhere hidden will do
       if (L.cars.some(function (o) { return Math.abs(o.s - s) < (lenOf(o) + lenOf(c)) / 2 + 4 || (near && o.v < 1); }) || (near && L.len - s < 35)) continue;   /* not into a queue, nor just behind a stop line: a car put there would only lengthen a jam */ var me = obb(q, lenOf(c) + 4, (c.wd || 1.86) + 1); if (cars.some(function (o) { return o !== c && o.q && hits(me, obb(o.q, lenOf(o), o.wd || 1.86)); })) continue;
@@ -582,10 +593,16 @@ if (late()) yield;
      that is physically clear may be shared) */
   /* is any car's body on the way through a junction this car would take - its own body tried at every metre of the move,
      against each car near, rectangle against rectangle (stillOnly: only those standing, the ones that will not clear) */
-  function pathBusy(K, self, stillOnly) { var L = lenOf(self), W = (self.wd || 1.86) + .3;
-    for (var s1 = 0; s1 <= K.len; s1 += 1) { var q = posOn(K, s1), B = obb(q, L, W), gx = Math.floor(q.x / 12), gy = Math.floor(q.y / 12);
-      for (var a = -1; a <= 1; a++) for (var b = -1; b <= 1; b++) { var l = cgrid[(gx + a) + ',' + (gy + b)]; if (l) for (var j = 0; j < l.length; j++) { var o = l[j]; if (o === self || !o.q || (stillOnly && o.v > 1)) continue; if ((o.p === self.p && o.s > self.s) || o.p === K || o.p === K.to) continue;   /* the queue ahead in its own lane, and cars ahead on the same way, are not in the way */   /* the queue ahead in its own lane is not in the junction */
-        if (hits(B, obb(o.q, lenOf(o), o.wd || 1.86))) return true; } } }
+  /* the cars that could be in the way are found first, from the grid cells round the move's box; only then is the car's
+     body tried along the move, at each of its points (about every 1.2 m). Worked out afresh at every metre for every
+     car near, as it was, a car waiting at a junction cost up to tens of milliseconds a frame - felt as a stutter */
+  function pathBusy(K, self, stillOnly) { var L = lenOf(self), W = (self.wd || 1.86) + .3, P = K.pts;
+    if (!K.bb) { var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; P.forEach(function (p) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }); K.bb = [Math.floor((x0 - 6) / 12), Math.floor((y0 - 6) / 12), Math.floor((x1 + 6) / 12), Math.floor((y1 + 6) / 12)]; }
+    var near = []; for (var gx = K.bb[0]; gx <= K.bb[2]; gx++) for (var gy = K.bb[1]; gy <= K.bb[3]; gy++) { var l = cgrid[gx + ',' + gy]; if (l) for (var j = 0; j < l.length; j++) { var o = l[j]; if (o === self || !o.q || (stillOnly && o.v > 1)) continue; if ((o.p === self.p && o.s > self.s) || o.p === K || o.p === K.to) continue;   /* the queue ahead in its own lane, and cars ahead on the same way, are not in the way */
+      near.push(obb(o.q, lenOf(o), o.wd || 1.86)); } }
+    if (!near.length) return false;
+    for (var i = 0; i < P.length; i++) { var a2 = P[Math.max(0, i - 1)], b2 = P[Math.min(P.length - 1, i + 1)], dx = b2[0] - a2[0], dy = b2[1] - a2[1], ll = Math.hypot(dx, dy) || 1, B = obb({ x: P[i][0], y: P[i][1], hx: dx / ll, hy: dy / ll }, L, W);
+      for (var k = 0; k < near.length; k++) if (hits(B, near[k])) return true; }
     return false; }
   /* a left turn on a plain green gives way to whatever comes the other way, straight or right, within 40 m */
   function oncoming(c, K) { var L = c.p, J = L.B; return J.in.some(function (M) { if (M === L || M.ph !== L.ph || M.hE[0] * L.hE[0] + M.hE[1] * L.hE[1] > -.7) return false;
@@ -638,7 +655,7 @@ if (late()) yield;
     var p = c.p, ahead = 1e9, rem = p.len - c.s;
     for (var i = 0; i < p.cars.length; i++) { var o = p.cars[i]; if (o !== c && o.s > c.s) ahead = Math.min(ahead, o.s - c.s - room(c, o)); }
     if (p.kind === 'lane') {
-      if (c.next && !c.go && rem < 16) { if (canEnter(c, c.next, rem)) { c.go = true; c.next.res++; if (c.p.B.sig) { var gs = RR.goStats || (RR.goStats = {}), k3 = (c.next.turn === -1 ? 'L' : c.next.turn === 1 ? 'R' : 'S') + (c.p.B.four ? '4' : '2') + lightFor(c.p, c.next.turn, T); gs[k3] = (gs[k3] || 0) + 1; } } }   /* (RR.goStats: for tests) */
+      if (c.next && !c.go && rem < 16 && (c.ceT = (c.ceT || 0) - dt) <= 0) { c.ceT = .12; if (canEnter(c, c.next, rem)) {   /* a waiting car looks again every 0.12 s, not every frame */ c.go = true; c.next.res++; if (c.p.B.sig) { var gs = RR.goStats || (RR.goStats = {}), k3 = (c.next.turn === -1 ? 'L' : c.next.turn === 1 ? 'R' : 'S') + (c.p.B.four ? '4' : '2') + lightFor(c.p, c.next.turn, T); gs[k3] = (gs[k3] || 0) + 1; } } }   /* (RR.goStats: for tests) */
       if (c.go && c.next && rem > 2 && rem < 16 && pathBusy(c.next, c, true)) { c.go = false; c.next.res = Math.max(0, c.next.res - 1); }
       var atLine = rem - 3.6 - lenOf(c) / 2 + 2.25; if (c.go && c.next && atLine > -.3 && atLine < 12 && pathBusy(c.next, c, false)) ahead = Math.min(ahead, atLine);   /* free to go, but a car is crossing its way through just now: hold at the line until it has passed, rather than nose into it */
       if (!c.go) ahead = Math.min(ahead, rem - 3.6 - lenOf(c) / 2 + 2.25);   // the front bumper behind the stop line
@@ -880,11 +897,11 @@ if (late()) yield;
     for (var _f30 = 0, _a30 = D.blds, _a30n = _a30.length; _f30 < _a30n; _f30++) { if (late()) yield; (function (b, k) { if (b.H == null) { var lv = parseFloat(b.lv) || 0; b.H = b.k === 'roof' && !(b.h > 9) ? 5 : b.h || (lv ? lv * 3.3 : guessH(b.k, b.nm || '', Math.abs(ringArea(b.p)), k)); }   /* heights now: the signs below go on buildings by height */
       if (b.hi || /(문|전|각|루|당|재|헌|정|궁)$/.test(b.nm || '') || b.k === 'gatehouse' || b.k === 'roof' || /세종문화회관/.test(b.nm || '')) { always.push(k); return; }
       var p = b.p[0], key = Math.floor(p[0] / CS) + ',' + Math.floor(p[1] / CS), C = cells[key]; if (!C) { C = cells[key] = { cx: (Math.floor(p[0] / CS) + .5) * CS, cy: (Math.floor(p[1] / CS) + .5) * CS, ks: [], simple: [], det: null, prog: -1, part: [] }; cl.push(C); } C.ks.push(k); })(_a30[_f30], _f30); }
-    setNew(); always.forEach(function (k) { oneB(D.blds[k], k); }); flush();
+    setNew(); for (var ai = 0; ai < always.length; ai++) { if (late()) yield; oneB(D.blds[always[ai]], always[ai]); } if (late()) yield; flush();
     var dist = function (C, x, y) { return Math.max(0, Math.hypot(C.cx - x, C.cy - y) - CS * .7); }, IN = RR.lodOff ? 1e9 : 230, OUT = RR.lodOff ? 2e9 : 330;   /* lodOff: tests, all full */
     SIMPLE = true;
-    for (var _f0 = 0, _a0 = cl, _a0n = _a0.length; _f0 < _a0n; _f0++) { if (late()) yield; (function (C) { if (dist(C, st0[0], st0[1]) < IN) return; C.ks.forEach(function (k) { oneB(D.blds[k], k); }); flush(C.simple); })(_a0[_f0], _f0); } SIMPLE = false;
-    for (var _f31 = 0, _a31 = cl, _a31n = _a31.length; _f31 < _a31n; _f31++) { if (late()) yield; (function (C) { if (dist(C, st0[0], st0[1]) >= IN) return; C.ks.forEach(function (k) { oneB(D.blds[k], k); }); C.det = []; flush(C.det); })(_a31[_f31], _f31); }   /* the cells round the start: full at once */
+    for (var ci0 = 0; ci0 < cl.length; ci0++) { var C0 = cl[ci0]; if (dist(C0, st0[0], st0[1]) < IN) continue; for (var kk = 0; kk < C0.ks.length; kk++) { if (late()) yield; oneB(D.blds[C0.ks[kk]], C0.ks[kk]); } if (late()) yield; flush(C0.simple); } SIMPLE = false;   /* a building at a time, so the next region is made in small steps */
+    for (var ci1 = 0; ci1 < cl.length; ci1++) { var C1 = cl[ci1]; if (dist(C1, st0[0], st0[1]) >= IN) continue; for (var kk1 = 0; kk1 < C1.ks.length; kk1++) { if (late()) yield; oneB(D.blds[C1.ks[kk1]], C1.ks[kk1]); } if (late()) yield; C1.det = []; flush(C1.det); }   /* the cells round the start: full at once */
     var job = null, mgrT = 0;
     var simpleOf = function (C) { if (C.simple.length || !C.ks.length) return; SIMPLE = true; setNew(); C.ks.forEach(function (k) { oneB(D.blds[k], k); }); flush(C.simple); SIMPLE = false; };
     RR.bldStep = function (ms) { var t = RR.taxi; if (!t) return; var t0 = performance.now();
@@ -897,17 +914,19 @@ if (late()) yield;
     RR.bldLeft = function () { return job ? 1 : cl.filter(function (C) { return !C.det && dist(C, RR.taxi.x, RR.taxi.y) < IN; }).length; };
     RR.lodStats = function () { var tri = function (ms) { return ms.reduce(function (a, m) { return a + (m.visible && m.geometry.attributes.position ? m.geometry.attributes.position.count / 3 : 0); }, 0); }; var full = 0, simple = 0, nf = 0; cl.forEach(function (C) { if (C.det) { nf++; full += tri(C.det); } simple += tri(C.simple); }); return { cells: cl.length, fullCells: nf, fullTris: full | 0, simpleTris: simple | 0 }; };
     // walls: the palace's (granite below, ochre plaster, a tiled cap) near its halls, plain ones elsewhere
-    var wg = new GB(); D.walls.forEach(function (w) { var mid = w[Math.floor(w.length / 2)], pal2 = tradAt.some(function (t) { return Math.hypot(t[0] - mid[0], t[1] - mid[1]) < 70; });
+    var wg = new GB();
+    for (var _f0 = 0, _a0 = D.walls, _a0n = _a0.length; _f0 < _a0n; _f0++) { if (late()) yield; (function (w) { var mid = w[Math.floor(w.length / 2)], pal2 = tradAt.some(function (t) { return Math.hypot(t[0] - mid[0], t[1] - mid[1]) < 70; });
       for (var i = 0; i < w.length - 1; i++) { var a = w[i], b2 = w[i + 1], L = Math.hypot(b2[0] - a[0], b2[1] - a[1]); if (L < .2) continue; var R = { cx: (a[0] + b2[0]) / 2, cy: (a[1] + b2[1]) / 2, ux: (b2[0] - a[0]) / L, uy: (b2[1] - a[1]) / L };
         if (pal2) { rbox(wg, R, -L / 2, L / 2, -.5, .5, 0, 1.6, rgb('#b9b3a6')); rbox(wg, R, -L / 2, L / 2, -.45, .45, 1.6, 3.6, rgb('#c7a77f')); rbox(wg, R, -L / 2 - .1, L / 2 + .1, -.8, .8, 3.6, 4.0, rgb('#43484e')); rbox(wg, R, -L / 2, L / 2, -.2, .2, 4.0, 4.4, rgb('#2c3034')); }
-        else rbox(wg, R, -L / 2, L / 2, -.15, .15, 0, 2, rgb('#b8b6ae')); } });
+        else rbox(wg, R, -L / 2, L / 2, -.15, .15, 0, 2, rgb('#b8b6ae')); } })(_a0[_f0], _f0); }
     scene.add(new THR.Mesh(wg.geo(), new THR.MeshLambertMaterial({ vertexColors: true })));
     // trees (the mapped ones: the palace's pines, the avenue's ginkgoes)
     var tg = new GB(), tR = { cx: 0, cy: 0, ux: 1, uy: 0 }; rbox(tg, tR, -.18, .18, -.18, .18, 0, 3.2, rgb('#5d4632')); rbox(tg, tR, -1.6, 1.6, -1.6, 1.6, 2.8, 4.6, rgb('#4d8a3a')); rbox(tg, tR, -1.25, 1.25, -1.25, 1.25, 4.6, 6.2, rgb('#5c9a42')); rbox(tg, tR, -.8, .8, -.8, .8, 6.2, 7.4, rgb('#6aa94b')); rbox(tg, tR, -.35, .35, -.35, .35, 7.4, 8.1, rgb('#78b553'));   /* a ginkgo's upright, tapering crown */
     var tm = new THR.InstancedMesh(tg.geo(), new THR.MeshLambertMaterial({ vertexColors: true }), D.trees.length), m4 = new THR.Matrix4(), q4 = new THR.Quaternion(), up4 = new THR.Vector3(0, 1, 0);
     /* and the avenues' street trees (ginkgoes, the commonest in Seoul) every 8 m on both footways - Korean practice is one row 6-8 m apart - with a lamp in every fourth place, where there is room */
-    var allT = D.trees.slice(), lampsAt = []; segs.forEach(function (s) { if (!/primary|secondary|tertiary/.test(s.r.k) || s.len < 30) return; var c = cumOf(s.pts);
-      for (var d = 8; d < s.len - 8; d += 8) { var p0 = cut(s.pts, d, d + .01)[0], dd = dirAt(cut(s.pts, Math.max(0, d - 1), Math.min(s.len, d + 1)), false); [1, -1].forEach(function (sg) { var pw = Math.max(1.5, Math.min(3, (s.clear || 16) - s.w / 2)), e = s.w / 2 + Math.max(.9, pw * .45), x = p0[0] - dd[1] * e * sg, y = p0[1] + dd[0] * e * sg; if ([[0, 0], [.6, 0], [-.6, 0], [0, .6], [0, -.6]].some(function (o) { return ground(x + o[0], y + o[1]) !== 255; })) return;   /* in the footway, a little nearer the kerb than the buildings */   /* on open footway only: not on a road, a junction or in a building */  if ((d / 8 | 0) % 4 === 2) lampsAt.push([x, y, Math.atan2(dd[1] * sg, -dd[0] * sg)]); else allT.push([x, y]); }); } });
+    if (late()) yield; var allT = D.trees.slice(), lampsAt = [];
+    for (var _f1 = 0, _a1 = segs, _a1n = _a1.length; _f1 < _a1n; _f1++) { if (late()) yield; (function (s) { if (!/primary|secondary|tertiary/.test(s.r.k) || s.len < 30) return; var c = cumOf(s.pts);
+      for (var d = 8; d < s.len - 8; d += 8) { var p0 = cut(s.pts, d, d + .01)[0], dd = dirAt(cut(s.pts, Math.max(0, d - 1), Math.min(s.len, d + 1)), false); [1, -1].forEach(function (sg) { var pw = Math.max(1.5, Math.min(3, (s.clear || 16) - s.w / 2)), e = s.w / 2 + Math.max(.9, pw * .45), x = p0[0] - dd[1] * e * sg, y = p0[1] + dd[0] * e * sg; if ([[0, 0], [.6, 0], [-.6, 0], [0, .6], [0, -.6]].some(function (o) { return ground(x + o[0], y + o[1]) !== 255; })) return;   /* in the footway, a little nearer the kerb than the buildings */   /* on open footway only: not on a road, a junction or in a building */  if ((d / 8 | 0) % 4 === 2) lampsAt.push([x, y, Math.atan2(dd[1] * sg, -dd[0] * sg)]); else allT.push([x, y]); }); } })(_a1[_f1], _f1); }
     /* the crowns sway in the wind, more in the rain; the trunk's foot stays put (as in the game) */
     var treeMat = new THR.MeshLambertMaterial({ vertexColors: true }); NM.wind = { value: 0 }; NM.gust = { value: 0 }; NM.camP = { value: new THR.Vector3(0, -999, 0) }; NM.tgtP = { value: new THR.Vector3(0, -999, 0) }; treeMat.onBeforeCompile = function (sh) { sh.uniforms.uTime = NM.wind; sh.uniforms.uGust = NM.gust;
       sh.vertexShader = 'uniform float uTime; uniform float uGust;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n float sw = max(0., position.y - 2.6) * (.03 + .05 * uGust); vec3 ip = vec3(instanceMatrix[3][0], 0., instanceMatrix[3][2]);\n transformed.x += sin(uTime * 1.6 + ip.x * .23 + ip.z * .11) * sw; transformed.z += cos(uTime * 1.2 + ip.z * .19) * sw * .6;').replace('#include <project_vertex>', '#include <project_vertex>\n vWp = (modelMatrix * instanceMatrix * vec4(transformed, 1.)).xyz;').replace('void main() {', 'varying vec3 vWp;\nvoid main() {');
@@ -919,8 +938,9 @@ if (late()) yield;
     /* woods (OSM forest / wood: Namsan, Inwangsan, the parks' groves): Seoul's hills are oak (신갈나무) and pine (소나무)
        woods; trees on a jittered grid, at most 9,000 in a region (spaced wider in a big wood), on open ground only */
     var hrn = function (i) { var v = Math.sin(i * 12.9898) * 43758.5453; return v - Math.floor(v); }, woods = D.woods || [], wArea = 0; woods.forEach(function (w) { wArea += Math.abs(ringArea(w)); });
-    if (woods.length) { var sp = Math.max(8, Math.sqrt(wArea / 9000)), WT = []; woods.forEach(function (w) { var xs = w.map(function (p) { return p[0]; }), ys = w.map(function (p) { return p[1]; });
-        for (var y = Math.floor(Math.min.apply(null, ys) / sp) * sp; y < Math.max.apply(null, ys); y += sp) for (var x = Math.floor(Math.min.apply(null, xs) / sp) * sp; x < Math.max.apply(null, xs); x += sp) { var jx = x + (hrn(x * .13 + y * .7) - .5) * sp * .8, jy = y + (hrn(x * .31 + y * .17) - .5) * sp * .8; if (ground(jx, jy) === 255 && inPoly(jx, jy, w) && !riverAt(jx, jy)) WT.push([jx, jy]); } });
+    if (woods.length) { var sp = Math.max(8, Math.sqrt(wArea / 9000)), WT = [];
+      for (var _f0 = 0, _a0 = woods, _a0n = _a0.length; _f0 < _a0n; _f0++) { if (late()) yield; (function (w) { var xs = w.map(function (p) { return p[0]; }), ys = w.map(function (p) { return p[1]; });
+        for (var y = Math.floor(Math.min.apply(null, ys) / sp) * sp; y < Math.max.apply(null, ys); y += sp) for (var x = Math.floor(Math.min.apply(null, xs) / sp) * sp; x < Math.max.apply(null, xs); x += sp) { var jx = x + (hrn(x * .13 + y * .7) - .5) * sp * .8, jy = y + (hrn(x * .31 + y * .17) - .5) * sp * .8; if (ground(jx, jy) === 255 && inPoly(jx, jy, w) && !riverAt(jx, jy)) WT.push([jx, jy]); } })(_a0[_f0], _f0); }
       if (late()) yield;
       var wg3 = new GB(), wR = { cx: 0, cy: 0, ux: 1, uy: 0 }; rbox(wg3, wR, -.2, .2, -.2, .2, 0, 3, rgb('#5a4430')); rbox(wg3, wR, -2.2, 2.2, -2.2, 2.2, 2.6, 5.6, rgb('#3f7a35')); rbox(wg3, wR, -1.4, 1.4, -1.4, 1.4, 5.6, 7.4, rgb('#4b8a3c'));
       var wtm = new THR.InstancedMesh(wg3.geo(), treeMat, WT.length); wtm.castShadow = true; WT.forEach(function (t, i) { var sc = .8 + hrn(i * .37) * .6; q4.setFromAxisAngle(up4, i * 1.3); var cw = Math.min(2.6, Math.max(1, sp / 7)); m4.compose(new THR.Vector3(t[0], 0, t[1]), q4, new THR.Vector3(sc * cw, sc * (.8 + hrn(i * .11) * .5) * Math.sqrt(cw), sc * cw)); wtm.setMatrixAt(i, m4); }); scene.add(wtm);   /* the crowns spread to meet: a wood, not trees on a lawn */
@@ -1400,7 +1420,12 @@ if (late()) yield;
   var ftAvg = 1 / 60, ftT = 0, PRmax = Math.min(2, devicePixelRatio || 1), PR = PRmax;
   function dynRes(rawDt) { if (!(rawDt > 0) || rawDt > .5 || !ren) return; ftAvg += (rawDt - ftAvg) * .05; ftT += rawDt; if (ftT < 2) return; ftT = 0;
     var np = PR; if (ftAvg > 1 / 38) np = Math.max(PRmax * .6, PR * .85); else if (ftAvg < 1 / 52) np = Math.min(PRmax, PR * 1.1); if (Math.abs(np - PR) > .02) { PR = np; ren.setPixelRatio(PR); ren.setSize(innerWidth, innerHeight); } RR.pr = PR; }
-  function frame(now) { if (GEN !== RR.gen) return; requestAnimationFrame(frame); if (RR.carried) { last = now; return; }   /* the next region is being made: this one stands still (the chip says so) */ var dt = Math.min(.05, (now - (last || now)) / 1000); last = now; dynRes((now - (RR._lastRaw || now)) / 1000); RR._lastRaw = now; if (RR.waterTex) RR.waterTex.offset.x -= dt * .05; if (RR.riverTex) RR.riverTex.offset.x -= dt * .02; RR.clock = RR.seoulMin();   /* the real clock, Seoul time */ RR.rain += Math.max(-dt * .2, Math.min(dt * .2, RR.rainTo - RR.rain)); if (NM.wind) { NM.wind.value += dt; NM.gust.value = .3 + RR.rain * .7; } if (scene) { light(); updRain(dt); } if (!RR.paused) RR.step(dt);
+  /* where the time goes, frame by frame: each frame's parts (the world's step, the far buildings, the game, the drawing,
+     region.js's making of the next region); a frame that comes over 60 ms after the last is kept with the parts of the
+     frame before it - what held it up (what is in none of them is the browser's own: clearing memory, the graphics chip) */
+  var PF = RR.prof = RR.prof || { long: [], n: 0 };
+  function frame(now) { if (GEN !== RR.gen) return; requestAnimationFrame(frame); if (RR.carried) { last = now; return; }
+    var f0 = performance.now(), gap = now - (PF.lastNow || now); PF.lastNow = now; PF.n++; if (gap > 60 && PF.prev && !RR.paused) { PF.long.push([Math.round(gap)].concat(PF.prev)); if (PF.long.length > 40) PF.long.shift(); }   /* the next region is being made: this one stands still (the chip says so) */ var dt = Math.min(.05, (now - (last || now)) / 1000); last = now; dynRes((now - (RR._lastRaw || now)) / 1000); RR._lastRaw = now; if (RR.waterTex) RR.waterTex.offset.x -= dt * .05; if (RR.riverTex) RR.riverTex.offset.x -= dt * .02; RR.clock = RR.seoulMin();   /* the real clock, Seoul time */ RR.rain += Math.max(-dt * .2, Math.min(dt * .2, RR.rainTo - RR.rain)); if (NM.wind) { NM.wind.value += dt; NM.gust.value = .3 + RR.rain * .7; } if (scene) { light(); updRain(dt); } if (!RR.paused) RR.step(dt);
     var zero = new THR.Vector3(0, 0, 0), cpos = cam.position;
     cars.forEach(function (c, k) { var q = c.q || posOn(c.p, c.s), near = Math.hypot(q.x - cpos.x, q.y - cpos.z) < 140;
       if (near && !c.m) { c.m = MT.carModel(c.kind, c.col, c.body, c.opt);   /* c.opt: one of the player's company's taxis (career.js) */ if (c.m.children.length > 2) c.m.children[c.m.children.length - 1].visible = false; scene.add(c.m); }
@@ -1412,8 +1437,8 @@ if (late()) yield;
     taxiMesh.visible = camMode !== 'free' || !!RR.showTaxi; var tch = taxiMesh.children; for (var ci = 0; ci < tch.length - 1; ci++) tch[ci].visible = camMode === 'chase' || !!RR.showTaxi;   /* showTaxi: tests' pictures */ tch[tch.length - 1].visible = !!RR.lightsOn; taxiMesh.position.set(taxi.x, 0, taxi.y); taxiMesh.rotation.y = Math.atan2(-Math.sin(taxi.a), Math.cos(taxi.a));
     var so = RR.sunOff || [-120, 200, 90]; sun.position.set(taxi.x + so[0], so[1], taxi.y + so[2]); sun.target.position.set(taxi.x, 0, taxi.y); if (RR.sky) RR.sky.position.set(cpos.x, 0, cpos.z);
     lightMs.forEach(function (l) { var st = lightFor(l.L, 0, T), ar = l.lamps.A ? lightFor(l.L, -1, T) : null; ['R', 'Y', 'G'].forEach(function (c) { var on = st === c || (c === 'Y' && ar === 'Y'); l.lamps[c].material = on ? RR.lightMats[c] : RR.offMats[c]; }); if (l.lamps.A) l.lamps.A.material = ar === 'G' ? RR.lightMats.A : RR.offMats.A; });
-    if (RR.bldStep) RR.bldStep(5);   /* the far buildings, 5 ms a frame */
-    if (RR.onFrame) RR.onFrame(dt);   /* the game (biz.js): fares, the meter, the route, the title's camera */
+    var f1 = performance.now(); if (RR.bldStep) RR.bldStep(5);   /* the far buildings, 5 ms a frame */
+    var f2 = performance.now(); if (RR.onFrame) RR.onFrame(dt); var f3 = performance.now();   /* the game (biz.js): fares, the meter, the route, the title's camera */
     var hx = Math.sin(taxi.a), hy = -Math.cos(taxi.a);
     if (camMode === 'free' && freeP) { cam.position.set(freeP[0][0], freeP[0][1], freeP[0][2]); cam.lookAt(freeP[1][0], freeP[1][1], freeP[1][2]); }
     else if (camMode === 'chase') { /* the camera never goes into a building: in a narrow street it comes in closer behind the taxi, and a little higher */
@@ -1425,7 +1450,8 @@ if (late()) yield;
       camBack += (cb - camBack) * Math.min(1, dt * (cb < camBack ? 12 : 2)); var cpx = taxi.x - hx * camBack, cpz = taxi.y - hy * camBack; if (camSnap) { cam.position.set(cpx, 4.4, cpz); camSnap = false; } else cam.position.lerp(new THR.Vector3(cpx, 4.4 + (10 - camBack) * .25 + orbit.tilt, cpz), Math.min(1, dt * (orbit.held ? 14 : 6))); cam.lookAt(taxi.x + hx * 6, 1.4, taxi.y + hy * 6); hx = tx0; hy = ty0; }
     else { cam.position.set(taxi.x + hx * .2 + hy * .37, 1.25, taxi.y + hy * .2 - hx * .37); cam.lookAt(taxi.x + hx * 30 + hy * .37, 1, taxi.y + hy * 30 - hx * .37); }   /* the driver's seat: on the left (Korea drives on the right; the wheel is on the left), looking straight ahead */
     if (NM.camP) { if (camMode === 'chase') { NM.camP.value.copy(cam.position); NM.tgtP.value.set(taxi.x, 1.2, taxi.y); } else NM.camP.value.set(0, -999, 0), NM.tgtP.value.set(0, -999, 0); }
-    ren.render(scene, cam);
+    ren.render(scene, cam); var f4 = performance.now();
+    PF.prev = [Math.round(f1 - f0), Math.round(f2 - f1), Math.round(f3 - f2), Math.round(f4 - f3), Math.round((window.REGION && REGION.pumpMs) || 0)]; if (window.REGION) REGION.pumpMs = 0; var js = PF.prev[0] + PF.prev[1] + PF.prev[2] + PF.prev[3] + PF.prev[4]; if (js > 20) { (PF.spikes = PF.spikes || []).push([js].concat(PF.prev)); if (PF.spikes.length > 600) PF.spikes.shift(); }
     hudT -= dt; if (hudT <= 0) { hudT = .25; var rd = roadAt(taxi.x, taxi.y); $('spd').textContent = Math.round(Math.abs(taxi.v) * 3.6) + ' km/h'; $('road').textContent = rd ? (rd.r.nm || '이름 없는 길') : '도로 밖'; }
     toastT -= dt; if (toastT <= 0) $('toast').style.opacity = 0;
     if (window.REGION && REGION.prefetch && !RR.carried) { pfT -= dt; if (pfT <= 0) { pfT = 2; var mEdge = Math.min(taxi.x, taxi.y, D.w - taxi.x, D.h - taxi.y); if (mEdge < 800) REGION.prefetch(taxi.x, taxi.y, taxi.a); } }   /* near an edge: the next tiles fetched, and the next region made, ahead */
