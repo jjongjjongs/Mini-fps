@@ -985,7 +985,47 @@ window.realWorld = function () {
     (window.SEOULLINES || []).forEach(function (l) { if (l.p.length < 2) return;
       if (l.k === '012') { runsOf(l.p, inMeasJ).forEach(function (r) { paint(r, wht, 'short', .12); }); return; }   // 주행유도선: short white dashes through the junction
       if (l.k === '004') { runsOf(l.p, onMeas).forEach(function (r) { paint(r, wht, 'solid', .45); }); return; }
-      var lk = LOOK[l.k]; if (!lk) return; var st = lk[1][l.k2] || 'solid'; runsOf(l.p, onMeas).forEach(function (r) { paint(r, lk[0], st); }); });
+    });   // the lines along the road are drawn below, on the game's own lanes (014, a yellow outline across the junction box, is left out: on its own it ran across the lanes)
+    /* the rule for the lines along a measured road: they are drawn where the game's lanes are - the centre line between
+       the two directions, a lane line between every two lanes, an edge line at the asphalt's edge - so the paint, the
+       lanes the cars keep to, the arrows and the asphalt always agree. The register says only what each line looks like:
+       read across the road every 2 m, its centre line, then its lane lines counted out from the centre on each side, give
+       the look of the game's centre line and of its lane lines in the same order (solid before a junction, blue for a bus
+       lane, broken elsewhere). Its own positions are not used: they are from 2021, are measured on a line OSM puts a metre
+       or two off, and its lanes widen and narrow where the game's keep one width (they were drawn as they were, and in
+       places the lines, the arrows and the cars' lanes did not match) */
+    var LG = {}, ALONG = { '001': 'c', '002': 'c', '003': 'l', '005': 'l', '006': 'l', '008': 'l', '017': 'l', '007': 'e', '009': 'e', '010': 'e' };
+    (window.SEOULLINES || []).forEach(function (l) { var t = ALONG[l.k]; if (!t) return; for (var i = 1; i < l.p.length; i++) { var a = l.p[i - 1], b = l.p[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < .2) continue; var sg = { a: a, b: b, ux: (b[0] - a[0]) / L, uy: (b[1] - a[1]) / L, L: L, t: t, k: l.k, k2: l.k2 };
+      for (var x = Math.floor(Math.min(a[0], b[0]) / 20); x <= Math.floor(Math.max(a[0], b[0]) / 20); x++) for (var y = Math.floor(Math.min(a[1], b[1]) / 20); y <= Math.floor(Math.max(a[1], b[1]) / 20); y++) (LG[x + ',' + y] = LG[x + ',' + y] || []).push(sg); } });
+    var across = function (p, d, R) { var nx = -d[1], ny = d[0], out = [], seen = new Set();
+      for (var i = -1; i <= 1; i++) for (var j = -1; j <= 1; j++) (LG[(Math.floor(p[0] / 20) + i) + ',' + (Math.floor(p[1] / 20) + j)] || []).forEach(function (sg) { if (seen.has(sg)) return; seen.add(sg); if (Math.abs(sg.ux * d[0] + sg.uy * d[1]) < .9) return;
+        var den = nx * sg.uy - ny * sg.ux; if (Math.abs(den) < 1e-6) return; var ax = sg.a[0] - p[0], ay = sg.a[1] - p[1], t = (ax * sg.uy - ay * sg.ux) / den, s2 = (ax * ny - ay * nx) / den; if (s2 < -.01 || s2 > sg.L + .01 || Math.abs(t) > R) return; out.push({ t: t, sg: sg }); });
+      return out.sort(function (a, b) { return a.t - b.t; }); };
+    var lookOf = function (sg) { var lk = LOOK[sg.k]; return lk ? [lk[0], lk[1][sg.k2] || 'solid'] : null; };
+    RR.lineStats = { roads: 0, read: 0, guess: 0 };
+    segs.forEach(function (s) { if (!s.meas || s.r.k === 'service' || s.core.length < 2) return; RR.lineStats.roads++;
+      var B = [];   // the lines along this road: offset, and what it is (c centre, l lane line, e edge) with its rank out from the centre
+      if (!s.r.o) { B.push({ off: s.yc, c: 1 }); for (var i = 1; i < s.nf; i++) B.push({ off: s.yc + i * s.lw + .2, side: 1, rank: i, n: s.nf }); for (i = 1; i < s.nb; i++) B.push({ off: s.yc - i * s.lw - .2, side: -1, rank: i, n: s.nb }); }
+      else { for (var j = 1; j < s.nf; j++) B.push({ off: (j - s.nf / 2) * s.lw, side: 1, rank: j, n: s.nf, one: 1 }); }
+      B.push({ off: s.w / 2 - .3, edge: 1 }); B.push({ off: -s.w / 2 + .3, edge: -1 });
+      var c = cumOf(s.core), L = c[c.length - 1]; B.forEach(function (b) { b.run = null; b.last = null; b.lastD = -99; });
+      var flush = function (b) { if (b.run && b.run.pts.length > 1) paint(b.run.pts, b.run.col, b.run.sty); b.run = null; };
+      for (var d = 0; d <= L + .01; d += 2) { var dd = Math.min(d, L - .01), seg2 = cut(s.core, Math.max(0, dd - 1), Math.min(L, dd + 1)), p = cut(s.core, dd, dd + .01)[0], dir = dirAt(seg2, false), h = across(p, dir, s.w / 2 + 3);
+        // the register read across here: its centre line nearest the game's, its lane lines out from it on each side, its edge lines
+        var ce = null, lines = h.filter(function (x) { return x.sg.t === 'l'; }), edges = h.filter(function (x) { return x.sg.t === 'e'; }), rgt = [], lft = [], ct = s.r.o ? null : s.yc;
+        if (!s.r.o) { h.forEach(function (x) { if (x.sg.t === 'c' && Math.abs(x.t - s.yc) < 3 && (!ce || Math.abs(x.t - s.yc) < Math.abs(ce.t - s.yc))) ce = x; }); if (ce) ct = ce.t; }
+        if (ct != null) { var prev = ct; lines.forEach(function (x) { if (x.t > ct + 1.2 && x.t - prev > .6) { rgt.push(x); prev = x.t; } }); prev = ct; lines.slice().reverse().forEach(function (x) { if (x.t < ct - 1.2 && prev - x.t > .6) { lft.push(x); prev = x.t; } }); }
+        B.forEach(function (b) { var pt = [p[0] - dir[1] * b.off, p[1] + dir[0] * b.off], look = null;   // as offset() puts it: + to the right
+          if (b.c) look = ce ? lookOf(ce.sg) : null;
+          else if (b.edge) { var e2 = edges.filter(function (x) { return (x.t - (ct || 0)) * b.edge > 1.2; })[0]; look = e2 ? lookOf(e2.sg) : null; if (!look) { flush(b); return; } }
+          else if (b.one) { var nr = lines.filter(function (x) { return Math.abs(x.t - b.off) < 1.6; })[0]; look = nr ? lookOf(nr.sg) : null; }
+          else { var list = b.side > 0 ? rgt : lft, x0 = list[b.rank - 1]; if (b.rank === b.n - 1 && list.length > b.n - 1 && /^(005|017)$/.test(list[list.length - 1].sg.k)) x0 = list[list.length - 1]; look = x0 ? lookOf(x0.sg) : null; }
+          if (look) { b.last = look; b.lastD = d; RR.lineStats.read++; } else if (d - b.lastD <= 12 && b.last) look = b.last; else { look = b.c ? [yel, s.nf + s.nb > 2 ? 'double' : 'solid'] : [wht, 'dash']; RR.lineStats.guess++; }
+          if (onOther(pt[0], pt[1], s) || !isRd(pt[0], pt[1])) { flush(b); return; }   // not across another road's asphalt, and only on the asphalt as drawn
+          if (b.run && (b.run.col !== look[0] || b.run.sty !== look[1])) { var keep = b.run.pts[b.run.pts.length - 1]; flush(b); b.run = { col: look[0], sty: look[1], pts: [keep] }; }
+          if (!b.run) b.run = { col: look[0], sty: look[1], pts: [] }; b.run.pts.push(pt); }); }
+      B.forEach(flush);
+      if (s.r.o && oppLeft(s)) ownRuns(offset(s.core, -s.nf / 2 * s.lw + .2), s).forEach(function (r) { ribbon(g, r, .14, .1, yel); }); });
     /* road arrows on each lane into a signal junction, 8 m behind the stop line: the ways that lane may go */
     var arrow = function (L) { var e = L.pts[L.pts.length - 1], h = L.hE, r = [h[1], -h[0]], w = L.seg.lw, base = [e[0] - h[0] * 13, e[1] - h[1] * 13];
       var P = function (u, v) { return [base[0] + h[0] * u + r[0] * v, .105, base[1] + h[1] * u + r[1] * v]; }, Q = function (u0, v0, u1, v1, wd) { var du = u1 - u0, dv = v1 - v0, l = Math.hypot(du, dv) || 1, nu = -dv / l * wd / 2, nv = du / l * wd / 2; g.quad(P(u0 - nu, v0 - nv), P(u0 + nu, v0 + nv), P(u1 + nu, v1 + nv), P(u1 - nu, v1 - nv), wht, UP); g.quad(P(u1 - nu, v1 - nv), P(u1 + nu, v1 + nv), P(u0 + nu, v0 + nv), P(u0 - nu, v0 - nv), wht, UP); };   // both windings: drawn whichever way the lane runs
