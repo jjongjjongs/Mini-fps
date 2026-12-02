@@ -51,6 +51,26 @@ final class Updater {
         this.web = web;
         this.dir = new File(activity.getCacheDir(), "updates");
         purge();
+        abandonSessions();
+    }
+
+    /**
+     * 끝나지 않은 설치 세션을 버린다. 설치를 시작했다가 확인 창을 닫거나 앱이 꺼지면, 시스템이 복사해 둔 APK(약 545 MB)가
+     * 세션째 남아 저장공간을 차지할 수 있다(시스템은 며칠 뒤에야 치운다). 앱을 열 때와 새로 설치하기 전에 부른다.
+     */
+    void abandonSessions() {
+        try {
+            PackageInstaller installer = activity.getPackageManager().getPackageInstaller();
+            for (PackageInstaller.SessionInfo si : installer.getMySessions()) {
+                try {
+                    installer.abandonSession(si.getSessionId());
+                } catch (Exception ignored) {
+                    // 이미 끝났거나 넘어간 세션
+                }
+            }
+        } catch (Exception ignored) {
+            // 설치기에 닿지 못하면 할 수 있는 게 없다
+        }
     }
 
     /** 받아 둔 설치 파일을 전부 지운다. 앱을 열 때와 설치·취소·실패 뒤에 부른다. */
@@ -219,6 +239,7 @@ final class Updater {
         busy = true;
         new Thread(() -> {
             try {
+                abandonSessions();   // 앞서 끝나지 않은 세션이 있으면 먼저 치운다
                 PackageInstaller installer = activity.getPackageManager().getPackageInstaller();
                 PackageInstaller.SessionParams params =
                         new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
