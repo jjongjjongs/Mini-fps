@@ -38,7 +38,11 @@ window.RR = window.RR || {};
   $('go-new').addEventListener('click', function () { if (!ready()) return; var s = load(); G.money = START; G.trips = 0; G.km = 0; G.today = 0; G.todayTrips = 0; occ = null; clearFares(); clearRoute(); destMark(null); RR.career && RR.career.reset();
     try { localStorage.setItem(KEY, JSON.stringify({ money: START, trips: 0, km: 0, v: 4, biz: RR.career ? RR.career.save() : null })); } catch (e) {} if (s) toast('새로 시작합니다 · 모아 둔 돈 ' + won(START), 2.5); play(); });
   $('back').addEventListener('click', function () { openPause(); });
-  function openPause() { save(); $('p-stat').textContent = '운행 ' + G.trips + '회 · ' + won(G.money) + ' · ' + G.km.toFixed(1) + ' km'; RR.paused = true; show('s-pause'); }
+  /* how much memory this phone's browser gives the game and how much it uses (to judge building the next region ahead
+     while the last one is still kept), and how long the last region change took */
+  function memLine() { var m = performance.memory, out = []; if (m) out.push('메모리 ' + Math.round(m.usedJSHeapSize / 1048576) + ' / 한도 ' + Math.round(m.jsHeapSizeLimit / 1048576) + ' MB'); if (navigator.deviceMemory) out.push('기기 램 약 ' + navigator.deviceMemory + ' GB');
+    if (window.REGION && REGION.lastSwap) out.push('구역 넘어가기 ' + (REGION.lastSwap / 1000).toFixed(1) + '초'); return out.join(' · '); }
+  function openPause() { save(); $('p-stat').textContent = '운행 ' + G.trips + '회 · ' + won(G.money) + ' · ' + G.km.toFixed(1) + ' km'; $('p-mem').textContent = memLine(); RR.paused = true; show('s-pause'); }
   $('p-go').addEventListener('click', function () { RR.paused = false; show(null); });
   $('p-gar').addEventListener('click', function () { show(null); document.body.classList.add('ingar'); RR.career.open('perf'); });
   $('p-co').addEventListener('click', function () { show(null); document.body.classList.add('ingar'); RR.career.open('co'); });
