@@ -41,7 +41,7 @@ window.RR = window.RR || {};
   /* how much memory this phone's browser gives the game and how much it uses (to judge building the next region ahead
      while the last one is still kept), and how long the last region change took */
   function memLine() { var m = performance.memory, out = []; if (m) out.push('메모리 ' + Math.round(m.usedJSHeapSize / 1048576) + ' / 한도 ' + Math.round(m.jsHeapSizeLimit / 1048576) + ' MB'); if (navigator.deviceMemory) out.push('기기 램 약 ' + navigator.deviceMemory + ' GB');
-    if (window.REGION && REGION.lastSwap) out.push('구역 넘어가기 ' + (REGION.lastSwap / 1000).toFixed(1) + '초'); return out.join(' · '); }
+    if (window.REGION && REGION.lastSwap) out.push('구역 넘어가기 ' + (REGION.lastSwap / 1000).toFixed(1) + '초' + (REGION.lastJob ? ' (미리 만들며 가장 긴 끊김 ' + REGION.lastJob.maxStep + 'ms)' : '')); return out.join(' · '); }
   function openPause() { save(); $('p-stat').textContent = '운행 ' + G.trips + '회 · ' + won(G.money) + ' · ' + G.km.toFixed(1) + ' km'; $('p-mem').textContent = memLine(); RR.paused = true; show('s-pause'); }
   $('p-go').addEventListener('click', function () { RR.paused = false; show(null); });
   $('p-gar').addEventListener('click', function () { show(null); document.body.classList.add('ingar'); RR.career.open('perf'); });

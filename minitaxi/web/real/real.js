@@ -12,9 +12,25 @@
 /* the world is made once per region: realWorld() builds it from window.OSMDATA (region.js), and is called again for the next
    region without reloading the page - the renderer, its canvas, the controls and the game's state are kept; the old
    world's frame loop stops (its generation is no longer current) and its scene is freed */
-window.realWorld = function () {
-(window.TM = window.TM || []).push(['real.js start', performance.now()]);   var THR = window.THREE, D = window.OSMDATA, LW = 3.2, $ = function (id) { return document.getElementById(id); };
-  var P = D.pts, RR = window.RR = window.RR || {}, GEN = RR.gen = (RR.gen || 0) + 1; RR.ready = false; RR.carried = false;
+/* realWorld(): the world made at once, as on the first region. realWorld(bg): made a little at a time while the last
+   region is still driven in - bg holds the next region's data; the steps run until bg.dead (a time each frame, set by
+   region.js) and then wait; when all is made bg.ready is set, and the world takes over once region.js sets bg.go. Until
+   then it touches nothing of the running game: what it would set on RR it sets on a stand-in that reads through to RR */
+window.realWorld = function (bg) { var it = worldGen(bg || null); if (bg) return it; while (!it.next().done) {} };
+/* the listeners made once for the page (on the kept canvas and the window): out here, so they hold no region's world -
+   inside worldGen they would keep the first region's whole world alive for good, as a closure's scope is shared */
+function attachOnce(cv) { var RR = window.RR; if (RR._orbitOn) return; RR._orbitOn = true; var id = null, lx = 0, ly = 0, orbit = RR.orbit;
+  cv.addEventListener('pointerdown', function (e) { if (id != null || RR.camMode() !== 'chase') return; id = e.pointerId; lx = e.clientX; ly = e.clientY; orbit.held = true; try { cv.setPointerCapture(id); } catch (x) {} });
+  cv.addEventListener('pointermove', function (e) { if (e.pointerId !== id) return; orbit.yaw -= (e.clientX - lx) * .008; orbit.tilt = Math.max(-2.5, Math.min(8, orbit.tilt + (e.clientY - ly) * .03)); lx = e.clientX; ly = e.clientY; });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (ev) { cv.addEventListener(ev, function (e) { if (e.pointerId !== id) return; id = null; orbit.held = false; orbit.upAt = performance.now(); }); });
+  addEventListener('resize', function () { if (RR._onResize) RR._onResize(); }); }
+function* worldGen(bg) {
+  var late = function () { if (!bg) return false; var n = performance.now();
+    if (bg.dbg) { var at = new Error().stack.split('\n')[2]; if (n - bg.lastL > 20) bg.gaps.push([Math.round(n - bg.lastL), bg.lastAt, at]); bg.lastL = n; bg.lastAt = at; }   /* tests: where the long stretches without a break are */
+    return n > bg.dead; };
+(window.TM = window.TM || []).push(['real.js start', performance.now()]);   var THR = window.THREE, D = bg ? bg.D : window.OSMDATA, LW = 3.2, $ = function (id) { return document.getElementById(id); };
+  var LINES0 = (bg ? bg.lines : window.SEOULLINES) || [], ARROWS0 = (bg ? bg.arrows : window.SEOULARROWS) || [], START0 = bg ? bg.start : (window.REGION && REGION.start);
+  var LIVE = window.RR = window.RR || {}, RR = bg ? Object.create(LIVE) : LIVE, P = D.pts, GEN = bg ? -1 : (RR.gen = (RR.gen || 0) + 1); RR.ready = false; RR.carried = false;
 
   // ---------- the road graph ----------
   function len2(a, b) { return Math.hypot(b[0] - a[0], b[1] - a[1]); }
@@ -40,21 +56,21 @@ window.realWorld = function () {
   Object.keys(adj).forEach(function (k) { var n = +k; if (!key(n)) return; adj[n].forEach(function (e0) { var id = n + '>' + e0.to + '@' + e0.r; if (seen.has(id)) return;
     var nodes = [n], cur = n, e = e0; while (true) { seen.add(cur + '>' + e.to + '@' + e.r); seen.add(e.to + '>' + cur + '@' + e.r); nodes.push(e.to); var nx = e.to; if (key(nx)) break; var nxt = adj[nx].filter(function (q) { return q.to !== cur; })[0]; if (!nxt) break; cur = nx; e = nxt; if (nodes.length > 4000) break; }
     var r = D.roads[e0.r], back = r.o && !e0.fw; if (back) nodes.reverse(); segs.push({ n: nodes, r: r, a: nodes[0], b: nodes[nodes.length - 1], pts: nodes.map(function (q) { return P[q]; }) }); }); });
-  segs.forEach(function (s) { s.len = cumOf(s.pts).pop(); s.lw = LW; });
+  for (var _f0 = 0, _a0 = segs, _a0n = _a0.length; _f0 < _a0n; _f0++) { if (late()) yield; (function (s) { s.len = cumOf(s.pts).pop(); s.lw = LW; })(_a0[_f0], _f0); }
   /* a divided road is two one-way ways, one down each carriageway's middle, and slip roads run beside main ones; where two
      ways run closer than their lanes need (Sejong-daero's median is narrower than ten lanes of 3.2 m) both are given
      narrower lanes (down to 2.5 m) so they do not overlap */
   var half = function (s) { return (s.r.o ? s.r.l : Math.max(1, Math.floor(s.r.l / 2)) * 2) * LW / 2; }, sh = {};
-  segs.forEach(function (s) { var c = cumOf(s.pts), L = c[c.length - 1]; s.smp = []; for (var d = Math.min(10, L / 2); d < L - Math.min(10, L / 2) + .01; d += 4) { var p = cut(s.pts, d, d + .01)[0]; s.smp.push(p); var k = Math.floor(p[0] / 20) + ',' + Math.floor(p[1] / 20); (sh[k] = sh[k] || []).push([p, s]); } });
-  segs.forEach(function (s) { s.smp.forEach(function (p) { for (var i = -1; i <= 1; i++) for (var j = -1; j <= 1; j++) (sh[(Math.floor(p[0] / 20) + i) + ',' + (Math.floor(p[1] / 20) + j)] || []).forEach(function (q) { var o = q[1]; if (o === s) return;
-    var d = len2(p, q[0]), need = half(s) + half(o); if (d < need) { var k = Math.max(2.5 / LW, (d - .3) / need); s.lw = Math.min(s.lw, LW * k); o.lw = Math.min(o.lw, LW * k); } }); }); });
+  for (var _f1 = 0, _a1 = segs, _a1n = _a1.length; _f1 < _a1n; _f1++) { if (late()) yield; (function (s) { var c = cumOf(s.pts), L = c[c.length - 1]; s.smp = []; for (var d = Math.min(10, L / 2); d < L - Math.min(10, L / 2) + .01; d += 4) { var p = cut(s.pts, d, d + .01)[0]; s.smp.push(p); var k = Math.floor(p[0] / 20) + ',' + Math.floor(p[1] / 20); (sh[k] = sh[k] || []).push([p, s]); } })(_a1[_f1], _f1); }
+  for (var _f2 = 0, _a2 = segs, _a2n = _a2.length; _f2 < _a2n; _f2++) { if (late()) yield; (function (s) { s.smp.forEach(function (p) { for (var i = -1; i <= 1; i++) for (var j = -1; j <= 1; j++) (sh[(Math.floor(p[0] / 20) + i) + ',' + (Math.floor(p[1] / 20) + j)] || []).forEach(function (q) { var o = q[1]; if (o === s) return;
+    var d = len2(p, q[0]), need = half(s) + half(o); if (d < need) { var k = Math.max(2.5 / LW, (d - .3) / need); s.lw = Math.min(s.lw, LW * k); o.lw = Math.min(o.lw, LW * k); } }); }); })(_a2[_f2], _f2); }
   /* ---------- Seoul's painted lines (서울 열린데이터광장 OA-15537 '차선', 2021, 공공누리 제1유형) ----------
      Each road is cut across every 4 m and the lines painted on it read off: the yellow centre line, the white lane lines
      either side, an edge line. Where that holds along most of the road it gives the road its real lanes - how many each
      way, how wide, and where the centre line is (OSM's line is often a few metres off it). The lines are from 2021; where
      the 2026 arrows do not sit in the lanes they give (Gwanghwamun, rebuilt in 2022-23) they are not used, and the road
      keeps the lanes worked out from OSM. */
-  function measureLanes(segs, LINES, ARROWS) {
+  function* measureLanes(segs, LINES, ARROWS) {
     var PAINT = { '001': 'c', '002': 'c', '006': 'l', '008': 'l', '005': 'l', '017': 'l', '007': 'e', '009': 'e', '010': 'e' };   // 009 / 010: the yellow no-parking lines along the kerb, so the road's edge
     var grid = {}; LINES.forEach(function (l) { var t = PAINT[l.k]; if (!t) return; for (var i = 1; i < l.p.length; i++) { var a = l.p[i - 1], b = l.p[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < .2) continue; var sg = { a: a, b: b, ux: (b[0] - a[0]) / L, uy: (b[1] - a[1]) / L, L: L, t: t, k2: l.k2 };
       var x0 = Math.floor(Math.min(a[0], b[0]) / 20), x1 = Math.floor(Math.max(a[0], b[0]) / 20), y0 = Math.floor(Math.min(a[1], b[1]) / 20), y1 = Math.floor(Math.max(a[1], b[1]) / 20);
@@ -72,7 +88,7 @@ window.realWorld = function () {
       if (g < 1.6) continue; if (g > 4.6) break; if (g < 2.3) continue; b.push(h.t); gaps.push(g); }
       return { lanes: closed ? b.length - 1 : b.length, gaps: gaps, closed: closed }; }
     var res = {};
-    segs.forEach(function (s) { if (s.r.k === 'service') return; var c = [0]; for (var i = 1; i < s.pts.length; i++) c.push(c[i - 1] + Math.hypot(s.pts[i][0] - s.pts[i - 1][0], s.pts[i][1] - s.pts[i - 1][1])); var L = c[c.length - 1]; if (L < 20) return;
+    for (var _f0 = 0, _a0 = segs, _a0n = _a0.length; _f0 < _a0n; _f0++) { if (late()) yield; (function (s) { if (s.r.k === 'service') return; var c = [0]; for (var i = 1; i < s.pts.length; i++) c.push(c[i - 1] + Math.hypot(s.pts[i][0] - s.pts[i - 1][0], s.pts[i][1] - s.pts[i - 1][1])); var L = c[c.length - 1]; if (L < 20) return;
       var at = function (d) { var i = 1; while (i < c.length - 1 && c[i] < d) i++; var a = s.pts[i - 1], b = s.pts[i], t = (d - c[i - 1]) / ((c[i] - c[i - 1]) || 1), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return { p: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], d: [(b[0] - a[0]) / l, (b[1] - a[1]) / l] }; };
       var st = [], tried = 0, R = Math.max(14, s.w / 2 + 8);
       for (var d = 8; d < L - 8; d += 4) { tried++; var q = at(d), h = hits(q.p, q.d, R);
@@ -97,20 +113,22 @@ window.realWorld = function () {
         var inA = 0, outA = 0; (ARROWS || []).forEach(function (a) { if (a.hx == null) return; for (var i = 1; i < s.pts.length; i++) { var p = s.pts[i - 1], q = s.pts[i], dx = q[0] - p[0], dy = q[1] - p[1], l2 = dx * dx + dy * dy, l = Math.sqrt(l2) || 1, t = ((a.x - p[0]) * dx + (a.y - p[1]) * dy) / (l2 || 1); if (t < 0 || t > 1) continue;
           if (Math.abs(dx * a.hx + dy * a.hy) / l < .85) continue; var e = ((a.x - p[0]) * -dy + (a.y - p[1]) * dx) / l; if (Math.abs(e) > 20) continue; if (e >= lo && e <= hi) inA++; else if (Math.abs(e) < Math.max(Math.abs(lo), Math.abs(hi)) + 6) outA++; break; } });
         r.arrIn = inA; r.arrOut = outA; if (outA > 1 && outA > inA * .25) { r.ok = false; r.why = 'arrows'; } }
-      res[s.id] = r; });
+      res[s.id] = r; })(_a0[_f0], _f0); }
     return res; }
-  var ARH = (window.SEOULARROWS || []).filter(function (a) { return a.drn != null; }).map(function (a) { var b = (90 - a.drn) * Math.PI / 180; return { x: a.x, y: a.y, hx: Math.sin(b), hy: -Math.cos(b) }; });
-(window.TM = window.TM || []).push(['measureLanes', performance.now()]);   var MEAS = measureLanes(segs.map(function (s, i) { s.id = i; return s; }), window.SEOULLINES || [], ARH);
+  var ARH = ARROWS0.filter(function (a) { return a.drn != null; }).map(function (a) { var b = (90 - a.drn) * Math.PI / 180; return { x: a.x, y: a.y, hx: Math.sin(b), hy: -Math.cos(b) }; });
+if (late()) yield;
+(window.TM = window.TM || []).push(['measureLanes', performance.now()]);   var MEAS = yield* measureLanes(segs.map(function (s, i) { s.id = i; return s; }), LINES0, ARH);
   function shiftPts(s, sh) { var cum = cumOf(s.pts), tot = cum[cum.length - 1], src = s.pts; s.pts = src.map(function (p, k) { if (k === 0 || k === src.length - 1) return p; var t = Math.min(1, Math.min(cum[k], tot - cum[k]) / 12), a = src[k - 1], b = src[k + 1], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [p[0] - dy / l * sh * t, p[1] + dx / l * sh * t]; }); s.len = cumOf(s.pts).pop(); }
-  segs.forEach(function (s) { s.nf = s.r.o ? s.r.l : Math.max(1, Math.floor(s.r.l / 2)); s.nb = s.r.o ? 0 : s.nf; s.yc = 0; var m = MEAS[s.id]; if (!m || !m.ok) return;
+  for (var _f3 = 0, _a3 = segs, _a3n = _a3.length; _f3 < _a3n; _f3++) { if (late()) yield; (function (s) { s.nf = s.r.o ? s.r.l : Math.max(1, Math.floor(s.r.l / 2)); s.nb = s.r.o ? 0 : s.nf; s.yc = 0; var m = MEAS[s.id]; if (!m || !m.ok) return;
     s.meas = m; s.lw = Math.max(2.6, Math.min(3.8, m.lw)); s.nf = Math.max(1, m.n[1]); if (!s.r.o) s.nb = Math.max(1, m.n[0]);
-    var ax = s.r.o ? 0 : (s.nf - s.nb) * s.lw / 2; s.yc = -ax; if (Math.abs(m.ec + ax) > .1 && s.pts.length > 2) shiftPts(s, m.ec + ax); });   // s.pts now runs down the middle of the asphalt; the centre line is s.yc off it
+    var ax = s.r.o ? 0 : (s.nf - s.nb) * s.lw / 2; s.yc = -ax; if (Math.abs(m.ec + ax) > .1 && s.pts.length > 2) shiftPts(s, m.ec + ax); })(_a3[_f3], _f3); }   // s.pts now runs down the middle of the asphalt; the centre line is s.yc off it
+if (late()) yield;
 (window.TM = window.TM || []).push(['measured', performance.now()]);
   RR.meas = MEAS;
   /* the register's lines along the roads, on a 20 m grid, and what crosses a line drawn across the road at a point */
   var LG = {}, ALONG = { '001': 'c', '002': 'c', '003': 'l', '005': 'l', '006': 'l', '008': 'l', '017': 'l', '007': 'e', '009': 'e', '010': 'e' };
-  (window.SEOULLINES || []).forEach(function (l) { var t = ALONG[l.k]; if (!t) return; for (var i = 1; i < l.p.length; i++) { var a = l.p[i - 1], b = l.p[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < .2) continue; var sg = { a: a, b: b, ux: (b[0] - a[0]) / L, uy: (b[1] - a[1]) / L, L: L, t: t, k: l.k, k2: l.k2 };
-    for (var x = Math.floor(Math.min(a[0], b[0]) / 20); x <= Math.floor(Math.max(a[0], b[0]) / 20); x++) for (var y = Math.floor(Math.min(a[1], b[1]) / 20); y <= Math.floor(Math.max(a[1], b[1]) / 20); y++) (LG[x + ',' + y] = LG[x + ',' + y] || []).push(sg); } });
+  for (var _f4 = 0, _a4 = LINES0, _a4n = _a4.length; _f4 < _a4n; _f4++) { if (late()) yield; (function (l) { var t = ALONG[l.k]; if (!t) return; for (var i = 1; i < l.p.length; i++) { var a = l.p[i - 1], b = l.p[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < .2) continue; var sg = { a: a, b: b, ux: (b[0] - a[0]) / L, uy: (b[1] - a[1]) / L, L: L, t: t, k: l.k, k2: l.k2 };
+    for (var x = Math.floor(Math.min(a[0], b[0]) / 20); x <= Math.floor(Math.max(a[0], b[0]) / 20); x++) for (var y = Math.floor(Math.min(a[1], b[1]) / 20); y <= Math.floor(Math.max(a[1], b[1]) / 20); y++) (LG[x + ',' + y] = LG[x + ',' + y] || []).push(sg); } })(_a4[_f4], _f4); }
   var across = function (p, d, R) { var nx = -d[1], ny = d[0], out = [], seen = new Set();
     for (var i = -1; i <= 1; i++) for (var j = -1; j <= 1; j++) (LG[(Math.floor(p[0] / 20) + i) + ',' + (Math.floor(p[1] / 20) + j)] || []).forEach(function (sg) { if (seen.has(sg)) return; seen.add(sg); if (Math.abs(sg.ux * d[0] + sg.uy * d[1]) < .9) return;
       var den = nx * sg.uy - ny * sg.ux; if (Math.abs(den) < 1e-6) return; var ax = sg.a[0] - p[0], ay = sg.a[1] - p[1], t = (ax * sg.uy - ay * sg.ux) / den, s2 = (ax * ny - ay * nx) / den; if (s2 < -.01 || s2 > sg.L + .01 || Math.abs(t) > R) return; out.push({ t: t, sg: sg }); });
@@ -121,7 +139,7 @@ window.realWorld = function () {
      pocket: the road widens outward by a lane over 15 m, the through lanes move out with it, and the new lane keeps the
      inner place by the centre line, for turning left. The lines, the lanes, the asphalt and the kerb all follow it */
   var PKT = 15;
-  segs.forEach(function (s) { s.pk = {}; if (!s.meas || s.r.o || s.r.k === 'service') return; var c = cumOf(s.pts), L = c[c.length - 1];
+  for (var _f5 = 0, _a5 = segs, _a5n = _a5.length; _f5 < _a5n; _f5++) { if (late()) yield; (function (s) { s.pk = {}; if (!s.meas || s.r.o || s.r.k === 'service') return; var c = cumOf(s.pts), L = c[c.length - 1];
     [[1, 'f'], [-1, 'b']].forEach(function (q) { var side = q[0], n0 = side > 0 ? s.nf : s.nb, res = [];
       for (var x = 8; x < Math.min(130, L - 12); x += 3) { var d = side > 0 ? L - x : x, sg2 = cut(s.pts, Math.max(0, d - 1), Math.min(L, d + 1)), p = cut(s.pts, d, d + .01)[0], h = across(p, dirAt(sg2, false), s.w / 2 + s.lw + 4), ce = null;
         h.forEach(function (o) { if (o.sg.t === 'c' && Math.abs(o.t - s.yc) < 3 && (!ce || Math.abs(o.t - s.yc) < Math.abs(ce.t - s.yc))) ce = o; }); if (!ce) { res.push(null); continue; }
@@ -132,12 +150,13 @@ window.realWorld = function () {
       var best = 0; for (var k = 0; k < res.length; k++) { if (!res[k] || res[k].n !== n0 + 1) continue; var yes = 0, all = 0; for (var m = 0; m <= k; m++) if (res[m]) { all++; if (res[m].n === n0 + 1) yes++; } if (all >= 5 && yes >= all * .75) best = res[k].x; }
       if (best < 25 || best + 3 > L - 30 - PKT) return;
       var beyond = res.filter(function (o) { return o && o.x > best + 6; }), same = beyond.filter(function (o) { return o.n === n0; }).length; if (beyond.length && same < beyond.length * .5) return;   // a road wider all along, not a pocket
-      s.pk[q[1]] = { len: best + 3 }; }); });
+      s.pk[q[1]] = { len: best + 3 }; }); })(_a5[_f5], _f5); }
   var clamp01 = function (v) { return Math.max(0, Math.min(1, v)); };
-  segs.forEach(function (s) { s.pk = s.pk || {}; s.t0 = 0;
+  for (var _f6 = 0, _a6 = segs, _a6n = _a6.length; _f6 < _a6n; _f6++) { if (late()) yield; (function (s) { s.pk = s.pk || {}; s.t0 = 0;
     /* how far the pocket has opened at distance d along the road (0 to 1), on the side going on (1) or coming back (-1) */
     s.ramp = function (side, d) { var q = side > 0 ? s.pk.f : s.pk.b; if (!q) return 0; return side > 0 ? clamp01((d - (s.len - q.len - PKT)) / PKT) : clamp01((q.len + PKT - d) / PKT); };
-    s.half = function (side, d) { return s.w / 2 + s.lw * s.ramp(side, d); }; });
+    s.half = function (side, d) { return s.w / 2 + s.lw * s.ramp(side, d); }; })(_a6[_f6], _f6); }
+if (late()) yield;
 (window.TM = window.TM || []).push(['pockets', performance.now()]);
   RR.pockets = segs.filter(function (s) { return s.pk && (s.pk.f || s.pk.b); }).map(function (s) { return [s.id, s.r.nm, s.pk.f && s.pk.f.len, s.pk.b && s.pk.b.len]; });
   /* the lanes of an alley fit between its buildings: the clear width either side is measured on a building map and the
@@ -149,7 +168,7 @@ window.realWorld = function () {
      to what is left - to 2.5 m on main roads (a little under Seoul's 2.75 m least), 1.9 m in alleys, where a car passes
      another at a crawl, and a one-lane alley to the street it has */
   var ALLEY = { service: 1, residential: 1, living_street: 1, unclassified: 1, track: 1 };
-  segs.forEach(function (s) { var nl = s.r.o ? s.r.l : Math.max(1, Math.floor(s.r.l / 2)) * 2, c = cumOf(s.pts), L = c[c.length - 1], cl = [], cr = [], END = Math.min(6, L / 2);
+  for (var _f7 = 0, _a7 = segs, _a7n = _a7.length; _f7 < _a7n; _f7++) { if (late()) yield; (function (s) { var nl = s.r.o ? s.r.l : Math.max(1, Math.floor(s.r.l / 2)) * 2, c = cumOf(s.pts), L = c[c.length - 1], cl = [], cr = [], END = Math.min(6, L / 2);
     for (var d = END; d < L - END + .01; d += 2) { var p = cut(s.pts, d, d + .01)[0], dd = dirAt(cut(s.pts, Math.max(0, d - 1), Math.min(L, d + 1)), false);
       [[1, cr], [-1, cl]].forEach(function (q) { var sg = q[0], e = .5; for (; e < 16; e += .5) if (isB(p[0] - dd[1] * e * sg, p[1] + dd[0] * e * sg)) break; q[1].push(e); }); }
     var low = function (a) { if (!a.length) return 16; a = a.slice().sort(function (x, y) { return x - y; }); return a[Math.floor(a.length * .05)]; }, R = low(cr), Lf = low(cl);   // the nearest building each side, a stray sample or two aside
@@ -160,8 +179,9 @@ window.realWorld = function () {
     if (Math.abs(shift) > .2 && s.pts.length > 2) { var cum = cumOf(s.pts), tot = cum[cum.length - 1]; s.pts = s.pts.map(function (p, k) { if (k === 0 || k === s.pts.length - 1) return p; var t = Math.min(1, Math.min(cum[k], tot - cum[k]) / 12), a = s.pts[k - 1], b = s.pts[k + 1], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [p[0] - dy / l * shift * t, p[1] + dx / l * shift * t]; }); s.len = cumOf(s.pts).pop(); R -= shift; Lf += shift; }
     var room = 2 * Math.min(R, Lf) - .6, minW = ALLEY[s.r.k] ? 1.9 : 2.5;
     if (room < nl * s.lw) s.lw = Math.max(minW, room / nl);
-    if (s.r.k === 'service' && s.r.l <= 1 && room < nl * s.lw) s.narrow = Math.max(2.6, room); });
-  segs.forEach(function (s) { s.w = s.narrow || (s.r.o ? s.nf * s.lw : (s.nf + s.nb) * s.lw + .4); });
+    if (s.r.k === 'service' && s.r.l <= 1 && room < nl * s.lw) s.narrow = Math.max(2.6, room); })(_a7[_f7], _f7); }
+  for (var _f8 = 0, _a8 = segs, _a8n = _a8.length; _f8 < _a8n; _f8++) { if (late()) yield; (function (s) { s.w = s.narrow || (s.r.o ? s.nf * s.lw : (s.nf + s.nb) * s.lw + .4); })(_a8[_f8], _f8); }
+if (late()) yield;
 (window.TM = window.TM || []).push(['alleys', performance.now()]);
   // junctions: key nodes, with those joined by a short segment between two real junctions made one
   var deg = {}; segs.forEach(function (s) { deg[s.a] = (deg[s.a] || 0) + 1; deg[s.b] = (deg[s.b] || 0) + 1; });
@@ -172,15 +192,15 @@ window.realWorld = function () {
   var mem = {}; Object.keys(par).forEach(function (k) { mem[k] = [+k]; });
   var join = function (a, b, lim) { var ra = find(a), rb = find(b); if (ra === rb) return false; var all = mem[ra].concat(mem[rb]), cx0 = 0, cy0 = 0; all.forEach(function (n) { cx0 += P[n][0]; cy0 += P[n][1]; }); cx0 /= all.length; cy0 /= all.length;
     for (var i = 0; i < all.length; i++) if (Math.hypot(P[all[i]][0] - cx0, P[all[i]][1] - cy0) > lim) return false; par[ra] = rb; mem[rb] = all; return true; };
-  segs.forEach(function (s) { if (s.len < 26 && deg[s.a] >= 3 && deg[s.b] >= 3 && s.r.k !== 'service') join(s.a, s.b, 20); });
+  for (var _f9 = 0, _a9 = segs, _a9n = _a9.length; _f9 < _a9n; _f9++) { if (late()) yield; (function (s) { if (s.len < 26 && deg[s.a] >= 3 && deg[s.b] >= 3 && s.r.k !== 'service') join(s.a, s.b, 20); })(_a9[_f9], _f9); }
   var JS = {}, junctions = [];
   Object.keys(deg).forEach(function (k) { var root = find(+k); var J = JS[root]; if (!J) { J = JS[root] = { id: junctions.length, nodes: [], in: [], out: [], links: [] }; junctions.push(J); } J.nodes.push(+k); });
   var JOf = function (n) { return JS[find(n)]; };
-  junctions.forEach(function (J) { var x = 0, y = 0; J.nodes.forEach(function (n) { x += P[n][0]; y += P[n][1]; }); J.c = [x / J.nodes.length, y / J.nodes.length]; J.r = 0; J.nodes.forEach(function (n) { J.r = Math.max(J.r, len2(J.c, P[n])); }); J.dead = J.nodes.length === 1 && deg[J.nodes[0]] === 1; });
+  for (var _f10 = 0, _a10 = junctions, _a10n = _a10.length; _f10 < _a10n; _f10++) { if (late()) yield; (function (J) { var x = 0, y = 0; J.nodes.forEach(function (n) { x += P[n][0]; y += P[n][1]; }); J.c = [x / J.nodes.length, y / J.nodes.length]; J.r = 0; J.nodes.forEach(function (n) { J.r = Math.max(J.r, len2(J.c, P[n])); }); J.dead = J.nodes.length === 1 && deg[J.nodes[0]] === 1; })(_a10[_f10], _f10); }
   var innerSegs = []; segs = segs.filter(function (s) { s.A = JOf(s.a); s.B = JOf(s.b); if (s.A === s.B) innerSegs.push(s); return s.A !== s.B; });
-  segs.forEach(function (s, i) { s.id = i; });
-  segs.forEach(function (s) { [s.A, s.B].forEach(function (J) { J.wmax = Math.max(J.wmax || 0, s.w); }); });
-  junctions.forEach(function (J) { J.r = J.dead ? 0 : J.r + (J.wmax || 6) * .55 + 1; });
+  for (var _f11 = 0, _a11 = segs, _a11n = _a11.length; _f11 < _a11n; _f11++) { if (late()) yield; (function (s, i) { s.id = i; })(_a11[_f11], _f11); }
+  for (var _f12 = 0, _a12 = segs, _a12n = _a12.length; _f12 < _a12n; _f12++) { if (late()) yield; (function (s) { [s.A, s.B].forEach(function (J) { J.wmax = Math.max(J.wmax || 0, s.w); }); })(_a12[_f12], _f12); }
+  for (var _f13 = 0, _a13 = junctions, _a13n = _a13.length; _f13 < _a13n; _f13++) { if (late()) yield; (function (J) { J.r = J.dead ? 0 : J.r + (J.wmax || 6) * .55 + 1; })(_a13[_f13], _f13); }
   /* two junctions whose road between them would be under 8 m once both are cut back are one junction (a car waiting on
      such a stub would stand inside the box) */
   var again = false; segs.forEach(function (s) { if (s.A !== s.B && !s.A.dead && !s.B.dead && s.len < s.A.r + s.B.r + 8) { if (join(s.A.nodes[0], s.B.nodes[0], 24)) again = true; } });
@@ -188,7 +208,7 @@ window.realWorld = function () {
     junctions = js2; JS = JS2; junctions.forEach(function (J) { var x = 0, y = 0; J.nodes.forEach(function (n) { x += P[n][0]; y += P[n][1]; }); J.c = [x / J.nodes.length, y / J.nodes.length]; J.r = 0; J.nodes.forEach(function (n) { J.r = Math.max(J.r, len2(J.c, P[n])); }); J.dead = J.nodes.length === 1 && deg[J.nodes[0]] === 1; });
     segs = segs.filter(function (s) { s.A = JOf(s.a); s.B = JOf(s.b); if (s.A === s.B) innerSegs.push(s); return s.A !== s.B; }); segs.forEach(function (s, i) { s.id = i; [s.A, s.B].forEach(function (J) { J.wmax = Math.max(J.wmax || 0, s.w); }); });
     junctions.forEach(function (J) { J.r = J.dead ? 0 : J.r + (J.wmax || 6) * .55 + 1; }); }
-  junctions.forEach(function (J) { J.sig = D.sig.some(function (n) { return len2(P[n], J.c) < J.r + 14; }) && !J.dead && J.nodes.length + 0 >= 1; });
+  for (var _f14 = 0, _a14 = junctions, _a14n = _a14.length; _f14 < _a14n; _f14++) { if (late()) yield; (function (J) { J.sig = D.sig.some(function (n) { return len2(P[n], J.c) < J.r + 14; }) && !J.dead && J.nodes.length + 0 >= 1; })(_a14[_f14], _f14); }
   /* how far back from a junction a road's lanes stop: until both its edges are clear of every road crossing it there
      (that road's half width and a metre), so the stop line sits at the crossing road's kerb as it does on the street -
      not a fixed radius from the junction's middle, which on a junction made of several close nodes cut the lanes short
@@ -203,10 +223,11 @@ window.realWorld = function () {
     for (var d = 0; d < max; d += .5) { var p = cut(line, d, d + .01), q = p[0], dd = dirAt(p.length > 1 ? p : line, false), nx = -dd[1] * s.w / 2, ny = dd[0] * s.w / 2;
       if (obs.every(function (o) { return distLine(q[0] + nx, q[1] + ny, o.pts) > o.w && distLine(q[0] - nx, q[1] - ny, o.pts) > o.w && distLine(q[0], q[1], o.pts) > o.w; })) return Math.min(max, Math.max(3, d)); }
     return max; }
+if (late()) yield;
 (window.TM = window.TM || []).push(['junctions', performance.now()]);
   // lanes
   var lanes = [];
-  segs.forEach(function (s) { if (s.r.k === 'service') { s.core = s.pts; return; } var t0 = trimAt(s, s.A, false), t1 = trimAt(s, s.B, true), core = cut(s.pts, t0, s.len - t1); s.core = core; s.t0 = t0;
+  for (var _f15 = 0, _a15 = segs, _a15n = _a15.length; _f15 < _a15n; _f15++) { if (late()) yield; (function (s) { if (s.r.k === 'service') { s.core = s.pts; return; } var t0 = trimAt(s, s.A, false), t1 = trimAt(s, s.B, true), core = cut(s.pts, t0, s.len - t1); s.core = core; s.t0 = t0;
     var mk = function (line, A, B, n, i, rev) { var L = { kind: 'lane', pts: line, cum: cumOf(line), A: A, B: B, i: i, n: n, seg: s, rev: rev, cars: [], links: [], max: SPEED[s.r.k] || 10 }; L.len = L.cum[L.cum.length - 1]; L.hS = dirAt(line, false); L.hE = dirAt(line, true); lanes.push(L); A.out.push(L); B.in.push(L); return L; };
     if (s.r.o) for (var i = 0; i < s.nf; i++) mk(offset(core, (i - (s.nf - 1) / 2) * s.lw), s.A, s.B, s.nf, i, false);
     else { var back = core.slice().reverse(), Lc = cumOf(core).pop();
@@ -218,36 +239,37 @@ window.realWorld = function () {
       if (pf) { Pf = mk(offsetF(core, function () { return s.yc + .5 * s.lw + .2; }), s.A, s.B, nF, 0, false); s.A.out.pop(); Pf.pocket = true; Pf.split = s.len - s.pk.f.len - PKT - t0; }
       for (var j = 0; j < s.nf; j++) { var Lf = mk(pf ? offsetF(core, (function (j) { return function (dc) { return s.yc + (j + .5) * s.lw + .2 + s.lw * s.ramp(1, dc + t0); }; })(j)) : offset(core, s.yc + (j + .5) * s.lw + .2), s.A, s.B, nF, j + (pf ? 1 : 0), false); if (pf && j === 0) Lf.pk = Pf; }
       if (pb) { Pb = mk(offsetF(back, function () { return -s.yc + .5 * s.lw + .2; }), s.B, s.A, nB, 0, true); s.B.out.pop(); Pb.pocket = true; Pb.split = Lc - (s.pk.b.len + PKT - t0); }
-      for (j = 0; j < s.nb; j++) { var Lb = mk(pb ? offsetF(back, (function (j) { return function (db) { return -s.yc + (j + .5) * s.lw + .2 + s.lw * s.ramp(-1, Lc - db + t0); }; })(j)) : offset(back, -s.yc + (j + .5) * s.lw + .2), s.B, s.A, nB, j + (pb ? 1 : 0), true); if (pb && j === 0) Lb.pk = Pb; } } });
+      for (j = 0; j < s.nb; j++) { var Lb = mk(pb ? offsetF(back, (function (j) { return function (db) { return -s.yc + (j + .5) * s.lw + .2 + s.lw * s.ramp(-1, Lc - db + t0); }; })(j)) : offset(back, -s.yc + (j + .5) * s.lw + .2), s.B, s.A, nB, j + (pb ? 1 : 0), true); if (pb && j === 0) Lb.pk = Pb; } } })(_a15[_f15], _f15); }
   /* the lanes as a junction's moves lead into them: a pocket's through lanes counted without it */
-  lanes.forEach(function (L) { var p = L.rev ? L.seg.pk.b : L.seg.pk.f; L.ei = p && !L.pocket ? L.i - 1 : L.i; L.en = p ? L.n - 1 : L.n; if (L.pocket) L.ei = 0; });
+  for (var _f16 = 0, _a16 = lanes, _a16n = _a16.length; _f16 < _a16n; _f16++) { if (late()) yield; (function (L) { var p = L.rev ? L.seg.pk.b : L.seg.pk.f; L.ei = p && !L.pocket ? L.i - 1 : L.i; L.en = p ? L.n - 1 : L.n; if (L.pocket) L.ei = 0; })(_a16[_f16], _f16); }
   /* the widened asphalt of each pocket, as quads from the road's own edge out to where it has opened to (and, for the
      rule that no building stands on a road, 0.8 m more) */
-  segs.forEach(function (s) { s.bands = []; [[1, s.pk.f], [-1, s.pk.b]].forEach(function (q) { var side = q[0], pk = q[1]; if (!pk) return; var a = side > 0 ? s.len - pk.len - PKT : 0, b = side > 0 ? s.len : pk.len + PKT, part = dense(cut(s.pts, a, b), 2), c = cumOf(part);
+  for (var _f17 = 0, _a17 = segs, _a17n = _a17.length; _f17 < _a17n; _f17++) { if (late()) yield; (function (s) { s.bands = []; [[1, s.pk.f], [-1, s.pk.b]].forEach(function (q) { var side = q[0], pk = q[1]; if (!pk) return; var a = side > 0 ? s.len - pk.len - PKT : 0, b = side > 0 ? s.len : pk.len + PKT, part = dense(cut(s.pts, a, b), 2), c = cumOf(part);
     var band = function (extra) { var inn = offsetF(part, function () { return side * (s.w / 2 - .1); }), out = offsetF(part, function (d) { return side * (s.half(side, d + a) + extra); }), qs = []; for (var i = 1; i < Math.min(inn.length, out.length); i++) qs.push([inn[i - 1], inn[i], out[i], out[i - 1]]); return qs; };
-    s.bands.push({ side: side, road: band(0), clip: band(.8), walk: band(Math.max(1.5, Math.min(3, (s.clear || 16) - s.w / 2))) }); }); });
+    s.bands.push({ side: side, road: band(0), clip: band(.8), walk: band(Math.max(1.5, Math.min(3, (s.clear || 16) - s.w / 2))) }); }); })(_a17[_f17], _f17); }
   /* a measured road's lanes end at its painted stop line (004 일시정지선), 3.2 m short of the lane's end as everywhere
      here: each lane coming into a junction is cut back or run on to put its stop line where the paint is */
-  var STOPS = (window.SEOULLINES || []).filter(function (l) { return l.k === '004'; });
-  lanes.forEach(function (L) { if (!L.seg.meas) return; var e = L.pts[L.pts.length - 1], h = L.hE, best = null;
+  var STOPS = LINES0.filter(function (l) { return l.k === '004'; });
+  for (var _f18 = 0, _a18 = lanes, _a18n = _a18.length; _f18 < _a18n; _f18++) { if (late()) yield; (function (L) { if (!L.seg.meas) return; var e = L.pts[L.pts.length - 1], h = L.hE, best = null;
     STOPS.forEach(function (l) { for (var i = 1; i < l.p.length; i++) { var a = l.p[i - 1], b = l.p[i], ux = b[0] - a[0], uy = b[1] - a[1], ll = Math.hypot(ux, uy); if (ll < .3) continue; ux /= ll; uy /= ll;
       if (Math.abs(ux * h[0] + uy * h[1]) > .5) continue;   // across the lane
       var den = h[0] * uy - h[1] * ux; if (Math.abs(den) < 1e-6) continue; var ax = a[0] - e[0], ay = a[1] - e[1], t = (ax * uy - ay * ux) / den, s2 = (ax * h[1] - ay * h[0]) / den;
       if (s2 < -.6 || s2 > ll + .6 || t < -30 || t > 3) continue;   /* run on at most 6 m into the junction, where it would cross other moves */ if (!best || Math.abs(t) < Math.abs(best)) best = t; } });
     if (best == null) return; var d = best + 3.2; if (Math.abs(d) < .2) return;
     if (d < 0) { if (L.len + d < 6) return; L.pts = cut(L.pts, 0, L.len + d); } else L.pts = L.pts.concat([[e[0] + h[0] * d, e[1] + h[1] * d]]);
-    L.cum = cumOf(L.pts); L.len = L.cum[L.cum.length - 1]; L.hE = dirAt(L.pts, true); L.stopReal = true; });
+    L.cum = cumOf(L.pts); L.len = L.cum[L.cum.length - 1]; L.hE = dirAt(L.pts, true); L.stopReal = true; })(_a18[_f18], _f18); }
   /* the paved area of each junction: the hull of where its roads' edges reach it (not a disc, which spilt over the
      corners onto the footways and, at a big crossing, over the roads round it) */
   function hull(pts) { pts = pts.slice().sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; }); if (pts.length < 3) return pts; var cr = function (o, a, b) { return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); }, lo = [], up = [];
     pts.forEach(function (p) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }); for (var i = pts.length - 1; i >= 0; i--) { var p = pts[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
     lo.pop(); up.pop(); return lo.concat(up); }
-  junctions.forEach(function (J) { J.edge = []; J.nodes.forEach(function (n) { J.edge.push(P[n]); }); });
-  segs.forEach(function (s) { [[s.A, s.core[0], dirAt(s.core, false)], [s.B, s.core[s.core.length - 1], dirAt(s.core, true)]].forEach(function (q) { var J = q[0], p = q[1], d = q[2], wr = s.w / 2 + (J === s.B && s.pk.f ? s.lw : 0), wl = s.w / 2 + (J === s.A && s.pk.b ? s.lw : 0); J.edge.push([p[0] - d[1] * wr, p[1] + d[0] * wr], [p[0] + d[1] * wl, p[1] - d[0] * wl]); }); });
-  junctions.forEach(function (J) { J.hull = J.r > 0 ? hull(J.edge) : []; });
+  for (var _f19 = 0, _a19 = junctions, _a19n = _a19.length; _f19 < _a19n; _f19++) { if (late()) yield; (function (J) { J.edge = []; J.nodes.forEach(function (n) { J.edge.push(P[n]); }); })(_a19[_f19], _f19); }
+  for (var _f20 = 0, _a20 = segs, _a20n = _a20.length; _f20 < _a20n; _f20++) { if (late()) yield; (function (s) { [[s.A, s.core[0], dirAt(s.core, false)], [s.B, s.core[s.core.length - 1], dirAt(s.core, true)]].forEach(function (q) { var J = q[0], p = q[1], d = q[2], wr = s.w / 2 + (J === s.B && s.pk.f ? s.lw : 0), wl = s.w / 2 + (J === s.A && s.pk.b ? s.lw : 0); J.edge.push([p[0] - d[1] * wr, p[1] + d[0] * wr], [p[0] + d[1] * wl, p[1] - d[0] * wl]); }); })(_a20[_f20], _f20); }
+  for (var _f21 = 0, _a21 = junctions, _a21n = _a21.length; _f21 < _a21n; _f21++) { if (late()) yield; (function (J) { J.hull = J.r > 0 ? hull(J.edge) : []; })(_a21[_f21], _f21); }
   // moves through each junction
   function bez(p0, d0, p3, d3) { var k = Math.max(d0[0] * d3[0] + d0[1] * d3[1] < -.8 ? 6 : 2, len2(p0, p3) * .42), c1 = [p0[0] + d0[0] * k, p0[1] + d0[1] * k], c2 = [p3[0] - d3[0] * k, p3[1] - d3[1] * k], out = [], n = Math.max(3, Math.ceil(len2(p0, p3) / 1.2));
     for (var i = 0; i <= n; i++) { var t = i / n, u = 1 - t; out.push([u * u * u * p0[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * p3[0], u * u * u * p0[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * p3[1]]); } return out; }
+if (late()) yield;
 (window.TM = window.TM || []).push(['lanes', performance.now()]);
   var links = [];
   /* turn restrictions mapped in OpenStreetMap (no left turn here, straight only there...): by the junction they are at */
@@ -256,8 +278,8 @@ window.realWorld = function () {
      marking is used): at a four-phase crossing the first lane turns left only (and may U-turn on the left arrow, the
      common "좌회전 시 유턴" sign), the middle lanes go straight, the kerb lane straight or right; elsewhere the first lane
      goes straight or left (직좌), the kerb lane straight or right; a one-lane approach any way */
-  junctions.forEach(function (J) { if (!J.sig || !J.in.length) return; var ref = J.in.reduce(function (a, L) { return !a || L.n > a.n ? L : a; }, null).hE, big = [0, 0];
-    J.in.forEach(function (L) { var ax = Math.abs(L.hE[0] * ref[0] + L.hE[1] * ref[1]) > .7 ? 0 : 1; if (L.n >= 2) big[ax] = 1; }); J.sig4 = !!(big[0] && big[1]); });
+  for (var _f22 = 0, _a22 = junctions, _a22n = _a22.length; _f22 < _a22n; _f22++) { if (late()) yield; (function (J) { if (!J.sig || !J.in.length) return; var ref = J.in.reduce(function (a, L) { return !a || L.n > a.n ? L : a; }, null).hE, big = [0, 0];
+    J.in.forEach(function (L) { var ax = Math.abs(L.hE[0] * ref[0] + L.hE[1] * ref[1]) > .7 ? 0 : 1; if (L.n >= 2) big[ax] = 1; }); J.sig4 = !!(big[0] && big[1]); })(_a22[_f22], _f22); }
   /* ---------- the real road arrows ----------
      Seoul's own register of road arrows (서울 열린데이터광장 OA-15536 '방향표시', 공공누리 제1유형): each arrow's place, its
      direction (DRN: degrees counter-clockwise from east, as checked against the lanes it lies in) and its kind. An arrow
@@ -265,18 +287,19 @@ window.realWorld = function () {
      line says where that lane may go. Arrows that forbid (no left, no U-turn...) apply to the whole approach. */
   var ARW = { '005': 'L', '006': 'R', '007': 'S', '008': 'SL', '009': 'SR', '010': 'U', '011': 'LU', '013': 'LR', '014': 'SLR', '015': 'SU' };
   var BAN = { '001': 'R', '002': 'S', '003': 'LR', '004': 'U', '012': 'L', '016': 'SU', '017': 'SR', '018': 'SL', '024': 'LU' };
-  var ARROWS = (window.SEOULARROWS || []).filter(function (a) { return a.drn != null; });
+  var ARROWS = ARROWS0.filter(function (a) { return a.drn != null; });
   /* matched by approach, not by lane line: OSM gives a road's centre line, not where its lanes are painted. An arrow
      belongs to an approach when it lies within the road's width of the road's line and points its way; the row of arrows
      nearest the stop line is read across, centre line to kerb, as the lanes from the first to the last */
-  ARROWS.forEach(function (a) { var b = (90 - a.drn) * Math.PI / 180; a.hx = Math.sin(b); a.hy = -Math.cos(b); });
+  for (var _f23 = 0, _a23 = ARROWS, _a23n = _a23.length; _f23 < _a23n; _f23++) { if (late()) yield; (function (a) { var b = (90 - a.drn) * Math.PI / 180; a.hx = Math.sin(b); a.hy = -Math.cos(b); })(_a23[_f23], _f23); }
   var appr = {}; lanes.forEach(function (L) { var k = L.seg.id + (L.rev ? 'r' : 'f'); (appr[k] = appr[k] || []).push(L); });
-  Object.keys(appr).forEach(function (k) { var Ls = appr[k].sort(function (x, y) { return x.i - y.i; }), L0 = Ls[0], seg = L0.seg, line = L0.rev ? seg.pts.slice().reverse() : seg.pts, cum = cumOf(line), Ltot = cum[cum.length - 1], half = seg.w / 2 + 3, mine = [];
+  var akeys = Object.keys(appr);
+  for (var _f0 = 0, _a0 = akeys, _a0n = _a0.length; _f0 < _a0n; _f0++) { if (late()) yield; (function (k) { var Ls = appr[k].sort(function (x, y) { return x.i - y.i; }), L0 = Ls[0], seg = L0.seg, line = L0.rev ? seg.pts.slice().reverse() : seg.pts, cum = cumOf(line), Ltot = cum[cum.length - 1], half = seg.w / 2 + 3, mine = [];
     ARROWS.forEach(function (a) { if (a.lane) return; for (var i = 1; i < line.length; i++) { var p = line[i - 1], q = line[i], dx = q[0] - p[0], dy = q[1] - p[1], l2 = dx * dx + dy * dy || 1, l = Math.sqrt(l2), t = ((a.x - p[0]) * dx + (a.y - p[1]) * dy) / l2; if (t < 0 || t > 1) continue;
       var e = ((a.x - p[0]) * -dy + (a.y - p[1]) * dx) / l;   // + to the right of travel (y runs south), as the lanes' offsets
       if (Math.abs(e) > half || (dx * a.hx + dy * a.hy) / l < .82) continue; if (!seg.r.o && e - (L0.rev ? -seg.yc : seg.yc) < -1) continue;   // a two-way road: its right half only (of its centre line)
       mine.push({ a: a, s: cum[i - 1] + t * l, e: e }); break; } });
-    mine.forEach(function (m) { m.a.lane = L0; m.a.e = m.e; m.a.s = m.s; }); });
+    mine.forEach(function (m) { m.a.lane = L0; m.a.e = m.e; m.a.s = m.s; }); })(_a0[_f0], _f0); }
   /* a row of arrows laid into the lanes, left to right. OSM's line can be metres off the painted lanes (more near a
      junction, where it bends), so an arrow's place across the road is a poor guide; its place in the row is a good one.
      A row with as many arrows as the road has lanes goes one to a lane. One with more (OSM counts fewer lanes than are
@@ -291,13 +314,14 @@ window.realWorld = function () {
       right.forEach(function (m, j) { idx[row.indexOf(m)] = n - right.length + j; }); }
     var used = {}; return idx.map(function (v) { if (v == null) return null; v = Math.max(0, Math.min(n - 1, v)); if (used[v]) return null; used[v] = 1; return v; }); }
   function rowsOf(list) { var out = [], left = list.slice().sort(function (x, y) { return y.s - x.s; }); while (left.length) { var a = left[0], row = left.filter(function (b) { return Math.abs(b.s - a.s) < 4; }); left = left.filter(function (b) { return row.indexOf(b) < 0; }); out.push(row.sort(function (x, y) { return x.e - y.e; })); } return out; }   // nearest the stop line first
-  Object.keys(appr).forEach(function (k) { var Ls = appr[k].slice().sort(function (x, y) { return x.i - y.i; }), seg = Ls[0].seg, n = Ls.length, Ltot = cumOf(seg.pts).pop();
+  var akeys = Object.keys(appr);
+  for (var _f1 = 0, _a1 = akeys, _a1n = _a1.length; _f1 < _a1n; _f1++) { if (late()) yield; (function (k) { var Ls = appr[k].slice().sort(function (x, y) { return x.i - y.i; }), seg = Ls[0].seg, n = Ls.length, Ltot = cumOf(seg.pts).pop();
     var ce = Ls[0].rev ? -seg.yc : seg.yc, lat = function (e) { return seg.r.o ? Math.round(e / seg.lw + (n - 1) / 2) : Math.floor((e - ce - .2) / seg.lw); };
     var mine = ARROWS.filter(function (a) { return a.lane === Ls[0] && kinds(a.k); }).map(function (a) { return { a: a, s: a.s, e: a.e }; }), rows = rowsOf(mine);
     rows.forEach(function (row) { layRow(row, n, lat).forEach(function (v, i) { if (v == null) return; var a = row[i].a; a.L = Ls[v]; if (BAN[a.k]) Ls[v].ban = (Ls[v].ban || '') + BAN[a.k]; }); });
     /* where each lane may go: the row nearest the stop line, within 130 m of it, of the arrows that say where to go */
     var dirRows = rowsOf(mine.filter(function (m) { return ARW[m.a.k] && Ltot - m.s < 130; })); if (!dirRows.length) return;
-    var row = dirRows[0]; layRow(row, n, lat).forEach(function (v, i) { if (v != null && !Ls[v].arw) Ls[v].arw = { s: row[i].s, set: ARW[row[i].a.k] }; }); });
+    var row = dirRows[0]; layRow(row, n, lat).forEach(function (v, i) { if (v != null && !Ls[v].arw) Ls[v].arw = { s: row[i].s, set: ARW[row[i].a.k] }; }); })(_a1[_f1], _f1); }
   RR.arrows = ARROWS;
   function allowed(L, J) {
     var marked = lanes.some(function (M) { return M.seg === L.seg && M.rev === L.rev && M.arw; }), o = {};
@@ -306,7 +330,7 @@ window.realWorld = function () {
     else o = allowedRule(L, J);
     (L.ban || '').split('').forEach(function (k) { delete o[k]; }); return o; }
   function allowedRule(L, J) { if (L.n === 1) return { S: 1, L: 1, R: 1 }; var o = {}; if (L.i === L.n - 1) { o.S = 1; o.R = 1; } else if (L.i === 0) { if (J.sig4) { o.L = 1; o.U = 1; } else { o.S = 1; o.L = 1; } } else o.S = 1; return o; }
-  junctions.forEach(function (J) {
+  for (var _f24 = 0, _a24 = junctions, _a24n = _a24.length; _f24 < _a24n; _f24++) { if (late()) yield; (function (J) {
     J.in.forEach(function (L) { var made = 0, al = allowed(L, J), rs = restrAt[J.id] || [], rid = L.seg.r.id;
       var banned = function (M, turn) { var to = M.seg.r.id, only = rs.filter(function (r) { return r.f === rid && /^only_/.test(r.t) && J.out.some(function (M) { return M.seg.r.id === r.to; }); });   // an 'only' whose road is not at this junction as drawn says nothing here
         if (rs.some(function (r) { return r.f === rid && r.to === to && /^no_/.test(r.t); })) return true;
@@ -347,7 +371,7 @@ window.realWorld = function () {
       for (var p = 0; p < a.pts.length && !hit; p += 1) for (var q = 0; q < b.pts.length; q += 1) if (Math.abs(a.pts[p][0] - b.pts[q][0]) < 3.4 && Math.abs(a.pts[p][1] - b.pts[q][1]) < 3.4 && Math.hypot(a.pts[p][0] - b.pts[q][0], a.pts[p][1] - b.pts[q][1]) < 3.4) { hit = true; break; }   /* paths closer than two car widths and a margin (a turning car sweeps wider than its path) */
       if (hit) { a.conf.push(b); b.conf.push(a); } }
     // two signal phases, by the direction traffic comes in
-  });
+  })(_a24[_f24], _f24); }
   /* ---------- signal plans ----------
      Seoul's signals have no open timing data (the city opened signal states to navigation firms only), so each junction
      gets the plan the police's rules give it, as in the main game:
@@ -358,15 +382,15 @@ window.realWorld = function () {
      the left arrow 12 s; amber 3 s; all red 2 s. Offsets: junctions along an axis are staggered by distance at 50 km/h,
      so a car let through one green meets the next. */
   var Y = 3, AR = 2, ARROW = 12;
-  junctions.forEach(function (J) { if (!J.sig || !J.in.length) { J.sig = false; return; }
+  for (var _f25 = 0, _a25 = junctions, _a25n = _a25.length; _f25 < _a25n; _f25++) { if (late()) yield; (function (J) { if (!J.sig || !J.in.length) { J.sig = false; return; }
     var ref = null; J.in.forEach(function (L) { if (!ref || L.n > ref.n) ref = L; }); ref = ref.hE;
     J.in.forEach(function (L) { L.ph = Math.abs(L.hE[0] * ref[0] + L.hE[1] * ref[1]) > .7 ? 0 : 1; });
     var w = [0, 0], big = [0, 0]; J.in.forEach(function (L) { w[L.ph] += L.seg.lw; if (L.n >= 2) big[L.ph] = 1; });
     J.four = big[0] && big[1] && J.in.some(function (L) { return L.links.some(function (k) { return k.turn === -1; }); });
     var gA = Math.max(15, 7 + w[1]), gB = Math.max(15, 7 + w[0]);   // axis A's green: people cross axis B's roads
     J.plan = J.four ? [['A', gA], ['Ya', Y], ['AL', ARROW], ['YaL', Y], ['R', AR], ['B', gB], ['Yb', Y], ['BL', ARROW], ['YbL', Y], ['R', AR]] : [['A', gA], ['Ya', Y], ['R', AR], ['B', gB], ['Yb', Y], ['R', AR]];
-    J.cyc = J.plan.reduce(function (a, q) { return a + q[1]; }, 0); J.t0 = ((J.c[0] * ref[0] + J.c[1] * ref[1]) / 14 % J.cyc + J.cyc) % J.cyc; });
-  lanes.forEach(function (L) { var J = L.B; L.noOpp = !J.in.some(function (M) { return M !== L && M.ph === L.ph && M.hE[0] * L.hE[0] + M.hE[1] * L.hE[1] < -.7; }); });
+    J.cyc = J.plan.reduce(function (a, q) { return a + q[1]; }, 0); J.t0 = ((J.c[0] * ref[0] + J.c[1] * ref[1]) / 14 % J.cyc + J.cyc) % J.cyc; })(_a25[_f25], _f25); }
+  for (var _f26 = 0, _a26 = lanes, _a26n = _a26.length; _f26 < _a26n; _f26++) { if (late()) yield; (function (L) { var J = L.B; L.noOpp = !J.in.some(function (M) { return M !== L && M.ph === L.ph && M.hE[0] * L.hE[0] + M.hE[1] * L.hE[1] < -.7; }); })(_a26[_f26], _f26); }
   function phaseOf(J, T) { var t = (T + J.t0) % J.cyc; for (var i = 0; i < J.plan.length; i++) { if (t < J.plan[i][1]) return [J.plan[i][0], J.plan[i][1] - t]; t -= J.plan[i][1]; } return ['R', 1]; }
   /* the light a move sees: straight and right on its axis' green; left on its arrow at a four-phase junction, on the green
      (giving way) elsewhere. 'G' / 'Y' / 'R' */
@@ -381,11 +405,11 @@ window.realWorld = function () {
      bare (a grass island between two roads meeting at a slant) or it would run over a building, only the paths themselves, a lane and a half wide */
   function inPoly(x, y, pg) { var o = false; for (var i = 0, j = pg.length - 1; i < pg.length; j = i++) { var a = pg[i], b = pg[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) o = !o; } return o; }
   function nearLine(x, y, pts, r) { for (var i = 1; i < pts.length; i++) { var p = pts[i - 1], q = pts[i], dx = q[0] - p[0], dy = q[1] - p[1], l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / l2)), ex = p[0] + dx * t - x, ey = p[1] + dy * t - y; if (ex * ex + ey * ey < r * r) return true; } return false; }
-  junctions.forEach(function (J) { J.ribs = null; if (J.hull.length < 3) return; var mn = [1e9, 1e9], mx = [-1e9, -1e9]; J.hull.forEach(function (p) { mn[0] = Math.min(mn[0], p[0]); mn[1] = Math.min(mn[1], p[1]); mx[0] = Math.max(mx[0], p[0]); mx[1] = Math.max(mx[1], p[1]); });
+  for (var _f27 = 0, _a27 = junctions, _a27n = _a27.length; _f27 < _a27n; _f27++) { if (late()) yield; (function (J) { J.ribs = null; if (J.hull.length < 3) return; var mn = [1e9, 1e9], mx = [-1e9, -1e9]; J.hull.forEach(function (p) { mn[0] = Math.min(mn[0], p[0]); mn[1] = Math.min(mn[1], p[1]); mx[0] = Math.max(mx[0], p[0]); mx[1] = Math.max(mx[1], p[1]); });
     var mySegs = segs.filter(function (s) { return s.A === J || s.B === J; }), tot = 0, cov = 0;
     var inB = 0; for (var x = mn[0] + 1; x < mx[0]; x += 2) for (var y = mn[1] + 1; y < mx[1]; y += 2) { if (!inPoly(x, y, J.hull)) continue; tot++; if (isB(x, y)) inB++;
       if (J.links.some(function (k) { return nearLine(x, y, k.pts, LW * .9 + .5); }) || mySegs.some(function (s) { return nearLine(x, y, s.pts, s.w / 2 + .5); })) cov++; }
-    if ((tot > 20 && cov / tot < .85) || inB > 1) J.ribs = J.links.map(function (k) { return k.pts; }); });
+    if ((tot > 20 && cov / tot < .85) || inB > 1) J.ribs = J.links.map(function (k) { return k.pts; }); })(_a27[_f27], _f27); }
   RR.ribJs = function () { return junctions.filter(function (J) { return J.ribs; }).map(function (J) { return J.c; }); };
   var paved = function (J) { return J.hull.length > 2 && !J.ribs; };
 
@@ -408,6 +432,7 @@ window.realWorld = function () {
         var b = { p: P, h: q[3] * 3.3, k: q[3] <= 5 ? 'residential' : 'yes', nm: '', reg: 1 }; D.blds.push(b); put(P); added++; return; } });
     RR.regAdded = added; })();
 
+if (late()) yield;
 (window.TM = window.TM || []).push(['moves+signals', performance.now()]);
   /* ---------- a building never stands on a road ----------
      OSM's footprints and its road lines are drawn by different people from different photographs, and in the old streets
@@ -417,7 +442,7 @@ window.realWorld = function () {
      part - the carriageway is taken a stretch at a time as a rectangle (the junction as its hull), and the footprint minus
      a convex shape is the pieces outside each of its edges in turn, so a building across a road keeps both sides. Roads
      in a tunnel or through a building (building_passage) are left alone. */
-  (function () {
+  yield* (function* () {
     var M = .8, CELL = 30, H = {}, shapes = [];   /* 0.8 m: the kerb and a strip of footway at least */
     var clipHP = function (P, nx, ny, c) { var out = []; for (var i = 0; i < P.length; i++) { var A = P[i], B = P[(i + 1) % P.length], da = A[0] * nx + A[1] * ny - c, db = B[0] * nx + B[1] * ny - c; if (da >= 0) out.push(A); if ((da >= 0) !== (db >= 0)) { var t = da / (da - db); out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); } } return out; };
     var area = function (P) { return P.length < 3 ? 0 : Math.abs(ringArea(P)); };
@@ -433,7 +458,7 @@ window.realWorld = function () {
     var minus = function (P, c) { var inside = P; for (var k = 0; k < c.E.length && inside.length > 2; k++) inside = clipHP(inside, c.E[k][0], c.E[k][1], c.E[k][2]); if (area(inside) < .3) return null;   /* it does not reach in */
       var out = [], rest = P; c.E.forEach(function (e) { if (rest.length < 3) return; var o = clipHP(rest, -e[0], -e[1], -e[2]); if (area(o) >= 1) out.push(o); rest = clipHP(rest, e[0], e[1], e[2]); }); return out; };
     var nb = [], cut = 0, lost = 0;
-    D.blds.forEach(function (b) { if (b.k === 'roof' && !(b.h > 9)) { nb.push(b); return; }   // a canopy stands over the road on posts
+    for (var _f3 = 0, _a3 = D.blds, _a3n = _a3.length; _f3 < _a3n; _f3++) { if (late()) yield; (function (b) { if (b.k === 'roof' && !(b.h > 9)) { nb.push(b); return; }   // a canopy stands over the road on posts
       var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; b.p.forEach(function (p) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); });
       var seen = {}, cand = []; for (var i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (var j = Math.floor(y0 / CELL); j <= Math.floor(y1 / CELL); j++) (H[i + ',' + j] || []).forEach(function (n) { if (seen[n]) return; seen[n] = 1; var c = shapes[n]; if (c.bb[0] < x1 && c.bb[2] > x0 && c.bb[1] < y1 && c.bb[3] > y0) cand.push(c); });
       var polys = [b.p.map(function (p) { return [p[0], p[1]]; })], changed = false, a0 = area(polys[0]);
@@ -441,7 +466,7 @@ window.realWorld = function () {
       if (!changed) { nb.push(b); return; } cut++;
       polys = polys.filter(function (P) { return area(P) >= 4; }); if (!polys.length) { lost++; return; }
       var big = polys.reduce(function (m, P) { return area(P) > area(m) ? P : m; }, polys[0]);
-      polys.forEach(function (P) { var c2 = {}; for (var k in b) c2[k] = b[k]; c2.p = P; c2.cut = 1; if (P !== big) c2.nm = ''; nb.push(c2); }); });
+      polys.forEach(function (P) { var c2 = {}; for (var k in b) c2[k] = b[k]; c2.p = P; c2.cut = 1; if (P !== big) c2.nm = ''; nb.push(c2); }); })(_a3[_f3], _f3); }
     D.blds = nb; RR.bldCut = { cut: cut, gone: lost };
     /* walls (OSM barrier=wall, often drawn straight across a street's mouth) keep the same rule: a wall stops where the
        road begins - each wall is cut into the runs that lie off every road and junction (sampled every 0.5 m) */
@@ -451,15 +476,17 @@ window.realWorld = function () {
       flush(); if (cutw) { wcut++; wcutAt.push(w[0]); } }); D.walls = nw; RR.wallCut = wcut; RR.wallCutAt = wcutAt;
   })();
 
+if (late()) yield;
 (window.TM = window.TM || []).push(['roads+lanes+junctions+clip', performance.now()]);   // ---------- the ground: what is solid, what is road (a 1 m raster for the taxi) ----------
   var GW = D.w, GH = D.h, cv = document.createElement('canvas'); cv.width = GW; cv.height = GH; var cx = cv.getContext('2d');
   cx.fillStyle = 'rgb(255,0,0)'; cx.fillRect(0, 0, GW, GH); cx.lineCap = 'round'; cx.lineJoin = 'round';
   /* buildings first, the roads over them: whatever is left, a road is always open to drive */
   cx.fillStyle = 'rgb(0,0,0)'; D.blds.forEach(function (b) { if (b.k === 'roof' && !(b.h > 9)) return; cx.beginPath(); b.p.forEach(function (p, i) { if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }); cx.closePath(); cx.fill(); });
-  segs.forEach(function (s) { cx.strokeStyle = 'rgb(128,0,0)'; cx.lineWidth = s.w + .6; cx.beginPath(); s.pts.forEach(function (p, i) { if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }); cx.stroke();
-    cx.fillStyle = 'rgb(128,0,0)'; s.bands.forEach(function (b) { b.road.forEach(function (Q) { cx.beginPath(); Q.forEach(function (p, i) { if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }); cx.closePath(); cx.fill(); }); }); });
-  junctions.forEach(function (J) { if (J.ribs) J.ribs.forEach(function (pts) { cx.strokeStyle = 'rgb(128,0,0)'; cx.lineWidth = LW * 1.6; cx.beginPath(); pts.forEach(function (p, i) { if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }); cx.stroke(); }); if (paved(J)) { cx.fillStyle = 'rgb(128,0,0)'; cx.beginPath(); J.hull.forEach(function (p, i) { if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }); cx.closePath(); cx.fill(); } });
+  for (var _f28 = 0, _a28 = segs, _a28n = _a28.length; _f28 < _a28n; _f28++) { if (late()) yield; (function (s) { cx.strokeStyle = 'rgb(128,0,0)'; cx.lineWidth = s.w + .6; cx.beginPath(); s.pts.forEach(function (p, i) { if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }); cx.stroke();
+    cx.fillStyle = 'rgb(128,0,0)'; s.bands.forEach(function (b) { b.road.forEach(function (Q) { cx.beginPath(); Q.forEach(function (p, i) { if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }); cx.closePath(); cx.fill(); }); }); })(_a28[_f28], _f28); }
+  for (var _f29 = 0, _a29 = junctions, _a29n = _a29.length; _f29 < _a29n; _f29++) { if (late()) yield; (function (J) { if (J.ribs) J.ribs.forEach(function (pts) { cx.strokeStyle = 'rgb(128,0,0)'; cx.lineWidth = LW * 1.6; cx.beginPath(); pts.forEach(function (p, i) { if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }); cx.stroke(); }); if (paved(J)) { cx.fillStyle = 'rgb(128,0,0)'; cx.beginPath(); J.hull.forEach(function (p, i) { if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }); cx.closePath(); cx.fill(); } })(_a29[_f29], _f29); }
   cx.strokeStyle = 'rgb(0,0,0)'; cx.lineWidth = 1; (D.walls || []).forEach(function (w) { cx.beginPath(); w.forEach(function (p, i) { if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }); cx.stroke(); });   /* a wall is solid to the taxi */
+  if (late()) yield;
   var ras = cx.getImageData(0, 0, GW, GH).data; cv = null;
   function ground(x, y) { x = Math.floor(x); y = Math.floor(y); if (x < 0 || y < 0 || x >= GW || y >= GH) return 0; return ras[(y * GW + x) * 4]; }   // 0 building / outside, 128 road, 255 open ground
   // nearest road name (spatial hash of segment points every 6 m)
@@ -516,6 +543,7 @@ window.realWorld = function () {
   function riverAt(x, y) { x = Math.floor(x); y = Math.floor(y); if (!rmask || x < 0 || y < 0 || x >= GW || y >= GH) return null; var v = rmask[y * GW + x]; return v ? rivers[v - 1] : null; }
   RR.rivers = rivers; RR.riverAt = riverAt; RR.ground = ground;
 
+if (late()) yield;
 (window.TM = window.TM || []).push(['ground+rivers', performance.now()]);   // ---------- traffic ----------
   var cars = [], taxi = { x: 0, y: 0, a: 0, v: 0, steer: 0, gas: 0, brake: 0, hp: 1, knocks: 0 }, T = 0, CL = 4.9;
   /* spacing: stopped, 2.5 m bumper to bumper; moving, that plus 1.5 s of travel (about the "two-second" headway drivers
@@ -768,7 +796,7 @@ window.realWorld = function () {
     rbox(g, R, -hu - .1, hu + .1, -hv - .1, hv + .1, y0 + wh, y0 + wh + .9, band);
     var o = opts.eave || 1.9; return hipRoof(g, R, hu + o, hv + o, y0 + wh + .9, (hv + o) * (opts.pitch || .62), roofC, ridge); }
   RR.rectOf = function (pts) { return rect(pts.map(function (p) { return new THR.Vector2(p[0], p[1]); })); };
-  function buildPlaces() {
+  function* buildPlaces() {
     var gs = {}; Object.keys(TEX).forEach(function (k) { gs[k] = new GB(); }); var rf = new GB(), trad = new GB(); var aog = new GB();   /* the ground shadow round each building's foot */
     var PAL = { glass: ['#b9c6d2', '#a9b9c8', '#c4ccd3', '#98aab9'], office: ['#e6e1d6', '#d8d2c4', '#cfc7b6', '#e2ddd3', '#c9c2b2', '#bfb6a5'], apt: ['#efece4', '#e6e2d8', '#ece6da'], brick: ['#a5574a', '#b9694f', '#8e4a3d'] };
     var tradAt = [];
@@ -844,14 +872,15 @@ window.realWorld = function () {
        shadow, about a third of the triangles. A cell within 230 m of the taxi gets its full buildings, made a few
        milliseconds a frame, and its simple ones are hidden; one beyond 330 m goes back to simple (the full ones freed). The
        historic halls, canopies and the like are always full. */
-    var st0 = window.REGION && REGION.start ? [REGION.start.x, REGION.start.y] : [D.w / 2, D.h / 2], always = [], CS = 100, cells = {}, cl = [];
-    D.blds.forEach(function (b, k) { if (b.H == null) { var lv = parseFloat(b.lv) || 0; b.H = b.k === 'roof' && !(b.h > 9) ? 5 : b.h || (lv ? lv * 3.3 : guessH(b.k, b.nm || '', Math.abs(ringArea(b.p)), k)); }   /* heights now: the signs below go on buildings by height */
+    var st0 = START0 ? [START0.x, START0.y] : [D.w / 2, D.h / 2], always = [], CS = 100, cells = {}, cl = [];
+    for (var _f30 = 0, _a30 = D.blds, _a30n = _a30.length; _f30 < _a30n; _f30++) { if (late()) yield; (function (b, k) { if (b.H == null) { var lv = parseFloat(b.lv) || 0; b.H = b.k === 'roof' && !(b.h > 9) ? 5 : b.h || (lv ? lv * 3.3 : guessH(b.k, b.nm || '', Math.abs(ringArea(b.p)), k)); }   /* heights now: the signs below go on buildings by height */
       if (b.hi || /(문|전|각|루|당|재|헌|정|궁)$/.test(b.nm || '') || b.k === 'gatehouse' || b.k === 'roof' || /세종문화회관/.test(b.nm || '')) { always.push(k); return; }
-      var p = b.p[0], key = Math.floor(p[0] / CS) + ',' + Math.floor(p[1] / CS), C = cells[key]; if (!C) { C = cells[key] = { cx: (Math.floor(p[0] / CS) + .5) * CS, cy: (Math.floor(p[1] / CS) + .5) * CS, ks: [], simple: [], det: null, prog: -1, part: [] }; cl.push(C); } C.ks.push(k); });
+      var p = b.p[0], key = Math.floor(p[0] / CS) + ',' + Math.floor(p[1] / CS), C = cells[key]; if (!C) { C = cells[key] = { cx: (Math.floor(p[0] / CS) + .5) * CS, cy: (Math.floor(p[1] / CS) + .5) * CS, ks: [], simple: [], det: null, prog: -1, part: [] }; cl.push(C); } C.ks.push(k); })(_a30[_f30], _f30); }
     setNew(); always.forEach(function (k) { oneB(D.blds[k], k); }); flush();
     var dist = function (C, x, y) { return Math.max(0, Math.hypot(C.cx - x, C.cy - y) - CS * .7); }, IN = RR.lodOff ? 1e9 : 230, OUT = RR.lodOff ? 2e9 : 330;   /* lodOff: tests, all full */
-    SIMPLE = true; cl.forEach(function (C) { if (dist(C, st0[0], st0[1]) < IN) return; C.ks.forEach(function (k) { oneB(D.blds[k], k); }); flush(C.simple); }); SIMPLE = false;
-    cl.forEach(function (C) { if (dist(C, st0[0], st0[1]) >= IN) return; C.ks.forEach(function (k) { oneB(D.blds[k], k); }); C.det = []; flush(C.det); });   /* the cells round the start: full at once */
+    SIMPLE = true;
+    for (var _f0 = 0, _a0 = cl, _a0n = _a0.length; _f0 < _a0n; _f0++) { if (late()) yield; (function (C) { if (dist(C, st0[0], st0[1]) < IN) return; C.ks.forEach(function (k) { oneB(D.blds[k], k); }); flush(C.simple); })(_a0[_f0], _f0); } SIMPLE = false;
+    for (var _f31 = 0, _a31 = cl, _a31n = _a31.length; _f31 < _a31n; _f31++) { if (late()) yield; (function (C) { if (dist(C, st0[0], st0[1]) >= IN) return; C.ks.forEach(function (k) { oneB(D.blds[k], k); }); C.det = []; flush(C.det); })(_a31[_f31], _f31); }   /* the cells round the start: full at once */
     var job = null, mgrT = 0;
     var simpleOf = function (C) { if (C.simple.length || !C.ks.length) return; SIMPLE = true; setNew(); C.ks.forEach(function (k) { oneB(D.blds[k], k); }); flush(C.simple); SIMPLE = false; };
     RR.bldStep = function (ms) { var t = RR.taxi; if (!t) return; var t0 = performance.now();
@@ -888,10 +917,11 @@ window.realWorld = function () {
     var hrn = function (i) { var v = Math.sin(i * 12.9898) * 43758.5453; return v - Math.floor(v); }, woods = D.woods || [], wArea = 0; woods.forEach(function (w) { wArea += Math.abs(ringArea(w)); });
     if (woods.length) { var sp = Math.max(8, Math.sqrt(wArea / 9000)), WT = []; woods.forEach(function (w) { var xs = w.map(function (p) { return p[0]; }), ys = w.map(function (p) { return p[1]; });
         for (var y = Math.floor(Math.min.apply(null, ys) / sp) * sp; y < Math.max.apply(null, ys); y += sp) for (var x = Math.floor(Math.min.apply(null, xs) / sp) * sp; x < Math.max.apply(null, xs); x += sp) { var jx = x + (hrn(x * .13 + y * .7) - .5) * sp * .8, jy = y + (hrn(x * .31 + y * .17) - .5) * sp * .8; if (ground(jx, jy) === 255 && inPoly(jx, jy, w) && !riverAt(jx, jy)) WT.push([jx, jy]); } });
+      if (late()) yield;
       var wg3 = new GB(), wR = { cx: 0, cy: 0, ux: 1, uy: 0 }; rbox(wg3, wR, -.2, .2, -.2, .2, 0, 3, rgb('#5a4430')); rbox(wg3, wR, -2.2, 2.2, -2.2, 2.2, 2.6, 5.6, rgb('#3f7a35')); rbox(wg3, wR, -1.4, 1.4, -1.4, 1.4, 5.6, 7.4, rgb('#4b8a3c'));
       var wtm = new THR.InstancedMesh(wg3.geo(), treeMat, WT.length); wtm.castShadow = true; WT.forEach(function (t, i) { var sc = .8 + hrn(i * .37) * .6; q4.setFromAxisAngle(up4, i * 1.3); var cw = Math.min(2.6, Math.max(1, sp / 7)); m4.compose(new THR.Vector3(t[0], 0, t[1]), q4, new THR.Vector3(sc * cw, sc * (.8 + hrn(i * .11) * .5) * Math.sqrt(cw), sc * cw)); wtm.setMatrixAt(i, m4); }); scene.add(wtm);   /* the crowns spread to meet: a wood, not trees on a lawn */
       var fl = new GB(); woods.forEach(function (w) { if (w.length > 2) poly(fl, w, .045, rgb('#4f7a3c')); }); scene.add(new THR.Mesh(fl.geo(), new THR.MeshLambertMaterial({ vertexColors: true }))); RR.woodTrees = WT.length;}
-    allT.forEach(function (t, i) { var sc = .8 + ((i * 7) % 5) * .1; q4.setFromAxisAngle(up4, i); m4.compose(new THR.Vector3(t[0], 0, t[1]), q4, new THR.Vector3(sc, sc, sc)); tm.setMatrixAt(i, m4); }); scene.add(tm);
+    for (var _f32 = 0, _a32 = allT, _a32n = _a32.length; _f32 < _a32n; _f32++) { if (late()) yield; (function (t, i) { var sc = .8 + ((i * 7) % 5) * .1; q4.setFromAxisAngle(up4, i); m4.compose(new THR.Vector3(t[0], 0, t[1]), q4, new THR.Vector3(sc, sc, sc)); tm.setMatrixAt(i, m4); })(_a32[_f32], _f32); } scene.add(tm);
     var lg = new GB(), lR = { cx: 0, cy: 0, ux: 1, uy: 0 }; rbox(lg, lR, -.1, .1, -.1, .1, 0, 8, rgb('#5a6068')); rbox(lg, lR, -.08, .08, -2, .1, 7.8, 8, rgb('#5a6068')); rbox(lg, lR, -.22, .22, -2.4, -1.6, 7.6, 7.85, rgb('#e8e4d6'));
     var lmI = new THR.InstancedMesh(lg.geo(), new THR.MeshLambertMaterial({ vertexColors: true }), Math.max(1, lampsAt.length)); lampsAt.forEach(function (l, i) { q4.setFromAxisAngle(up4, l[2]); m4.compose(new THR.Vector3(l[0], 0, l[1]), q4, new THR.Vector3(1, 1, 1)); lmI.setMatrixAt(i, m4); }); lmI.count = lampsAt.length; lmI.castShadow = true; scene.add(lmI);
     /* at night the lamp heads glow and each throws a warm pool on the street under it (no real light: dozens would be too
@@ -916,16 +946,17 @@ window.realWorld = function () {
     var chain = function (nm, k) { if (/GS25/i.test(nm)) return '#2f9fd8'; if (/^CU|씨유/.test(nm)) return '#6a2c91'; if (/세븐일레븐|7-?Eleven/i.test(nm)) return '#0a7a4a'; if (/이마트24|emart24/i.test(nm)) return '#e0a400'; if (/스타벅스|Starbucks/i.test(nm)) return '#0b6b45'; if (/투썸|이디야|커피|카페/.test(nm)) return '#4a2f22'; if (/은행|Bank/i.test(nm)) return '#1f4e9a'; return COLK[k] || ['#c8462f', '#2f6fc0', '#3c8f5a', '#e08a2a', '#5b4a8a'][nm.length % 5]; };
     var outward = function (c, A, B) { var mx = 0, my = 0; c.forEach(function (v) { mx += v.x; my += v.y; }); mx /= c.length; my /= c.length; var ux = (B.x - A.x), uy = (B.y - A.y), L = Math.hypot(ux, uy) || 1, nx = uy / L, ny = -ux / L; if ((A.x + B.x) / 2 * 0 + ((A.x + B.x) / 2 - mx) * nx + ((A.y + B.y) / 2 - my) * ny < 0) { nx = -nx; ny = -ny; } return [ux / L, uy / L, nx, ny, L]; };
     var bldPolys = D.blds.map(function (b) { return b.p.map(function (p) { return new THR.Vector2(p[0], p[1]); }); }), bGrid = {};
-    bldPolys.forEach(function (c, bi) { if (!c.length) return; var k = Math.floor(c[0].x / 100) + ',' + Math.floor(c[0].y / 100); (bGrid[k] = bGrid[k] || []).push(bi); });
+    for (var _f33 = 0, _a33 = bldPolys, _a33n = _a33.length; _f33 < _a33n; _f33++) { if (late()) yield; (function (c, bi) { if (!c.length) return; var k = Math.floor(c[0].x / 100) + ',' + Math.floor(c[0].y / 100); (bGrid[k] = bGrid[k] || []).push(bi); })(_a33[_f33], _f33); }
     var bNear = function (x, y) { var o = []; for (var a = -2; a <= 2; a++) for (var b = -2; b <= 2; b++) (bGrid[(Math.floor(x / 100) + a) + ',' + (Math.floor(y / 100) + b)] || []).forEach(function (bi) { o.push(bi); }); return o; };   /* the buildings within about 200 m */
-    (D.pois || []).forEach(function (q) { if (/station|attraction|museum/.test(q.k) || !q.nm) return; var best = null;
+    var poiL = D.pois || [];
+    for (var _f2 = 0, _a2 = poiL, _a2n = _a2.length; _f2 < _a2n; _f2++) { if (late()) yield; (function (q) { if (/station|attraction|museum/.test(q.k) || !q.nm) return; var best = null;
       bNear(q.x, q.y).forEach(function (bi) { var c = bldPolys[bi]; if (c.length < 3 || (D.blds[bi].H || 0) < 3.5) return; if (Math.abs(c[0].x - q.x) > 120 || Math.abs(c[0].y - q.y) > 120) return;
         for (var e = 0; e < c.length; e++) { var A = c[e], B = c[(e + 1) % c.length], dx = B.x - A.x, dy = B.y - A.y, l2 = dx * dx + dy * dy; if (l2 < 9) continue; var t = Math.max(.15, Math.min(.85, ((q.x - A.x) * dx + (q.y - A.y) * dy) / l2)), px = A.x + dx * t, py = A.y + dy * t, d = Math.hypot(px - q.x, py - q.y); if (d < 25 && (!best || d < best.d)) best = { d: d, c: c, A: A, B: B, x: px, y: py }; } });
       if (!best) return; var o = outward(best.c, best.A, best.B); if (ground(best.x + o[2] * 2, best.y + o[3] * 2) === 0) return;   // a side against another building: no sign
-      var r = label(q.nm, '#ffffff', chain(q.nm, q.k)); if (r) plate(r, best.x, best.y, o[0], o[1], o[2], o[3], 3.05, .75, Math.min(o[4] - .6, 7)); });
-    D.blds.forEach(function (b, bi) { if (!b.nm || !(b.H > 20) || /(문|전|각|루|당|재|헌|정|궁)$/.test(b.nm)) return; var c = bldPolys[bi]; if (c.length < 3) return; var edges = [];
+      var r = label(q.nm, '#ffffff', chain(q.nm, q.k)); if (r) plate(r, best.x, best.y, o[0], o[1], o[2], o[3], 3.05, .75, Math.min(o[4] - .6, 7)); })(_a2[_f2], _f2); }
+    for (var _f34 = 0, _a34 = D.blds, _a34n = _a34.length; _f34 < _a34n; _f34++) { if (late()) yield; (function (b, bi) { if (!b.nm || !(b.H > 20) || /(문|전|각|루|당|재|헌|정|궁)$/.test(b.nm)) return; var c = bldPolys[bi]; if (c.length < 3) return; var edges = [];
       for (var e = 0; e < c.length; e++) { var A = c[e], B = c[(e + 1) % c.length]; edges.push([A, B, Math.hypot(B.x - A.x, B.y - A.y)]); } edges.sort(function (x, y) { return y[2] - x[2]; });
-      var r = label(b.nm.replace(/\s*\(.*\)/, ''), '#ffffff', 'rgba(30,34,40,.85)'); if (!r) return; edges.slice(0, 2).forEach(function (E) { if (E[2] < 12) return; var o = outward(c, E[0], E[1]); plate(r, (E[0].x + E[1].x) / 2, (E[0].y + E[1].y) / 2, o[0], o[1], o[2], o[3], b.H - 3.4, 2.2, E[2] * .7); }); });
+      var r = label(b.nm.replace(/\s*\(.*\)/, ''), '#ffffff', 'rgba(30,34,40,.85)'); if (!r) return; edges.slice(0, 2).forEach(function (E) { if (E[2] < 12) return; var o = outward(c, E[0], E[1]); plate(r, (E[0].x + E[1].x) / 2, (E[0].y + E[1].y) / 2, o[0], o[1], o[2], o[3], b.H - 3.4, 2.2, E[2] * .7); }); })(_a34[_f34], _f34); }
     var ltex = new THR.CanvasTexture(LB); ltex.magFilter = THR.NearestFilter; ltex.anisotropy = 8; NM.sign = new THR.MeshLambertMaterial({ map: ltex, emissiveMap: ltex, emissive: 0xffffff, emissiveIntensity: .15, transparent: true, side: THR.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
     if (sgn.p.length) { var sm = new THR.Mesh(sgn.geo(), NM.sign); scene.add(sm); }
     // bus shelters, bins, subway entrances
@@ -949,8 +980,8 @@ window.realWorld = function () {
       else { rbox(sg, R, -.8, .8, -.8, .8, 0, 1.2, stone); rbox(sg, R, -.4, .4, -.4, .4, 1.2, 2.6, bronze); } });
     scene.add(new THR.Mesh(sg.geo(), new THR.MeshLambertMaterial({ vertexColors: true })));
   }
-  function build() {
-    if (RR._scene) { RR._scene.traverse(function (o) { if (o.geometry) o.geometry.dispose(); var ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []; ms.forEach(function (m) { ['map', 'emissiveMap'].forEach(function (k) { if (m[k]) m[k].dispose(); }); m.dispose(); }); }); RR._scene = null; }   /* the last region's world, freed */
+  function* build() {
+    if (RR._scene && !bg) { RR._scene.traverse(function (o) { if (o.geometry) o.geometry.dispose(); var ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []; ms.forEach(function (m) { ['map', 'emissiveMap'].forEach(function (k) { if (m[k]) m[k].dispose(); }); m.dispose(); }); }); RR._scene = null; }   /* the last region's world, freed */
     scene = new THR.Scene(); RR._scene = scene; scene.background = new THR.Color(0xa9cde8); scene.fog = new THR.Fog(0xc3d6e6, 180, 950);   /* a light haze: the far blocks fade, as they do in a city's air */
     /* a sky dome: deep blue overhead fading to a pale haze at the horizon, as over Seoul on a clear day */
     var sky = new THR.Mesh(new THR.SphereGeometry(2400, 24, 12), new THR.ShaderMaterial({ side: THR.BackSide, depthWrite: false, fog: false, uniforms: { top: { value: new THR.Color(0x4f8fd6) }, hz: { value: new THR.Color(0xc9dff0) } },
@@ -987,14 +1018,15 @@ window.realWorld = function () {
     var pavedC = rgb('#a19d94'); [[-400, -400, GW + 400, -2], [-400, GH + 2, GW + 400, GH + 400], [-400, -2, -2, GH + 2], [GW + 2, -2, GW + 400, GH + 2]].forEach(function (r) { g.quad([r[0], -.05, r[1]], [r[0], -.05, r[3]], [r[2], -.05, r[3]], [r[2], -.05, r[1]], pavedC, UP); });   /* the ground beyond the box, a frame round it */
     polyH(g, [[-2, -2], [GW + 2, -2], [GW + 2, GH + 2], [-2, GH + 2]], chans.map(function (c) { return c.top; }).concat(rivers.map(function (c) { return c.ring; })), 0, pavedC);   /* the box's ground, with the stream cut out of it */   /* the ground between buildings: paved, as it is downtown (forecourts, yards, car parks); grass only where OSM maps a park or a lawn */
     var lawn = rgb('#6fa152'); D.parks.forEach(function (pp) { poly(g, pp, .02, lawn); }); D.plazas.forEach(function (pp) { poly(g, pp, .04, rgb('#d9d2c4')); }); (D.islands || []).forEach(function (pp) { poly(g, pp, .035, rgb('#8fae6a')); }); D.water.forEach(function (pp) { if (!chans.some(function (c) { return c.src === pp; }) && !rivers.some(function (c) { return c.ring === pp; })) poly(g, pp, .03, rgb('#4f8fd0')); });
+    if (late()) yield;
     (window.TM = window.TM || []).push(['/* pavements: 3 m', performance.now()]);
     /* pavements: 3 m, less where the buildings stand closer (down to the 1.5 m strip of an old street), none in an alley */
-    segs.forEach(function (s) { var pw = ALLEY[s.r.k] ? .4 : Math.max(1.5, Math.min(3, (s.clear || 16) - s.w / 2)); ribbon(g, s.pts, s.w + 2 * pw, .05, walk); s.pts.forEach(function (p, i) { if (bends(s.pts, i)) disc(g, p[0], p[1], s.w / 2 + pw, .05, walk, 8); }); });
-    junctions.forEach(function (J) { (J.ribs || []).forEach(function (pts) { ribbon(g, pts, LW * 1.6 + 6, .05, walk); pts.forEach(function (p, i) { if (bends(pts, i)) disc(g, p[0], p[1], LW * .8 + 3, .05, walk, 10); }); }); if (paved(J)) poly(g, J.hull.map(function (p) { var dx = p[0] - J.c[0], dy = p[1] - J.c[1], l = Math.hypot(dx, dy) || 1; return [p[0] + dx / l * 3, p[1] + dy / l * 3]; }), .05, walk); });
+    for (var _f35 = 0, _a35 = segs, _a35n = _a35.length; _f35 < _a35n; _f35++) { if (late()) yield; (function (s) { var pw = ALLEY[s.r.k] ? .4 : Math.max(1.5, Math.min(3, (s.clear || 16) - s.w / 2)); ribbon(g, s.pts, s.w + 2 * pw, .05, walk); s.pts.forEach(function (p, i) { if (bends(s.pts, i)) disc(g, p[0], p[1], s.w / 2 + pw, .05, walk, 8); }); })(_a35[_f35], _f35); }
+    for (var _f36 = 0, _a36 = junctions, _a36n = _a36.length; _f36 < _a36n; _f36++) { if (late()) yield; (function (J) { (J.ribs || []).forEach(function (pts) { ribbon(g, pts, LW * 1.6 + 6, .05, walk); pts.forEach(function (p, i) { if (bends(pts, i)) disc(g, p[0], p[1], LW * .8 + 3, .05, walk, 10); }); }); if (paved(J)) poly(g, J.hull.map(function (p) { var dx = p[0] - J.c[0], dy = p[1] - J.c[1], l = Math.hypot(dx, dy) || 1; return [p[0] + dx / l * 3, p[1] + dy / l * 3]; }), .05, walk); })(_a36[_f36], _f36); }
     var quad2 = function (Q, y, col) { var P = Q.map(function (p) { return [p[0], y, p[1]]; }); g.quad(P[0], P[1], P[2], P[3], col, UP); g.quad(P[3], P[2], P[1], P[0], col, UP); };   // both windings: whichever side of the road it is on
-    segs.forEach(function (s) { s.bands.forEach(function (b) { b.walk.forEach(function (Q) { quad2(Q, .05, walk); }); b.road.forEach(function (Q) { quad2(Q, .08, asph); }); }); });
-    segs.forEach(function (s) { ribbon(g, s.pts, s.w, .08, asph); s.pts.forEach(function (p, i) { if (i && i < s.pts.length - 1 && bends(s.pts, i)) disc(g, p[0], p[1], s.w / 2, .08, asph, 10); }); });
-    junctions.forEach(function (J) { (J.ribs || []).forEach(function (pts) { ribbon(g, pts, LW * 1.6, .08, asph); pts.forEach(function (p, i) { if (bends(pts, i)) disc(g, p[0], p[1], LW * .8, .08, asph, 10); }); }); if (paved(J)) poly(g, J.hull, .08, asph); });
+    for (var _f37 = 0, _a37 = segs, _a37n = _a37.length; _f37 < _a37n; _f37++) { if (late()) yield; (function (s) { s.bands.forEach(function (b) { b.walk.forEach(function (Q) { quad2(Q, .05, walk); }); b.road.forEach(function (Q) { quad2(Q, .08, asph); }); }); })(_a37[_f37], _f37); }
+    for (var _f38 = 0, _a38 = segs, _a38n = _a38.length; _f38 < _a38n; _f38++) { if (late()) yield; (function (s) { ribbon(g, s.pts, s.w, .08, asph); s.pts.forEach(function (p, i) { if (i && i < s.pts.length - 1 && bends(s.pts, i)) disc(g, p[0], p[1], s.w / 2, .08, asph, 10); }); })(_a38[_f38], _f38); }
+    for (var _f39 = 0, _a39 = junctions, _a39n = _a39.length; _f39 < _a39n; _f39++) { if (late()) yield; (function (J) { (J.ribs || []).forEach(function (pts) { ribbon(g, pts, LW * 1.6, .08, asph); pts.forEach(function (p, i) { if (bends(pts, i)) disc(g, p[0], p[1], LW * .8, .08, asph, 10); }); }); if (paved(J)) poly(g, J.hull, .08, asph); })(_a39[_f39], _f39); }
     /* the rule for a kerb: it is the edge of the road, so a piece of it stands only where the road is on its inner side
        and no road on its outer side - at both its ends and its middle (on the 1 m ground map, 0.7 m either side of it).
        A kerb would otherwise run on across a side street's mouth, over another road's asphalt where two meet at an
@@ -1009,7 +1041,7 @@ window.realWorld = function () {
         var l1 = [a0[0] + nx, a0[1] + ny], l2 = [b0[0] + nx, b0[1] + ny], r1 = [a0[0] - nx, a0[1] - ny], r2 = [b0[0] - nx, b0[1] - ny], Hk = .16;
         g.quad([l1[0], Hk, l1[1]], [l2[0], Hk, l2[1]], [r2[0], Hk, r2[1]], [r1[0], Hk, r1[1]], kerbC, UP); g.quad([r1[0], Hk, r1[1]], [r2[0], Hk, r2[1]], [l2[0], Hk, l2[1]], [l1[0], Hk, l1[1]], kerbC, UP);
         [[l1, l2, 1], [r1, r2, -1]].forEach(function (S) { var p = S[0], q = S[1], n = [-hy * S[2], 0, hx * S[2]]; g.quad([p[0], 0, p[1]], [q[0], 0, q[1]], [q[0], Hk, q[1]], [p[0], Hk, p[1]], kerbC, n); g.quad([p[0], Hk, p[1]], [q[0], Hk, q[1]], [q[0], 0, q[1]], [p[0], 0, p[1]], kerbC, n); }); } };
-    segs.forEach(function (s) { if (s.r.k !== 'service' && s.core.length > 1) [s.w / 2 + .15, -s.w / 2 - .15].forEach(function (e) { var sd = e > 0 ? 1 : -1, kl = (sd > 0 ? s.pk.f : s.pk.b) ? offsetF(s.core, function (dc) { return sd * (s.half(sd, dc + s.t0) + .15); }) : offset(s.core, e); ownRuns(kl, s).forEach(function (run) { var chain = [], flushK = function () { if (chain.length > 1) kerbChain(chain); chain = []; }; for (var i = 0; i < run.length - 1; i++) { var p1 = run[i], p2 = run[i + 1], L = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]); if (L < .05) continue; if (!kerbOK(p1, p2, e)) { RR.kerbDrop = (RR.kerbDrop || 0) + 1; flushK(); continue; } RR.kerbKeep = (RR.kerbKeep || 0) + 1; if (!chain.length) chain.push(p1); chain.push(p2); } flushK(); }); }); });   /* granite kerbs standing 15 cm proud of the road, stopping where the junction starts */   // granite kerbs
+    for (var _f40 = 0, _a40 = segs, _a40n = _a40.length; _f40 < _a40n; _f40++) { if (late()) yield; (function (s) { if (s.r.k !== 'service' && s.core.length > 1) [s.w / 2 + .15, -s.w / 2 - .15].forEach(function (e) { var sd = e > 0 ? 1 : -1, kl = (sd > 0 ? s.pk.f : s.pk.b) ? offsetF(s.core, function (dc) { return sd * (s.half(sd, dc + s.t0) + .15); }) : offset(s.core, e); ownRuns(kl, s).forEach(function (run) { var chain = [], flushK = function () { if (chain.length > 1) kerbChain(chain); chain = []; }; for (var i = 0; i < run.length - 1; i++) { var p1 = run[i], p2 = run[i + 1], L = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]); if (L < .05) continue; if (!kerbOK(p1, p2, e)) { RR.kerbDrop = (RR.kerbDrop || 0) + 1; flushK(); continue; } RR.kerbKeep = (RR.kerbKeep || 0) + 1; if (!chain.length) chain.push(p1); chain.push(p2); } flushK(); }); }); })(_a40[_f40], _f40); }   /* granite kerbs standing 15 cm proud of the road, stopping where the junction starts */   // granite kerbs
     var oneW = segs.filter(function (o) { return o.r.o && o.r.k !== 'service'; }); oneW.forEach(function (o) { var xs = o.pts.map(function (p) { return p[0]; }), ys = o.pts.map(function (p) { return p[1]; }), m = o.w / 2 + 18; o.bb = [Math.min.apply(null, xs) - m, Math.min.apply(null, ys) - m, Math.max.apply(null, xs) + m, Math.max.apply(null, ys) + m]; });
     var oppLeft = function (s) { if (!s.r.o || s.len < 15) return false; var c = cumOf(s.pts), L = c[c.length - 1], hits = 0, tries = 0;
       for (var d = 5; d < L - 4; d += 10) { tries++; var q = cut(s.pts, d, Math.min(L, d + 1)), a = q[0], b = q[q.length - 1], l = len2(a, b) || 1, hx = (b[0] - a[0]) / l, hy = (b[1] - a[1]) / l, lx = hy, ly = -hx;   /* the driver's left (x east, y south) */
@@ -1017,14 +1049,15 @@ window.realWorld = function () {
             var t = Math.max(0, Math.min(1, ((a[0] - A[0]) * ox + (a[1] - A[1]) * oy) / ol)), px = A[0] + (B[0] - A[0]) * t, py = A[1] + (B[1] - A[1]) * t, side = (px - a[0]) * lx + (py - a[1]) * ly, dd = Math.hypot(px - a[0], py - a[1]);
             if (side > 0 && dd < s.w / 2 + o.w / 2 + 6) return true; } return false; });
         if (found) hits++; } return tries > 0 && hits >= tries * .5; };
-    segs.forEach(function (s) { if (s.r.k === 'service' || s.core.length < 2 || s.meas) return;   // a measured road gets its real lines, below
+    for (var _f41 = 0, _a41 = segs, _a41n = _a41.length; _f41 < _a41n; _f41++) { if (late()) yield; (function (s) { if (s.r.k === 'service' || s.core.length < 2 || s.meas) return;   // a measured road gets its real lines, below
       var own = function (pts, f) { ownRuns(pts, s).forEach(f); };
       if (!s.r.o) { own(offset(s.core, s.yc + .12), function (r) { ribbon(g, r, .12, .1, yel); }); own(offset(s.core, s.yc - .12), function (r) { ribbon(g, r, .12, .1, yel); }); for (var i = 1; i < s.nf; i++) own(offset(s.core, s.yc + i * s.lw + .2), function (r) { dashes(g, r, .1, wht, 3, 5); }); for (i = 1; i < s.nb; i++) own(offset(s.core, s.yc - i * s.lw - .2), function (r) { dashes(g, r, .1, wht, 3, 5); }); }
       else { for (var j = 1; j < s.nf; j++) own(offset(s.core, (j - s.nf / 2) * s.lw), function (r) { dashes(g, r, .1, wht, 3, 5); });
         /* one carriageway of a road OSM maps as two one-way ways (Sejong-daero, most of the big avenues): where the other
            direction runs alongside on the left, its edge there is the centre line, painted yellow (도로교통법 시행규칙
            별표 6, 501 중앙선) - the two halves' lines side by side make the double yellow line */
-        if (oppLeft(s)) own(offset(s.core, -s.nf / 2 * s.lw + .2), function (r) { ribbon(g, r, .14, .1, yel); }); } });
+        if (oppLeft(s)) own(offset(s.core, -s.nf / 2 * s.lw + .2), function (r) { ribbon(g, r, .14, .1, yel); }); } })(_a41[_f41], _f41); }
+    if (late()) yield;
     (window.TM = window.TM || []).push(['/* the lines painted o', performance.now()]);
     /* the lines painted on the measured roads, as Seoul's register has them: centre lines single, double or broken,
        white lane lines broken (3 m on, 5 m off as Korea paints them) or solid, the no-change lines before junctions, blue
@@ -1043,10 +1076,10 @@ window.realWorld = function () {
     var LOOK = { '001': [yel, { '001': 'solid', '002': 'dash', '003': 'double', '004': 'soliddash', '005': 'dashsolid' }], '002': [yel, { '001': 'double', '002': 'doubledash' }], '003': [wht, { '001': 'dash' }],
       '005': [blu, { '001': 'solid', '002': 'dash', '003': 'double', '004': 'doubledash' }], '017': [blu, { '001': 'solid', '002': 'dash', '003': 'double', '004': 'doubledash' }],
       '006': [wht, { '001': 'solid', '002': 'dash' }], '007': [wht, { '001': 'solid' }], '008': [wht, { '001': 'solid', '002': 'soliddash', '003': 'dashsolid' }], '009': [yel, { '001': 'dash', '002': 'dash' }], '010': [yel, { '001': 'solid', '002': 'double' }], '014': [yel, { '001': 'solid' }] };
-    (window.SEOULLINES || []).forEach(function (l) { if (l.p.length < 2) return;
+    for (var _f42 = 0, _a42 = LINES0, _a42n = _a42.length; _f42 < _a42n; _f42++) { if (late()) yield; (function (l) { if (l.p.length < 2) return;
       if (l.k === '012') { runsOf(l.p, inMeasJ).forEach(function (r) { paint(r, wht, 'short', .12); }); return; }   // 주행유도선: short white dashes through the junction
       if (l.k === '004') { runsOf(l.p, onMeas).forEach(function (r) { paint(r, wht, 'solid', .45); }); return; }
-    });   // the lines along the road are drawn below, on the game's own lanes (014, a yellow outline across the junction box, is left out: on its own it ran across the lanes)
+    })(_a42[_f42], _f42); }   // the lines along the road are drawn below, on the game's own lanes (014, a yellow outline across the junction box, is left out: on its own it ran across the lanes)
     /* the rule for the lines along a measured road: they are drawn where the game's lanes are - the centre line between
        the two directions, a lane line between every two lanes, an edge line at the asphalt's edge - so the paint, the
        lanes the cars keep to, the arrows and the asphalt always agree. The register says only what each line looks like:
@@ -1057,7 +1090,7 @@ window.realWorld = function () {
        places the lines, the arrows and the cars' lanes did not match) */
     var lookOf = function (sg) { var lk = LOOK[sg.k]; return lk ? [lk[0], lk[1][sg.k2] || 'solid'] : null; };
     RR.lineStats = { roads: 0, read: 0, guess: 0 };
-    segs.forEach(function (s) { if (!s.meas || s.r.k === 'service' || s.core.length < 2) return; RR.lineStats.roads++;
+    for (var _f43 = 0, _a43 = segs, _a43n = _a43.length; _f43 < _a43n; _f43++) { if (late()) yield; (function (s) { if (!s.meas || s.r.k === 'service' || s.core.length < 2) return; RR.lineStats.roads++;
       var B = [];   // the lines along this road: offset, and what it is (c centre, l lane line, e edge) with its rank out from the centre
       if (!s.r.o) { B.push({ off: s.yc, c: 1 }); for (var i = 1; i < s.nf; i++) B.push({ off: s.yc + i * s.lw + .2, side: 1, rank: i, n: s.nf }); for (i = 1; i < s.nb; i++) B.push({ off: s.yc - i * s.lw - .2, side: -1, rank: i, n: s.nb }); }
       else { for (var j = 1; j < s.nf; j++) B.push({ off: (j - s.nf / 2) * s.lw, side: 1, rank: j, n: s.nf, one: 1 }); }
@@ -1083,7 +1116,7 @@ window.realWorld = function () {
           if (b.run && (b.run.col !== look[0] || b.run.sty !== look[1])) { var keep = b.run.pts[b.run.pts.length - 1]; flush(b); b.run = { col: look[0], sty: look[1], pts: [keep] }; }
           if (!b.run) b.run = { col: look[0], sty: look[1], pts: [] }; b.run.pts.push(pt); }); }
       B.forEach(flush);
-      if (s.r.o && oppLeft(s)) ownRuns(offset(s.core, -s.nf / 2 * s.lw + .2), s).forEach(function (r) { ribbon(g, r, .14, .1, yel); }); });
+      if (s.r.o && oppLeft(s)) ownRuns(offset(s.core, -s.nf / 2 * s.lw + .2), s).forEach(function (r) { ribbon(g, r, .14, .1, yel); }); })(_a43[_f43], _f43); }
     /* road arrows on each lane into a signal junction, 8 m behind the stop line: the ways that lane may go */
     var arrow = function (L) { var e = L.pts[L.pts.length - 1], h = L.hE, r = [h[1], -h[0]], w = L.seg.lw, base = [e[0] - h[0] * 13, e[1] - h[1] * 13];
       var P = function (u, v) { return [base[0] + h[0] * u + r[0] * v, .105, base[1] + h[1] * u + r[1] * v]; }, Q = function (u0, v0, u1, v1, wd) { var du = u1 - u0, dv = v1 - v0, l = Math.hypot(du, dv) || 1, nu = -dv / l * wd / 2, nv = du / l * wd / 2; g.quad(P(u0 - nu, v0 - nv), P(u0 + nu, v0 + nv), P(u1 + nu, v1 + nv), P(u1 - nu, v1 - nv), wht, UP); g.quad(P(u1 - nu, v1 - nv), P(u1 + nu, v1 + nv), P(u0 + nu, v0 + nv), P(u0 - nu, v0 - nv), wht, UP); };   // both windings: drawn whichever way the lane runs
@@ -1110,7 +1143,7 @@ window.realWorld = function () {
       if (/U/.test(k)) { Q(bend, 0, bend + .9, 0); Q(bend + .9, .05, bend + .9, .7); Q(bend + .9, .7, bend - .4, .7); H(bend - .4, .7, -1, 0, 1, .42); }
       if (BAN[a.k]) { var c = bend; Q(c - 1, -1, c + 1, 1); Q(c - 1, 1, c + 1, -1); } };
     /* each arrow into the middle of the lane it was laid in, pointing along it, kept clear of the stop line */
-    ARROWS.forEach(function (a) { var L = a.L; if (!L) return; var c = L.cum, best = 1e9, at = null;
+    for (var _f44 = 0, _a44 = ARROWS, _a44n = _a44.length; _f44 < _a44n; _f44++) { if (late()) yield; (function (a) { var L = a.L; if (!L) return; var c = L.cum, best = 1e9, at = null;
       for (var i = 1; i < L.pts.length; i++) { var p = L.pts[i - 1], q = L.pts[i], dx = q[0] - p[0], dy = q[1] - p[1], l2 = dx * dx + dy * dy || 1, t = ((a.x - p[0]) * dx + (a.y - p[1]) * dy) / l2, tt = Math.max(0, Math.min(1, t)), x = p[0] + dx * tt - a.x, y = p[1] + dy * tt - a.y;
         if (x * x + y * y < best) { best = x * x + y * y; at = c[i - 1] + t * Math.sqrt(l2); } }
       var ln = Math.min(5, a.len >= 3 && a.len <= 9 ? a.len : 5); if (at == null || at < ln / 2 + 1 || L.len < ln + 6) return; at = Math.min(at, L.len - 4.5 - ln / 2);
@@ -1120,20 +1153,21 @@ window.realWorld = function () {
       var sc0 = Math.min(1, (L.seg.lw - .3) / 2.6), lim = L.seg.lw / 2 - .15, fits = function (A) { var pts = [], real = g; g = { quad: function (p1, p2, p3, p4) { pts.push(p1, p2, p3, p4); }, tri: function (p1, p2, p3) { pts.push(p1, p2, p3); } }; draw(A); g = real;
           var AF = RR.arrowFail = RR.arrowFail || { lane: 0, road: 0, none: 0 }; if (!pts.length) { AF.none++; return false; } var okL = pts.every(function (p) { return distLine(p[0], p[2], L.pts) <= lim; }), okR = pts.every(function (p) { return distLine(p[0], p[2], L.seg.pts) <= L.seg.w / 2 + (L.seg.pk.f || L.seg.pk.b ? L.seg.lw : 0) - .15; }); if (!okL) AF.lane++; else if (!okR) AF.road++; return okL && okR; };   /* in the lane, and on the asphalt */
       for (var tries = 0; tries < 48; tries++) { var sc1 = sc0 * [1, .85, .7][Math.floor(tries / 16)], at1 = at - (tries % 16); if (at1 < ln / 2 + 1) continue; var q = posOn(L, at1), A = { x: q.x, y: q.y, hx: q.hx, hy: q.hy, k: a.k, len: ln, sc: sc1 };
-        if (fits(A)) { draw(A); return; } } RR.arrowsSkipped = (RR.arrowsSkipped || 0) + 1; }); RR.arrowsDrawn = ARROWS.filter(function (a) { return a.L; }).length - (RR.arrowsSkipped || 0);
+        if (fits(A)) { draw(A); return; } } RR.arrowsSkipped = (RR.arrowsSkipped || 0) + 1; })(_a44[_f44], _f44); } RR.arrowsDrawn = ARROWS.filter(function (a) { return a.L; }).length - (RR.arrowsSkipped || 0);
     // at a signal: a stop line across the lanes coming in, a crosswalk across the whole road just beyond it
-    lanes.forEach(function (L) { if (!L.B.sig) return; var LW = L.seg.lw, e = L.pts[L.pts.length - 1], h = L.hE, r = [-h[1], h[0]], a = [e[0] - h[0] * 3.2, e[1] - h[1] * 3.2];
+    for (var _f45 = 0, _a45 = lanes, _a45n = _a45.length; _f45 < _a45n; _f45++) { if (late()) yield; (function (L) { if (!L.B.sig) return; var LW = L.seg.lw, e = L.pts[L.pts.length - 1], h = L.hE, r = [-h[1], h[0]], a = [e[0] - h[0] * 3.2, e[1] - h[1] * 3.2];
       if (!L.stopReal) g.quad([a[0] - r[0] * LW / 2, .11, a[1] - r[1] * LW / 2], [a[0] + r[0] * LW / 2, .11, a[1] + r[1] * LW / 2], [a[0] + r[0] * LW / 2 + h[0] * .45, .11, a[1] + r[1] * LW / 2 + h[1] * .45], [a[0] - r[0] * LW / 2 + h[0] * .45, .11, a[1] - r[1] * LW / 2 + h[1] * .45], wht, UP);
-      zebra(e, h, r, L.seg.lw, 2.4); });
+      zebra(e, h, r, L.seg.lw, 2.4); })(_a45[_f45], _f45); }
     /* on a two-way road the crosswalk runs on across the lanes going out, so it spans the whole road as on the street */
-    lanes.forEach(function (L) { if (!L.A.sig || L.seg.r.o) return; var e = L.pts[0], h = [-L.hS[0], -L.hS[1]], r = [-h[1], h[0]]; zebra(e, h, r, L.seg.lw, 2.4); });
+    for (var _f46 = 0, _a46 = lanes, _a46n = _a46.length; _f46 < _a46n; _f46++) { if (late()) yield; (function (L) { if (!L.A.sig || L.seg.r.o) return; var e = L.pts[0], h = [-L.hS[0], -L.hS[1]], r = [-h[1], h[0]]; zebra(e, h, r, L.seg.lw, 2.4); })(_a46[_f46], _f46); }
     function zebra(e, h, r, lw, back) { for (var k = -lw / 2 + .3; k < lw / 2 - .2; k += 1) { var b0 = [e[0] - h[0] * back + r[0] * k, e[1] - h[1] * back + r[1] * k]; g.quad([b0[0], .11, b0[1]], [b0[0] + r[0] * .5, .11, b0[1] + r[1] * .5], [b0[0] + r[0] * .5 + h[0] * 2.6, .11, b0[1] + r[1] * .5 + h[1] * 2.6], [b0[0] + h[0] * 2.6, .11, b0[1] + h[1] * 2.6], wht, UP); } }
+    if (late()) yield;
     (window.TM = window.TM || []).push(['/* surfaces with their', performance.now()]);
     /* surfaces with their grain, in world metres so it does not stretch: asphalt (fine speckle, every 6 m), the footways'
        grey concrete blocks (30 cm, as Seoul lays them: 보도공사 설계·시공 매뉴얼), the paving between buildings (60 cm
        slabs), and grass. The triangles of each colour are taken out of the ground mesh into a mesh of their own */
-    var gone = null, take = function (cols) { var o = new GB(), n = g.p.length / 9; if (!gone) gone = new Uint8Array(n); var nc = cols.length;   /* the triangles of these colours out of the ground mesh (marked; the rest kept once, below) */
-      for (var t = 0; t < n; t++) { if (gone[t]) continue; var i = t * 9, r = g.c[i], gg = g.c[i + 1], bb = g.c[i + 2], hit = false; for (var m = 0; m < nc; m++) { var c = cols[m]; if (Math.abs(c[0] - r) < 1e-6 && Math.abs(c[1] - gg) < 1e-6 && Math.abs(c[2] - bb) < 1e-6) { hit = true; break; } } if (!hit) continue;
+    var gone = null, take = function* (cols) { var o = new GB(), n = g.p.length / 9; if (!gone) gone = new Uint8Array(n); var nc = cols.length;   /* the triangles of these colours out of the ground mesh (marked; the rest kept once, below) */
+      for (var t = 0; t < n; t++) { if ((t & 8191) === 0 && late()) yield; if (gone[t]) continue; var i = t * 9, r = g.c[i], gg = g.c[i + 1], bb = g.c[i + 2], hit = false; for (var m = 0; m < nc; m++) { var c = cols[m]; if (Math.abs(c[0] - r) < 1e-6 && Math.abs(c[1] - gg) < 1e-6 && Math.abs(c[2] - bb) < 1e-6) { hit = true; break; } } if (!hit) continue;
         gone[t] = 1; for (var j = 0; j < 9; j++) { o.p.push(g.p[i + j]); o.c.push(g.c[i + j]); o.n.push(g.n[i + j]); } } return o; };
     var keepRest = function () { if (!gone) return; var n = 0; for (var t = 0; t < gone.length; t++) if (!gone[t]) n++; var P = new Float32Array(n * 9), C = new Float32Array(n * 9), N = new Float32Array(n * 9), o = 0;   /* typed arrays, filled once */
       for (t = 0; t < gone.length; t++) { if (gone[t]) continue; for (var j = t * 9; j < t * 9 + 9; j++, o++) { P[o] = g.p[j]; C[o] = g.c[j]; N[o] = g.n[j]; } } g.p = P; g.c = C; g.n = N; g.u = new Float32Array(n * 6); };
@@ -1145,8 +1179,9 @@ window.realWorld = function () {
       blocks: grain(function (x) { x.fillStyle = '#a9a9a9'; x.fillRect(0, 0, 128, 128); for (var i = 0; i < 4; i++) for (var j = 0; j < 4; j++) { var v = 236 + (rnd(i * 4 + j) * 18 | 0); x.fillStyle = 'rgb(' + v + ',' + v + ',' + (v - 3) + ')'; x.fillRect(i * 32 + 1, j * 32 + 1, 30, 30); } }),
       slabs: grain(function (x) { x.fillStyle = '#b4b2ac'; x.fillRect(0, 0, 128, 128); for (var i = 0; i < 2; i++) for (var j = 0; j < 2; j++) { var v = 232 + (rnd(i * 2 + j + 9) * 20 | 0); x.fillStyle = 'rgb(' + v + ',' + v + ',' + (v - 4) + ')'; x.fillRect(i * 64 + 1, j * 64 + 1, 62, 62); } }),
       grass: grain(function (x) { x.fillStyle = '#f0f0f0'; x.fillRect(0, 0, 128, 128); for (var i = 0; i < 2200; i++) { var v = 205 + rnd(i + 5) * 50 | 0; x.fillStyle = 'rgb(' + (v - 10) + ',' + v + ',' + (v - 20) + ')'; x.fillRect(rnd(i + .1) * 128 | 0, rnd(i + .2) * 128 | 0, 1, 2); } }) };
-    NM.road = worldMesh(take([asph]), TX.asphalt, 6).material; worldMesh(take([walk]), TX.blocks, 1.2); worldMesh(take([pavedC]), TX.slabs, 1.2); worldMesh(take([lawn, rgb('#8fae6a')]), TX.grass, 4); keepRest();
+    var tk = yield* take([asph]); NM.road = worldMesh(tk, TX.asphalt, 6).material; tk = yield* take([walk]); worldMesh(tk, TX.blocks, 1.2); tk = yield* take([pavedC]); worldMesh(tk, TX.slabs, 1.2); if (late()) yield; tk = yield* take([lawn, rgb('#8fae6a')]); worldMesh(tk, TX.grass, 4); if (late()) yield; keepRest();
     var gm = new THR.Mesh(g.geo(), new THR.MeshLambertMaterial({ vertexColors: true })); gm.receiveShadow = true; scene.add(gm);
+    if (late()) yield;
     (window.TM = window.TM || []).push(['/* the streams channe', performance.now()]);
     /* the stream's channel: granite walls down from the street, the yellow-earth walkway, the low wall, the stream bed,
        the water (its ripples drifting downstream, east), stepping stones across every 60 m or so, a railing along the top,
@@ -1173,6 +1208,7 @@ window.realWorld = function () {
       var wg2 = new GB(); chans.forEach(function (ch) { poly(wg2, ch.low, -DEEP - LOW + .4, rgb('#ffffff')); }); wg2.u = []; for (var i3 = 0; i3 < wg2.p.length; i3 += 3) wg2.u.push(wg2.p[i3] / 6, wg2.p[i3 + 2] / 6);
       var wtex = grain(function (x) { x.fillStyle = '#3e6a6c'; x.fillRect(0, 0, 128, 128); for (var i = 0; i < 260; i++) { x.fillStyle = 'rgba(200,225,225,' + (.1 + rnd(i) * .3) + ')'; x.fillRect(rnd(i + .4) * 128 | 0, rnd(i + .8) * 128 | 0, 4 + (rnd(i + .2) * 10 | 0), 1); } });
       RR.waterTex = wtex; var wm2 = new THR.Mesh(wg2.geo(), new THR.MeshLambertMaterial({ map: wtex, transparent: true, opacity: .88 })); RR.waterMat = wm2.material; wm2.receiveShadow = true; scene.add(wm2); }
+    if (late()) yield;
     (window.TM = window.TM || []).push(['/* the rivers: stone', performance.now()]);
     /* the rivers: stone revetments sloping down 1 in 1.5 from the street to the water (not along the region's edge, where
        the river goes on), the water itself, and the bridges: every road over a river stands on a concrete deck 2.2 m
@@ -1195,6 +1231,7 @@ window.realWorld = function () {
       rw.u = []; for (var i5 = 0; i5 < rw.p.length; i5 += 3) rw.u.push(rw.p[i5] / 9, rw.p[i5 + 2] / 9);
       var rtex = grain(function (x) { x.fillStyle = '#41666f'; x.fillRect(0, 0, 128, 128); for (var i = 0; i < 320; i++) { x.fillStyle = 'rgba(205,225,230,' + (.08 + rnd(i + 3) * .25) + ')'; x.fillRect(rnd(i + .5) * 128 | 0, rnd(i + .9) * 128 | 0, 5 + (rnd(i + .3) * 14 | 0), 1); } });
       RR.riverTex = rtex; var rwm = new THR.Mesh(rw.geo(), new THR.MeshLambertMaterial({ map: rtex })); RR.riverMat = rwm.material; rwm.receiveShadow = true; scene.add(rwm); }
+    if (late()) yield;
     (window.TM = window.TM || []).push(['/* the railways above ', performance.now()]);
     /* the railways above ground (OSM railway=rail/subway/light_rail, not in tunnels): standard gauge (1,435 mm) on a
        ballast bed with sleepers, catenary masts about every 50 m (Korail's and Seoul Metro's lines are all electrified,
@@ -1221,15 +1258,17 @@ window.realWorld = function () {
         S.forEach(function (q) { if (q.h > 2.5) return; for (var e = -2; e <= 2; e += 1) { var x = Math.floor(q.p[0] + (S.length > 1 ? 0 : 0) + e * .7), y = Math.floor(q.p[1] + e * .7); if (x >= 0 && y >= 0 && x < GW && y < GH && ras[(y * GW + x) * 4] === 255) ras[(y * GW + x) * 4] = 0; } }); });
       var slTex = grain(function (x) { x.fillStyle = '#8f887c'; x.fillRect(0, 0, 128, 128); for (var i = 0; i < 1600; i++) { var v = 110 + rnd(i + 7) * 70 | 0; x.fillStyle = 'rgb(' + v + ',' + (v - 4) + ',' + (v - 12) + ')'; x.fillRect(rnd(i + .3) * 128 | 0, rnd(i + .6) * 128 | 0, 2, 2); } x.fillStyle = '#6b6259'; x.fillRect(40, 10, 48, 108); });
       var rlm = new THR.Mesh(rl.geo(), new THR.MeshLambertMaterial({ vertexColors: true, map: slTex, side: THR.DoubleSide })); rlm.receiveShadow = rlm.castShadow = true; scene.add(rlm); var rcm = new THR.Mesh(rc.geo(), new THR.MeshLambertMaterial({ vertexColors: true, side: THR.DoubleSide })); rcm.receiveShadow = rcm.castShadow = true; scene.add(rcm); RR.railRuns = runs.length; }
+    if (late()) yield;
     (window.TM = window.TM || []).push(['buildPlaces();', performance.now()]);
-    buildPlaces();
+    yield* buildPlaces();
+    if (late()) yield;
     (window.TM = window.TM || []).push(['// signal heads:', performance.now()]);
     // signal heads: one per road coming into a signal, over the outermost lane, lit by its phase
     var mats = { G: new THR.MeshBasicMaterial({ color: 0x3cff78 }), Y: new THR.MeshBasicMaterial({ color: 0xffc21a }), R: new THR.MeshBasicMaterial({ color: 0xff3a2a }), A: new THR.MeshBasicMaterial({ color: 0x3cff78 }), off: new THR.MeshBasicMaterial({ color: 0x262626 }) }, pole = new THR.MeshLambertMaterial({ color: 0x4a5058 }), done = new Set();
     var housing = new THR.MeshLambertMaterial({ color: 0x24272b }), lampGeo = new THR.CircleGeometry(.15, 14), arrowTex = (function () { var c = document.createElement('canvas'); c.width = c.height = 32; var x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 32, 32); x.fillStyle = '#fff'; x.beginPath(); x.moveTo(5, 16); x.lineTo(15, 7); x.lineTo(15, 12); x.lineTo(27, 12); x.lineTo(27, 20); x.lineTo(15, 20); x.lineTo(15, 25); x.closePath(); x.fill(); var t = new THR.CanvasTexture(c); t.magFilter = THR.NearestFilter; return t; })();
     mats.A = new THR.MeshBasicMaterial({ color: 0x3cff78, map: arrowTex });
     var offM = { R: new THR.MeshBasicMaterial({ color: 0x3a1512 }), Y: new THR.MeshBasicMaterial({ color: 0x3a2e0c }), G: new THR.MeshBasicMaterial({ color: 0x0f3320 }), A: new THR.MeshBasicMaterial({ color: 0x0f3320, map: arrowTex }) }; RR.offMats = offM;
-    lanes.forEach(function (L) { if (!L.B.sig || L.i !== L.n - 1) return; var k2 = L.seg.id + (L.rev ? 'r' : 'f'); if (done.has(k2)) return; done.add(k2);
+    for (var _f47 = 0, _a47 = lanes, _a47n = _a47.length; _f47 < _a47n; _f47++) { if (late()) yield; (function (L) { if (!L.B.sig || L.i !== L.n - 1) return; var k2 = L.seg.id + (L.rev ? 'r' : 'f'); if (done.has(k2)) return; done.add(k2);
       var e = L.pts[L.pts.length - 1], h = L.hE, r = [-h[1], h[0]], px = e[0] + r[0] * 2.5 + h[0] * 1, pz = e[1] + r[1] * 2.5 + h[1] * 1;
       var m = new THR.Mesh(new THR.BoxGeometry(.25, 6, .25), pole); m.position.set(px, 3, pz); scene.add(m);
       var arm = new THR.Mesh(new THR.BoxGeometry(.18, .18, L.n * LW + 1), pole); arm.position.set(px - r[0] * (L.n * LW + 1) / 2, 5.9, pz - r[1] * (L.n * LW + 1) / 2); arm.rotation.y = Math.atan2(r[0], r[1]); scene.add(arm);
@@ -1238,8 +1277,9 @@ window.realWorld = function () {
       var cx0 = px - r[0] * (L.n * LW) * .6, cz0 = pz - r[1] * (L.n * LW) * .6, cols = L.B.four ? ['R', 'Y', 'A', 'G'] : ['R', 'Y', 'G'], nl = cols.length, ry = Math.atan2(-h[0], -h[1]);
       var hous = new THR.Mesh(new THR.BoxGeometry(nl * .42 + .14, .46, .32), housing); hous.position.set(cx0, 5.45, cz0); hous.rotation.y = ry; scene.add(hous);
       var lamps = {}; cols.forEach(function (c, i) { var o = (i - (nl - 1) / 2) * .42, lm = new THR.Mesh(lampGeo, offM[c]); lm.position.set(cx0 + r[0] * o - h[0] * .17, 5.45, cz0 + r[1] * o - h[1] * .17); lm.rotation.y = ry; scene.add(lm); lamps[c] = lm; });
-      lightMs.push({ lamps: lamps, L: L }); });
+      lightMs.push({ lamps: lamps, L: L }); })(_a47[_f47], _f47); }
     RR.lightMats = mats;
+    if (late()) yield;
     (window.TM = window.TM || []).push(['// cars: one instanced', performance.now()]);
     // cars: one instanced mesh (body and cabin); the taxi on its own
     var cg = new GB(); var box = function (x0, y0, z0, x1, y1, z1, col) { [[[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1]], [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1]], [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0]], [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0]], [[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0]]].forEach(function (f) { cg.quad(f[0], f[1], f[2], f[3], col, f[4]); }); };
@@ -1252,7 +1292,7 @@ window.realWorld = function () {
     taxiMesh = MT.carModel('taxi', '#e8762c'); taxiMesh.children[taxiMesh.children.length - 1].visible = false; scene.add(taxiMesh);
     /* the taxi as the garage has it (career.js): its body, paint, lamp, wheels, tint */
     RR.setTaxiLook = function (opt) { var vis = taxiMesh.visible; scene.remove(taxiMesh); taxiMesh = MT.carModel('taxi', '#e8762c', null, opt); taxiMesh.children[taxiMesh.children.length - 1].visible = false; taxiMesh.visible = vis; scene.add(taxiMesh); };   // (the head-lamp beam: day)
-    cars.forEach(function (c, i) { var r = (c.id * 2654435761 >>> 0) % 100; c.kind = r < 5 ? 'bus' : r < 12 ? 'truck' : r < 30 ? 'taxi' : 'car'; c.col = c.kind === 'bus' ? (r % 2 ? '#3b9b48' : '#2f6fc0') : c.kind === 'truck' ? '#2f5fae' : c.kind === 'taxi' ? (r % 5 ? '#d9dde0' : '#e8762c') : CC[r % CC.length]; c.body = ['sedan', 'sedan', 'suv', 'suv', 'small'][r % 5]; c.len = MT.carSize(c.kind === 'taxi' ? 'car' : c.kind, c.body).L; c.wd = MT.carSize(c.kind === 'taxi' ? 'car' : c.kind, c.body).W; c.k *= c.kind === 'bus' || c.kind === 'truck' ? .85 : 1; carMesh.setColorAt(i, new THR.Color(c.col)); });
+    for (var _f48 = 0, _a48 = cars, _a48n = _a48.length; _f48 < _a48n; _f48++) { if (late()) yield; (function (c, i) { var r = (c.id * 2654435761 >>> 0) % 100; c.kind = r < 5 ? 'bus' : r < 12 ? 'truck' : r < 30 ? 'taxi' : 'car'; c.col = c.kind === 'bus' ? (r % 2 ? '#3b9b48' : '#2f6fc0') : c.kind === 'truck' ? '#2f5fae' : c.kind === 'taxi' ? (r % 5 ? '#d9dde0' : '#e8762c') : CC[r % CC.length]; c.body = ['sedan', 'sedan', 'suv', 'suv', 'small'][r % 5]; c.len = MT.carSize(c.kind === 'taxi' ? 'car' : c.kind, c.body).L; c.wd = MT.carSize(c.kind === 'taxi' ? 'car' : c.kind, c.body).W; c.k *= c.kind === 'bus' || c.kind === 'truck' ? .85 : 1; carMesh.setColorAt(i, new THR.Color(c.col)); })(_a48[_f48], _f48); }
   }
   RR._enter = enter;   // for the checks: put a car on a lane
   RR.cars = cars; RR.lanes = lanes; RR.links = links; RR.junctions = junctions; RR.segs = segs; RR.taxi = taxi; RR.ground = ground; RR.roadAt = roadAt; RR.posOn = posOn; RR.D = D; RR.LW = LW; RR.scene = function () { return scene; }; RR.camMode = function () { return camMode; }; RR.camera = function () { return cam; };
@@ -1381,28 +1421,34 @@ window.realWorld = function () {
     ren.render(scene, cam);
     hudT -= dt; if (hudT <= 0) { hudT = .25; var rd = roadAt(taxi.x, taxi.y); $('spd').textContent = Math.round(Math.abs(taxi.v) * 3.6) + ' km/h'; $('road').textContent = rd ? (rd.r.nm || '이름 없는 길') : '도로 밖'; }
     toastT -= dt; if (toastT <= 0) $('toast').style.opacity = 0;
-    if (window.REGION && REGION.prefetch && !RR.carried) { pfT -= dt; if (pfT <= 0) { pfT = 2; var mEdge = Math.min(taxi.x, taxi.y, D.w - taxi.x, D.h - taxi.y); if (mEdge < 500) REGION.prefetch(taxi.x, taxi.y, taxi.a); } }   /* near an edge: the next tiles fetched ahead */
+    if (window.REGION && REGION.prefetch && !RR.carried) { pfT -= dt; if (pfT <= 0) { pfT = 2; var mEdge = Math.min(taxi.x, taxi.y, D.w - taxi.x, D.h - taxi.y); if (mEdge < 800) REGION.prefetch(taxi.x, taxi.y, taxi.a); } }   /* near an edge: the next tiles fetched, and the next region made, ahead */
     if (window.REGION && REGION.edgeNear && !RR.carried && !RR.paused && RR.start0 && Math.hypot(taxi.x - RR.start0[0], taxi.y - RR.start0[1]) > 30 && REGION.edgeNear(taxi.x, taxi.y)) { RR.carried = true; REGION.carry(taxi.x, taxi.y, taxi.a, taxi.v, RR.keepState ? RR.keepState() : null); }   /* near the region's edge: on into the next one */
   }
-  function start() { (window.TM = window.TM || []).push(['build start', performance.now()]); build(); (window.TM = window.TM || []).push(['build done', performance.now()]); attachOrbit();
+  function start() { attachOrbit();
     /* where the taxi starts: carried over from the last region, at the lane nearest where it was and going its way (the
        speed it had); else on the longest stretch of Sejong-daero (or of the biggest road) in the region */
-    var RS = window.REGION && REGION.start, q;
-    if (RS) { var best = null; lanes.forEach(function (L) { for (var s1 = 0; s1 < L.len; s1 += 2) { var p = posOn(L, s1), d = Math.hypot(p.x - RS.x, p.y - RS.y), al = Math.sin(RS.a) * p.hx - Math.cos(RS.a) * p.hy; if (al < .3) continue; d += (1 - al) * 6; if (!best || d < best.d) best = { d: d, q: p }; } });
+    var RS = START0, q;
+    if (RS && RS.exact) { q = { x: RS.x, y: RS.y, hx: Math.sin(RS.a), hy: -Math.cos(RS.a) }; taxi.v = RS.v || 0; }   /* taken over while driving: exactly where it was */
+    else if (RS) { var best = null; lanes.forEach(function (L) { for (var s1 = 0; s1 < L.len; s1 += 2) { var p = posOn(L, s1), d = Math.hypot(p.x - RS.x, p.y - RS.y), al = Math.sin(RS.a) * p.hx - Math.cos(RS.a) * p.hy; if (al < .3) continue; d += (1 - al) * 6; if (!best || d < best.d) best = { d: d, q: p }; } });
       q = best && best.d < 30 ? best.q : null; if (q) { taxi.v = Math.max(0, RS.v || 0); } }
     if (!q) { var big = { motorway: 6, trunk: 5, primary: 4, secondary: 3, tertiary: 2 }, mid = function (sg) { var m = sg.pts[sg.pts.length >> 1]; return Math.hypot(m[0] - D.w / 2, m[1] - D.h / 2); }, s0 = (RS ? null : segs.filter(function (s) { return s.r.nm === '세종대로' && s.len > 60 && mid(s) < D.w * .3; }).sort(function (a, b) { return b.len - a.len; })[0]) || segs.filter(function (s) { return s.len > 40 && s.r.k !== 'service'; }).sort(function (a, b) { return (mid(a) - (big[a.r.k] || 0) * 120) - (mid(b) - (big[b.r.k] || 0) * 120); })[0] || segs[0], L0 = lanes.filter(function (L) { return L.seg === s0; })[0]; q = posOn(L0, L0.len * .3); }
     taxi.x = q.x; taxi.y = q.y; taxi.a = Math.atan2(q.hx, -q.hy); RR.start0 = [q.x, q.y]; try { sessionStorage.removeItem('minitaxi.region'); } catch (e) {}   /* a big road near the region's middle, not at its edge */
-    cam.position.set(taxi.x, 5, taxi.y + 10); requestAnimationFrame(frame); requestAnimationFrame(function () { (window.TM = window.TM || []).push(['first frame', performance.now()]); RR.ready = true; }); }
+    if (RS && RS.cam) { cam.position.set(RS.cam[0], RS.cam[1], RS.cam[2]); camSnap = false; } else cam.position.set(taxi.x, 5, taxi.y + 10); requestAnimationFrame(frame); requestAnimationFrame(function () { (window.TM = window.TM || []).push(['first frame', performance.now()]); RR.ready = true; }); }
   RR.setCam = function (m) { if (m === 'chase' && camMode !== 'chase') camSnap = true; camMode = m; if (m !== 'free') RR._camMode = m; };   /* back to the chase view: straight behind the taxi, no glide from the driver's seat */
   var pfT = 0, camSnap = true, camBack = 10, orbit = RR.orbit = RR.orbit || { yaw: 0, tilt: 0, held: false, upAt: 0 };
-  function attachOrbit() { if (RR._orbitOn) return; RR._orbitOn = true; var id = null, lx = 0, ly = 0, cv = ren.domElement;   /* once: the canvas is kept */
-    cv.addEventListener('pointerdown', function (e) { if (id != null || RR.camMode() !== 'chase') return; id = e.pointerId; lx = e.clientX; ly = e.clientY; orbit.held = true; try { cv.setPointerCapture(id); } catch (x) {} });
-    cv.addEventListener('pointermove', function (e) { if (e.pointerId !== id) return; orbit.yaw -= (e.clientX - lx) * .008; orbit.tilt = Math.max(-2.5, Math.min(8, orbit.tilt + (e.clientY - ly) * .03)); lx = e.clientX; ly = e.clientY; });
-    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (ev) { cv.addEventListener(ev, function (e) { if (e.pointerId !== id) return; id = null; orbit.held = false; orbit.upAt = performance.now(); }); }); }
+  function attachOrbit() { attachOnce(ren.domElement); }
   var freeP = null; RR.freeCam = function (pos, look) { freeP = [pos, look]; };   // a fixed camera (for pictures)
-  RR._onResize = function () { if (!ren) return; ren.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }; if (!RR._resizeOn) { RR._resizeOn = true; addEventListener('resize', function () { RR._onResize(); }); }
+  RR._onResize = function () { if (!ren) return; ren.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); };
+  /* the cars are put round where the taxi will be (round the middle on a first start; it is placed in start()) */
+  if (START0) { taxi.x = START0.x; taxi.y = START0.y; } else { taxi.x = D.w / 2; taxi.y = D.h / 2; }
+  (window.TM = window.TM || []).push(['build start', performance.now()]); yield* build(); (window.TM = window.TM || []).push(['build done', performance.now()]);
+  /* made in the background: wait to be let in, then take over from the running world - its scene freed, what was set
+     on the stand-in put on RR itself, and from here on RR is RR */
+  if (bg) { bg.ready = true; while (!bg.go) yield; (window.TM = window.TM || []).push(['swap', performance.now()]);
+    if (LIVE._scene) { LIVE._scene.traverse(function (o) { if (o.geometry) o.geometry.dispose(); var ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []; ms.forEach(function (m) { ['map', 'emissiveMap'].forEach(function (k) { if (m[k]) m[k].dispose(); }); m.dispose(); }); }); }
+    Object.keys(RR).forEach(function (k) { LIVE[k] = RR[k]; }); RR = LIVE; GEN = RR.gen = (RR.gen || 0) + 1; window.OSMDATA = D; window.SEOULLINES = LINES0; window.SEOULARROWS = ARROWS0; ren.renderLists.dispose(); }
   start();
-};
+}
 window.realWorld();
 
 /* ---------- controls: a steering wheel (drag round, springs back), pedals by finger height, the keyboard ---------- */

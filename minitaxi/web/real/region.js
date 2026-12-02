@@ -31,17 +31,21 @@
     var cx = st ? st.x : (126.9768 - IX.W) * IX.kx, cy = st ? st.y : (IX.N - 37.5720) * IX.ky;
     var ra = regionAt(cx, cy), tx0 = ra.tx0, ty0 = ra.ty0; RG.X0 = tx0 * T; RG.Y0 = ty0 * T; RG.tx0 = tx0; RG.ty0 = ty0;
     RG.start = st ? { x: st.x - RG.X0, y: st.y - RG.Y0, a: st.a, v: st.v || 0, keep: st.keep || null } : null;
-    var want = ra.want;
-    return Promise.all(want.map(function (t) { return getTile(t[0], t[1]); })).then(function (tl) { tl = tl.filter(Boolean); if (!tl.length) throw new Error('구역 데이터 없음');
+    return tilesOf(ra).then(function (tl) { var d = build(tl, IX, RG.X0, RG.Y0); window.OSMDATA = d.D; window.SEOULARROWS = d.arrows; window.SEOULLINES = d.lines;
+      if (window.realWorld) window.realWorld(); else { var s = document.createElement('script'); s.src = 'real.js'; document.body.appendChild(s); } });
+  }).catch(function (e) { document.body.insertAdjacentHTML('beforeend', '<div class="chip" style="left:50%;top:45%;transform:translateX(-50%)">지도를 불러오지 못했어요: ' + e + '</div>'); }); };
+  /* a region's tiles, fetched (or from the cache) and parsed, with each big river's whole shape put in */
+  function tilesOf(ra) {
+    return Promise.all(ra.want.map(function (t) { return getTile(t[0], t[1]); })).then(function (tl) { tl = tl.filter(Boolean); if (!tl.length) throw new Error('구역 데이터 없음');
       /* a big river is kept once, in w/<id>.json.gz; fetch each the region's tiles name */
       var ids = {}; tl.forEach(function (t) { ['water', 'islands'].forEach(function (k) { (t[k] || []).forEach(function (it) { if (it.f) ids[it.id] = 1; }); }); });
       (window.TM = window.TM || []).push(['tiles got', performance.now()]); var ks = Object.keys(ids), big = {};
       return Promise.all(ks.map(function (id) { return cached('seoul/w/' + id + '.json').then(parse).then(function (p) { big[id] = p; }).catch(function () {}); }))
-        .then(function () { tl.forEach(function (t) { ['water', 'islands'].forEach(function (k) { (t[k] || []).forEach(function (it) { if (it.f) it.p = big[it.id]; }); t[k] = (t[k] || []).filter(function (it) { return !it.f || it.p; }); }); }); build(tl, IX); }); });
-  }).catch(function (e) { document.body.insertAdjacentHTML('beforeend', '<div class="chip" style="left:50%;top:45%;transform:translateX(-50%)">지도를 불러오지 못했어요: ' + e + '</div>'); }); };
+        .then(function () { tl.forEach(function (t) { ['water', 'islands'].forEach(function (k) { (t[k] || []).forEach(function (it) { if (it.f) it.p = big[it.id]; }); t[k] = (t[k] || []).filter(function (it) { return !it.f || it.p; }); }); }); return tl; }); }); }
   RG.load(st);
-  function build(tl, IX) {
-    var X0 = RG.X0, Y0 = RG.Y0, Wr = RG.n * RG.T, Hr = RG.n * RG.T, sh = function (p) { return [Math.round((p[0] - X0) * 10) / 10, Math.round((p[1] - Y0) * 10) / 10]; };
+  /* the tiles put together into the one block of data real.js reads, in the region's own metres (its corner at X0, Y0) */
+  function build(tl, IX, X0, Y0) {
+    var Wr = RG.n * RG.T, Hr = RG.n * RG.T, sh = function (p) { return [Math.round((p[0] - X0) * 10) / 10, Math.round((p[1] - Y0) * 10) / 10]; };
     var nodes = {}, ways = {}, D = { name: '서울', w: Wr, h: Hr, pts: [], sig: [], roads: [], blds: [], parks: [], water: [], plazas: [], islands: [], walls: [], trees: [], monu: [], pois: [], stops: [], exits: [], restr: [], rails: [], woods: [], gb: [], credit: IX.credit, region: { X0: X0, Y0: Y0 } };
     var arrows = [], lines = {}, rails = {}, sigs = {}, restr = {}, whole = { water: {}, islands: {} };
     tl.forEach(function (t) { var nd = t.nodes || {}; for (var k in nd) nodes[k] = nd[k]; (t.ways || []).forEach(function (w) { ways[w.id] = w; }); (t.sig || []).forEach(function (s) { sigs[s] = 1; }); (t.restr || []).forEach(function (r) { restr[r.f + '>' + r.v + '>' + r.to + r.t] = r; });
@@ -63,17 +67,46 @@
     Object.keys(rails).forEach(function (id) { var r = rails[id], run = []; r.p.concat([null]).forEach(function (p) { if (p && inside(p)) { run.push(sh(p)); return; } if (run.length > 1) D.rails.push({ k: r.k, br: r.br, sv: r.sv, p: run }); run = []; }); });
     Object.keys(sigs).forEach(function (s) { if (idx[s] != null) D.sig.push(idx[s]); });
     Object.keys(restr).forEach(function (k) { var r = restr[k]; if (idx[r.v] != null) D.restr.push({ t: r.t, f: r.f, v: idx[r.v], to: r.to }); });
-    (window.TM = window.TM || []).push(['tiles fetched+merged', performance.now()]); window.OSMDATA = D; window.SEOULARROWS = arrows; window.SEOULLINES = Object.keys(lines).map(function (k) { return lines[k]; });
-    if (window.realWorld) window.realWorld(); else { var s = document.createElement('script'); s.src = 'real.js'; document.body.appendChild(s); } }
+    (window.TM = window.TM || []).push(['tiles fetched+merged', performance.now()]); return { D: D, arrows: arrows, lines: Object.keys(lines).map(function (k) { return lines[k]; }) }; }
   /* carrying the taxi over: called by real.js when the taxi nears the edge of the region and Seoul goes on that way */
   /* carrying the taxi over: the next region is built on this page (no reload), the chip shown meanwhile */
-  RG.carry = function (x, y, a, v, keep) { window.TM = [['carry', performance.now()]]; var st2 = { x: x + RG.X0, y: y + RG.Y0, a: a, v: v, keep: keep }; RG.carried = true; RG.t0 = performance.now();
+  RG.carry = function (x, y, a, v, keep) { window.TM = [['carry', performance.now()]]; var st2 = { x: x + RG.X0, y: y + RG.Y0, a: a, v: v, keep: keep }, ra = regionAt(st2.x, st2.y);
+    if (job && job.it && job.tx0 === ra.tx0 && job.ty0 === ra.ty0) { var j = job; RR.carried = false; j.bg.dead = Infinity; while (!j.bg.ready) j.it.next(); swap(j); return; }   /* the region being made is the one: finish it here */
+    job = null; RG.carried = true; RG.t0 = performance.now();
     var chip = document.getElementById('rgchip'); if (!chip) { document.body.insertAdjacentHTML('beforeend', '<div id="rgchip" class="chip" style="left:50%;top:45%;transform:translateX(-50%);font-size:16px;z-index:9">다음 구역 불러오는 중…</div>'); chip = document.getElementById('rgchip'); } chip.hidden = false;
     setTimeout(function () { RG.load(st2).then(function () { (function hide() { if (window.RR && RR.ready) { chip.hidden = true; RG.lastSwap = performance.now() - RG.t0; } else requestAnimationFrame(hide); })(); }); }, 30); };
   /* ahead of an edge: the tiles of the region the taxi would go on into are fetched now (they are kept), so at the edge
      only the building is left to do */
   RG.prefetch = function (x, y, a) { if (!RG.have) return; var ax = x + RG.X0 + Math.sin(a) * 250, ay = y + RG.Y0 - Math.cos(a) * 250, ra = regionAt(ax, ay);
-    ra.want.forEach(function (t) { cached('seoul/' + t[0] + '_' + t[1] + '.json'); }); };
+    ra.want.forEach(function (t) { cached('seoul/' + t[0] + '_' + t[1] + '.json'); });
+    var bx = x + RG.X0 + Math.sin(a) * 600, by = y + RG.Y0 - Math.cos(a) * 600; ahead(regionAt(bx, by), bx, by, a); };   /* the region 600 m ahead: from 800 m out it is already the next one */
+  /* ---------- the next region made while this one is driven (as open-world games stream theirs) ----------
+     Within 800 m of an edge, the region the taxi is heading into is made in the background, BUDGET ms a frame
+     (realWorld(bg) runs its steps until the time is up and waits for the next frame). Once it is all made, and the taxi
+     is 300 m or more inside it, it takes over at once: the taxi kept exactly where it is, going as it was, the camera
+     where it was. Only handing the new world to the graphics chip is left to that moment. If the taxi turns away for
+     another region the job is dropped (nothing of it was on the chip); if it reaches the edge before the job is done,
+     the rest is done there and then, behind the chip, as before */
+  var job = null, BUDGET = 8;
+  RG.job = function () { return job; };
+  function ahead(ra, ax, ay, a) { if (!window.RR || RR.carried || !RR.taxi || document.body.classList.contains('intitle')) return;
+    if (ra.tx0 === RG.tx0 && ra.ty0 === RG.ty0) return; if (job && job.tx0 === ra.tx0 && job.ty0 === ra.ty0) return;
+    var T = RG.T, j = job = { tx0: ra.tx0, ty0: ra.ty0, X0: ra.tx0 * T, Y0: ra.ty0 * T, t0: performance.now(), work: 0, steps: 0, maxStep: 0 };
+    tilesOf(ra).then(function (tl) { if (job !== j) return; var t1 = performance.now(), d = build(tl, RG.index, j.X0, j.Y0); j.work += performance.now() - t1;
+      j.bg = { D: d.D, lines: d.lines, arrows: d.arrows, start: { x: ax - j.X0, y: ay - j.Y0, a: a, v: 0 }, dead: 0, go: false, ready: false, dbg: !!RG.dbg, gaps: [] };
+      j.it = window.realWorld(j.bg); requestAnimationFrame(pump); }).catch(function () { if (job === j) job = null; }); }
+  function pump() { var j = job; if (!j || !j.it || j.bg.go) return; requestAnimationFrame(pump);
+    if (!j.bg.ready) { var t0 = performance.now(), TMn = (window.TM || []).length, lab = TMn ? window.TM[TMn - 1][0] : ''; j.bg.dead = t0 + (RG.budget || BUDGET); j.bg.lastL = t0; j.bg.lastAt = 'pump'; j.it.next(); var dt = performance.now() - t0; j.work += dt; j.steps++; j.maxStep = Math.max(j.maxStep, dt); if (dt > 20) (j.big = j.big || []).push([lab, Math.round(dt)]); if (j.bg.ready) j.readyAt = performance.now(); return; }
+    var t = RR.taxi; if (!t || RR.carried || RR.paused) return;
+    var lx = t.x + RG.X0 - j.X0, ly = t.y + RG.Y0 - j.Y0, W = RG.n * RG.T, m = 300; if (lx > m && ly > m && lx < W - m && ly < W - m) swap(j); }
+  /* the made world takes over: where the taxi and camera are now, in the new region's metres; the passenger and the day's
+     takings handed over as at an edge (biz.js reads REGION.start.keep) */
+  function swap(j) { var t0 = performance.now(), t = RR.taxi, cam = RR.camera ? RR.camera() : null, dX = j.X0 - RG.X0, dY = j.Y0 - RG.Y0, keep = RR.keepState ? RR.keepState() : null;
+    var S = j.bg.start; S.x = t.x - dX; S.y = t.y - dY; S.a = t.a; S.v = t.v; S.keep = keep; S.exact = true; S.cam = cam ? [cam.position.x - dX, cam.position.y, cam.position.z - dY] : null;
+    RG.X0 = j.X0; RG.Y0 = j.Y0; RG.tx0 = j.tx0; RG.ty0 = j.ty0; RG.start = S; job = null;
+    window.TM = [['swap begin', t0]]; j.bg.go = true; j.bg.dead = Infinity; while (!j.it.next().done) {}
+    RG.lastJob = { work: Math.round(j.work), steps: j.steps, maxStep: Math.round(j.maxStep), wait: Math.round(t0 - (j.readyAt || t0)), made: Math.round((j.readyAt || t0) - j.t0), big: j.big || [], gaps: j.bg.gaps };
+    (function done() { if (RR.ready) RG.lastSwap = performance.now() - t0; else requestAnimationFrame(done); })(); }
   RG.edgeNear = function (x, y) { var T = RG.T, m = 250, Wr = RG.n * T; if (x > m && y > m && x < Wr - m && y < Wr - m) return false;
     var tx = Math.floor((x + RG.X0) / T), ty = Math.floor((y + RG.Y0) / T), dx = x < m ? -1 : x > Wr - m ? 1 : 0, dy = y < m ? -1 : y > Wr - m ? 1 : 0;
     return !!(RG.have[(tx + dx) + '_' + (ty + dy)] || RG.have[(tx + dx) + '_' + ty] || RG.have[tx + '_' + (ty + dy)]); };
