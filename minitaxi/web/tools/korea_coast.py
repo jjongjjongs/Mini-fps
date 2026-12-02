@@ -80,5 +80,22 @@ for fn in sorted(os.listdir(tdir + '/w')):
     for i in range(2, len(q)): e.append(q[i] - q[i - 2])
     res['wa'].append(e)
 print('lines', len(lines), 'closed', closed, {k: (len(v), sum(len(e) for e in v) // 2) for k, v in res.items()})
+# the beaches (natural=beach: 해수욕장, 모래·자갈 해변), simplified to 2 m, for the game's sand (region.js, real.js)
+be = []
+class BH(osmium.SimpleHandler):
+    def area(s, a):
+        if a.tags.get('natural') != 'beach': return
+        try:
+            for o in a.outer_rings():
+                P = [xy(n.lon, n.lat) for n in o][:-1]
+                if len(P) < 3 or area(P) < 200: continue
+                far = max(range(len(P)), key=lambda i: (P[i][0] - P[0][0]) ** 2 + (P[i][1] - P[0][1]) ** 2)
+                Q = simplify(P[:far + 1], 2)[:-1] + simplify(P[far:], 2)
+                q = [round(v) for p in Q for v in p]; e = [1, q[0], q[1]]
+                for i in range(2, len(q)): e.append(q[i] - q[i - 2])
+                be.append(e)
+        except osmium.InvalidLocationError: pass
+BH().apply_file(pbf, locations=True)
+print('beaches', len(be))
 ga = res.pop('ga'); json.dump(res, open(out, 'w'), separators=(',', ':'))
-json.dump({'ga': ga}, open(out.replace('coast.json', 'coastg.json'), 'w'), separators=(',', ':'))   # 3 m, for the game's sea (region.js)
+json.dump({'ga': ga, 'be': be}, open(out.replace('coast.json', 'coastg.json'), 'w'), separators=(',', ':'))   # 3 m, for the game's sea (region.js)

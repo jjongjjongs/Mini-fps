@@ -48,9 +48,14 @@
   // ---------- the way being driven ----------
   var W = null;   // { pts, cum, len, secs, nm, dest: [x, y], at, goalAbs, goalObj, gen }
   function absTaxi() { var t = RR.taxi; return [t.x + REGION.X0, t.y + REGION.Y0]; }
-  function setWay(dest, nm) { return load().then(function () { var p = absTaxi(), a = nearestNode(p[0], p[1], 5000), b = nearestNode(dest[0], dest[1], 5000);
+  var START = null;   // a start the player picked on the map ({ p: [x, y], nm }), else the taxi's own place
+  function setWay(dest, nm) { return load().then(function () { var p = START ? START.p : absTaxi(), a = nearestNode(p[0], p[1], 5000), b = nearestNode(dest[0], dest[1], 5000);
     if (a < 0 || b < 0) { RR.toast && RR.toast('그 근처에 큰길이 없어요'); return null; } var w = a === b ? null : findWay(a, b); if (!w) { RR.toast && RR.toast('길을 찾지 못했어요'); return null; }
-    w.nm = nm; w.dest = dest; w.at = 0; W = w; return w; }); }
+    w.nm = nm; w.dest = dest; w.at = 0; w.from = START; W = w; return w; }); }
+  /* the way set from a picked start: once the map is shut the taxi is carried there, on the road at the way's first junction, facing along it */
+  function toStart() { if (!W || !W.from) return; var p = absTaxi(), q = W.pts[0], n = W.pts[Math.min(W.pts.length - 1, 2)]; W.from = null; START = null;
+    if (Math.hypot(p[0] - q[0], p[1] - q[1]) < 200) return; W.at = 0; W.goalObj = null; RR.toast && RR.toast('출발지로 옮겼어요 · 길안내를 시작해요');
+    var keep = RR.keepState ? RR.keepState() : null; REGION.carry(q[0] - REGION.X0, q[1] - REGION.Y0, Math.atan2(n[0] - q[0], -(n[1] - q[1])), 0, keep); }
   /* on board: the taxi is carried to where the ferry lands, on the road by the pier there, facing on along the way */
   function cross(F) { F.done = true; var L = W.pts[F.ib], N2 = W.pts[Math.min(W.pts.length - 1, F.ib + 1)], a = Math.atan2(N2[0] - L[0], -(N2[1] - L[1]));
     W.at = F.ib; W.goalObj = null; RR.toast && RR.toast('⛴ ' + F.nm + ' · 배에 차를 싣고 건너요 (약 ' + hm(F.min * 60) + ')');
@@ -76,6 +81,8 @@
     off: function () { return W ? W.off || 0 : 0; },
     reroute: function () { if (W) return setWay(W.dest, W.nm); },
     open: openMap,
+    start: function (x, y, nm) { START = x == null ? null : { p: [x, y], nm: nm || '출발지' }; },   // (tests) a start in absolute metres
+    shut: closeMap,   // (tests)
     go: function (x, y, nm) { return setWay([x, y], nm || '목적지').then(function (w) { info(); draw(); return w; }); },   // (tests) a destination in absolute metres
     way: function () { return W; },   // (tests)
     look: function (x, y, s) { view.x = x; view.y = y; if (s) view.s = s; draw(); } };
@@ -110,10 +117,11 @@
   var COL = ['#e8913a', '#f2c230', '#ffffff', '#ffffff', '#fbf8f1'], WID = [3.2, 2.6, 2, 1.6, 1.2];
   function build() { if ($('dmap')) return;
     document.body.insertAdjacentHTML('beforeend', '<section id="dmap" hidden style="position:fixed;inset:0;z-index:6;background:#d9d4c7"><canvas id="dmc" style="position:absolute;inset:0;width:100%;height:100%;touch-action:none"></canvas>' +
-      '<div style="position:absolute;left:8px;top:8px;right:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><button id="dm-x" class="mbtn" style="width:auto;margin:0;padding:6px 12px">닫기</button><button id="dm-in" class="mbtn alt" style="width:auto;margin:0;padding:6px 14px">+</button><button id="dm-out" class="mbtn alt" style="width:auto;margin:0;padding:6px 14px">−</button><button id="dm-me" class="mbtn alt" style="width:auto;margin:0;padding:6px 12px">내 위치</button><button id="dm-clr" class="mbtn alt" style="width:auto;margin:0;padding:6px 12px">목적지 지우기</button>' +
+      '<div style="position:absolute;left:8px;top:8px;right:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><button id="dm-x" class="mbtn" style="width:auto;margin:0;padding:6px 12px">닫기</button><button id="dm-in" class="mbtn alt" style="width:auto;margin:0;padding:6px 14px">+</button><button id="dm-out" class="mbtn alt" style="width:auto;margin:0;padding:6px 14px">−</button><button id="dm-me" class="mbtn alt" style="width:auto;margin:0;padding:6px 12px">내 위치</button><button id="dm-st" class="mbtn alt" style="width:auto;margin:0;padding:6px 12px">출발지</button><button id="dm-ds" class="mbtn" style="width:auto;margin:0;padding:6px 12px">도착지</button><button id="dm-clr" class="mbtn alt" style="width:auto;margin:0;padding:6px 12px">지우기</button>' +
       '<div id="dm-info" class="chip" style="position:static;font-size:13px">지도를 눌러 목적지를 고르세요</div></div><div class="chip" style="right:8px;bottom:6px;font-size:10px;position:absolute">지도 © OpenStreetMap 기여자</div></section>');
     cv = $('dmc'); ctx = cv.getContext('2d');
-    $('dm-x').onclick = closeMap; $('dm-in').onclick = function () { zoom(.5); }; $('dm-out').onclick = function () { zoom(2); }; $('dm-me').onclick = function () { var p = absTaxi(); view.x = p[0]; view.y = p[1]; draw(); }; $('dm-clr').onclick = function () { W = null; info(); draw(); };
+    $('dm-x').onclick = closeMap; $('dm-in').onclick = function () { zoom(.5); }; $('dm-out').onclick = function () { zoom(2); }; $('dm-me').onclick = function () { var p = absTaxi(); view.x = p[0]; view.y = p[1]; draw(); }; $('dm-clr').onclick = function () { W = null; START = null; info(); draw(); };
+    $('dm-st').onclick = function () { setPick('start'); }; $('dm-ds').onclick = function () { setPick('dest'); };
     var pts = {}, start = null, moved = 0, pinch = null;
     cv.addEventListener('pointerdown', function (e) { cv.setPointerCapture(e.pointerId); pts[e.pointerId] = [e.clientX, e.clientY]; moved = 0; start = { t: performance.now(), x: e.clientX, y: e.clientY }; var ks = Object.keys(pts); if (ks.length === 2) { var a = pts[ks[0]], b = pts[ks[1]]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), s: view.s }; } });
     cv.addEventListener('pointermove', function (e) { if (!pts[e.pointerId]) return; var o = pts[e.pointerId], ks = Object.keys(pts); pts[e.pointerId] = [e.clientX, e.clientY];
@@ -125,11 +133,16 @@
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', function (e) { delete pts[e.pointerId]; pinch = null; });
     cv.addEventListener('wheel', function (e) { e.preventDefault(); zoom(e.deltaY > 0 ? 1.25 : .8); }, { passive: false });
     addEventListener('resize', function () { if (!$('dmap').hidden) draw(); }); }
+  /* which point a tap sets: the destination (as before), or the start (then back to the destination) */
+  var PICK = 'dest';
+  function setPick(k) { PICK = k; $('dm-st').className = 'mbtn' + (k === 'start' ? '' : ' alt'); $('dm-ds').className = 'mbtn' + (k === 'dest' ? '' : ' alt'); info(); }
   function zoom(k) { view.s = Math.max(1.5, Math.min(2500, view.s * k)); draw(); }
   function openMap() { build(); $('dmap').hidden = false; RR.paused = true; var p = absTaxi(); if (!W) { view.x = p[0]; view.y = p[1]; } loadCoast(); info('큰길 지도를 불러오는 중…'); load().then(function () { info(); draw(); }); draw(); }
-  function closeMap() { $('dmap').hidden = true; RR.paused = false; }
+  function closeMap() { $('dmap').hidden = true; RR.paused = false; toStart(); }
   function info(t) { var el = $('dm-info'); if (!el) return; if (t) { el.textContent = t; return; }
-    el.textContent = W ? (W.nm + ' · ' + (W.len / 1000).toFixed(W.len < 10000 ? 1 : 0) + ' km · 약 ' + hm(W.secs) + (W.fer && W.fer.length ? ' · 배 ' + W.fer.map(function (f) { return f.nm.split(' / ')[0]; }).join(', ') : '')) : '지도를 눌러 목적지를 고르세요'; }
+    if (PICK === 'start') { el.textContent = '출발할 곳을 누르세요' + (START ? ' · 지금: ' + START.nm : ''); return; }
+    if (!W && START) { el.textContent = '출발: ' + START.nm + ' · 이제 도착지를 누르세요'; return; }
+    el.textContent = W ? ((W.from ? W.from.nm + ' → ' : '') + W.nm + ' · ' + (W.len / 1000).toFixed(W.len < 10000 ? 1 : 0) + ' km · 약 ' + hm(W.secs) + (W.fer && W.fer.length ? ' · 배 ' + W.fer.map(function (f) { return f.nm.split(' / ')[0]; }).join(', ') : '')) : '지도를 눌러 목적지를 고르세요'; }
   function hm(s) { var m = Math.round(s / 60); return m >= 60 ? Math.floor(m / 60) + '시간 ' + (m % 60) + '분' : m + '분'; }
   function toScr(x, y) { return [(x - view.x) / view.s + cv.width / 2 / devicePixelRatio, (y - view.y) / view.s + cv.height / 2 / devicePixelRatio]; }
   /* what a tapped place is called: a station or such within 150 m, else the nearest named road within 60 m (when the close look is in) */
@@ -141,6 +154,7 @@
   function tap(cx, cy) { if (!NET) return; var r = cv.getBoundingClientRect(), x = view.x + (cx - r.left - r.width / 2) * view.s, y = view.y + (cy - r.top - r.height / 2) * view.s;
     var A = REGION.areasAtAbs ? REGION.areasAtAbs(x, y) : [], city = A.filter(function (a) { return a.lv === 6; })[0] || A[0], nm = (city ? city.nm + ' ' : '') + '목적지', near = nearName(x, y);
     if (near) nm = (city ? city.nm + ' ' : '') + near;
+    if (PICK === 'start') { START = { p: [x, y], nm: nm.replace(/ 목적지$/, '') }; var dk = W && W.dest, dn = W && W.nm; W = null; setPick('dest'); if (!dk) { info(); draw(); return; } x = dk[0]; y = dk[1]; nm = dn; }   /* a start: then the way again to the same destination, if there was one */
     info('길을 찾는 중…'); setTimeout(function () { setWay([x, y], nm).then(function (w) { info(); draw(); if (w) RR.toast && RR.toast('길안내를 시작해요 · ' + (w.len / 1000).toFixed(1) + ' km'); }); }, 30); }
   function draw() { if (!cv || $('dmap').hidden) return; var dpr = devicePixelRatio || 1, Wd = cv.clientWidth, Hd = cv.clientHeight; if (cv.width !== Wd * dpr) { cv.width = Wd * dpr; cv.height = Hd * dpr; }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); var x0 = view.x - Wd / 2 * view.s, x1 = view.x + Wd / 2 * view.s, y0 = view.y - Hd / 2 * view.s, y1 = view.y + Hd / 2 * view.s;
@@ -180,6 +194,7 @@
     if (IX && IX.areas && view.s < 60 && !(close && view.s <= 4)) { ctx.fillStyle = '#3b3326'; ctx.font = '12px Galmuri11, sans-serif'; ctx.textAlign = 'center'; IX.areas.forEach(function (A) { if (A.lv !== 6 || !A.rings[0]) return; var r = A.rings[0], sx = 0, sy = 0; r.forEach(function (p) { sx += p[0]; sy += p[1]; }); var q = toScr(sx / r.length, sy / r.length); if (q[0] > -50 && q[0] < Wd + 50 && q[1] > -20 && q[1] < Hd + 20) ctx.fillText(A.nm, q[0], q[1]); }); }
     if (W) { ctx.strokeStyle = '#ff5a1f'; ctx.lineWidth = 5; ctx.lineJoin = 'round'; ctx.beginPath(); W.pts.forEach(function (p, i) { var q = toScr(p[0], p[1]); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }); ctx.stroke();
       var dq = toScr(W.dest[0], W.dest[1]); ctx.fillStyle = '#d8342c'; ctx.beginPath(); ctx.arc(dq[0], dq[1] - 10, 7, 0, 6.283); ctx.fill(); ctx.beginPath(); ctx.moveTo(dq[0] - 5, dq[1] - 7); ctx.lineTo(dq[0], dq[1]); ctx.lineTo(dq[0] + 5, dq[1] - 7); ctx.fill(); }
+    var SP = (W && W.from) || START; if (SP) { var sq = toScr(SP.p[0], SP.p[1]); ctx.fillStyle = '#2f9e4f'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sq[0], sq[1] - 10, 7, 0, 6.283); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(sq[0] - 5, sq[1] - 7); ctx.lineTo(sq[0], sq[1]); ctx.lineTo(sq[0] + 5, sq[1] - 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.font = 'bold 9px Galmuri11, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('출', sq[0], sq[1] - 7); }   /* the start picked, green */
     if (RR.taxi) { var p = absTaxi(), q = toScr(p[0], p[1]), a = RR.taxi.a; ctx.save(); ctx.translate(q[0], q[1]); ctx.rotate(a); ctx.fillStyle = '#1f6fd6'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, -11); ctx.lineTo(8, 9); ctx.lineTo(0, 4); ctx.lineTo(-8, 9); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore(); }
     var km = view.s * 100; ctx.fillStyle = 'rgba(20,22,28,.7)'; ctx.fillRect(10, Hd - 26, 110, 18); ctx.fillStyle = '#fff'; ctx.font = '11px Galmuri11, sans-serif'; ctx.textAlign = 'left'; ctx.fillText('100px = ' + (km >= 1000 ? (km / 1000).toFixed(km < 10000 ? 1 : 0) + ' km' : Math.round(km) + ' m'), 16, Hd - 13); }
 })();

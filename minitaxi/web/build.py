@@ -20,7 +20,7 @@ if not art:
     for old in ('real.html',):   # the old test page's name, from before the game moved to Seoul
         if (out.parent / old).exists(): (out.parent / old).unlink()
     shutil.copyfile(here / 'vendor' / 'three.min.js', out.parent / 'three.min.js')
-    shutil.copyfile(here / 'vendor' / 'city-ambience.mp3', out.parent / 'city-ambience.mp3')   # the street recording (CC BY-SA 4.0, vendor/SOUNDS.md)
+    if (out.parent / 'city-ambience.mp3').exists(): (out.parent / 'city-ambience.mp3').unlink()   # the street recording, taken out (0.51)
     shutil.copyfile(here / 'vendor' / 'Galmuri11-Bold.woff2', out.parent / 'Galmuri11-Bold.woff2')   # the pixel font (SIL OFL 1.1, vendor/Galmuri-OFL.md)
     shutil.copyfile(here / 'real' / 'real.js', out.parent / 'real.js')
     sd = out.parent / 'seoul'
