@@ -47,9 +47,9 @@ window.RR = window.RR || {};
      in the country) */
   RR.mode = RR.mode || 'taxi';
   function setMode(m) { RR.mode = m; document.body.classList.toggle('drive', m === 'drive'); if (m === 'drive') { if (RR.clearCars) RR.clearCars(); } else if (RR.fillCars && RR.cars && !RR.cars.length) RR.fillCars();   /* a drive: no other cars */ if (m === 'drive') { occ = null; clearFares(); clearRoute(); destMark(null); dest = null; } }
-  $('go-cont').addEventListener('click', function () { setMode('taxi'); play(); });
+  $('go-cont').addEventListener('click', function () { var was = RR.mode, s0 = load(), p0 = s0 && s0.pos; setMode('taxi'); if (was === 'drive') RR.mode = 'drive'; play(); RR.mode = 'taxi'; if (was === 'drive') goTo(p0); });   /* after a drive: back where the taxi was left (read before play() saves, which would keep the drive's place as the taxi's) */   /* after a drive: back where the taxi was left */
   $('dmb').addEventListener('click', function () { if (RR.drive) RR.drive.open(); });
-  $('go-drive').addEventListener('click', function () { if (!ready()) return; setMode('drive'); play(); toast('드라이브 · 손님 없이 전국 어디든 달려 보세요', 2.5); });
+  $('go-drive').addEventListener('click', function () { if (!ready()) return; var tp = RR.mode !== 'drive' && RR.taxi ? { x: RR.taxi.x + REGION.X0, y: RR.taxi.y + REGION.Y0 } : null; if (tp) save(); setMode('drive'); play(); var d0 = loadDrive(); if (d0) goTo(d0, '지난 드라이브를 멈춘 곳에서 이어서 달려요'); else toast('드라이브 · 손님 없이 전국 어디든 달려 보세요', 2.5); });
   $('go-new').addEventListener('click', function () { if (!ready()) return; setMode('taxi'); var s = load(); G.money = START; G.trips = 0; G.km = 0; G.today = 0; G.todayTrips = 0; occ = null; clearFares(); clearRoute(); destMark(null); RR.career && RR.career.reset();
     try { localStorage.setItem(KEY, JSON.stringify({ money: START, trips: 0, km: 0, v: 4, biz: RR.career ? RR.career.save() : null })); } catch (e) {} if (s) toast('새로 시작합니다 · 모아 둔 돈 ' + won(START), 2.5); play(); });
   $('back').addEventListener('click', function () { openPause(); });
@@ -63,7 +63,7 @@ window.RR = window.RR || {};
   $('p-go').addEventListener('click', function () { RR.paused = false; show(null); });
   $('p-gar').addEventListener('click', function () { show(null); document.body.classList.add('ingar'); RR.career.open('perf'); });
   $('p-co').addEventListener('click', function () { show(null); document.body.classList.add('ingar'); RR.career.open('co'); });
-  $('p-title').addEventListener('click', function () { save(); titleLabels(); playing = false; RR.paused = false; show('s-title'); });
+  $('p-title').addEventListener('click', function () { saveDrive(); save(); titleLabels(); playing = false; RR.paused = false; show('s-title'); });
   var camPref = function () { return $('cam').textContent === '뒤에서' ? 'cab' : 'chase'; };
   /* the Android back key (MainActivity asks SV.back): out of a screen, else into the pause screen; on the title, let the app close */
   window.SV = window.SV || {};
@@ -96,6 +96,16 @@ window.RR = window.RR || {};
   function save() { if (!ready() || RR.mode === 'drive') return;   /* a drive does not move the taxi's saved place */ var s = load() || {}; s.money = G.money; s.trips = G.trips; s.km = G.km; s.v = 4; delete s.career; delete s.fuel; if (RR.career) s.biz = RR.career.save();   /* the old game's working life is not kept */
     var t = RR.taxi; s.pos = { x: t.x + REGION.X0, y: t.y + REGION.Y0, a: t.a }; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} }
   setInterval(function () { if (playing) save(); }, 8000);
+  /* the drive keeps its own place (the player asked: back where the last drive stopped), apart from the taxi's: every 3 s
+     while driving, and on leaving for the title or the phone's home screen */
+  var DKEY = 'minitaxi.drive.v1';
+  function saveDrive() { var t = RR.taxi; if (!ready() || RR.mode !== 'drive' || !t || RR.carried || REGION.X0 == null) return; try { localStorage.setItem(DKEY, JSON.stringify({ x: t.x + REGION.X0, y: t.y + REGION.Y0, a: t.a })); } catch (e) {} }
+  function loadDrive() { try { return JSON.parse(localStorage.getItem(DKEY) || 'null'); } catch (e) { return null; } }
+  setInterval(function () { if (playing) saveDrive(); }, 3000);
+  document.addEventListener('visibilitychange', function () { if (document.hidden) { saveDrive(); save(); } });
+  /* going to a place kept for the other mode: carried there (as at a region's edge) when it is over 50 m off */
+  function goTo(p, msg) { var t = RR.taxi; if (!p || !t || p.x == null || REGION.X0 == null) return; if (Math.hypot(p.x - (t.x + REGION.X0), p.y - (t.y + REGION.Y0)) < 50) return;
+    if (RR.walk && RR.walking) RR.walk.in(); t.v = 0; REGION.carry(p.x - REGION.X0, p.y - REGION.Y0, p.a || 0, 0, RR.keepState ? RR.keepState() : null); if (msg) toast(msg, 2.5); }
 
   // ---------- waiting until the map is built ----------
   var driveT = 0, areaT = 0, wasOK = true, THR = window.THREE, occ = null, fares = [], route = null, routeMesh = null, dest = null, destM = null, groups = null, hash = null, mini = null, miniT = 0, spawnT = 0, guideT = 0, rerouteT = 0, titleA = 0, lastV = 0, harshT = 0, lightsWas = null;
