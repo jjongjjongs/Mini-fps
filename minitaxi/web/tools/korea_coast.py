@@ -51,14 +51,14 @@ def simplify(P, tol):
         if bd > tol: keep[bk] = True; st += [(i, bk), (bk, j)]
     return [p for p, k in zip(P, keep) if k]
 def area(P): return abs(sum(P[i - 1][0] * P[i][1] - P[i][0] * P[i - 1][1] for i in range(len(P)))) / 2
-res = {'lo': [], 'hi': []}; closed = 0
+res = {'lo': [], 'hi': [], 'ga': []}; closed = 0
 for L in lines:
     P = [xy(lon, lat) for _, lon, lat in L]; c = L[0][0] == L[-1][0]; closed += c
     if not c and len(P) > 1000:   # the mainland: the extract cuts its coast at the DMZ, so it is closed round the north (beyond the map)
         top = min(p[1] for p in P) - 30000; P = P + [(P[-1][0], top), (P[0][0], top)]; c = True
     A = area(P) if c else 1e12
     if not c: print('open line left open', len(P))
-    for key, tol, minA in (('lo', 120, 2e4), ('hi', 12, 300)):
+    for key, tol, minA in (('lo', 120, 2e4), ('hi', 12, 300), ('ga', 3, 100)):
         if A < minA: continue
         if c:   # a ring: split at its farthest point so the simplifier keeps both halves
             far = max(range(len(P)), key=lambda i: (P[i][0] - P[0][0]) ** 2 + (P[i][1] - P[0][1]) ** 2)
@@ -80,4 +80,5 @@ for fn in sorted(os.listdir(tdir + '/w')):
     for i in range(2, len(q)): e.append(q[i] - q[i - 2])
     res['wa'].append(e)
 print('lines', len(lines), 'closed', closed, {k: (len(v), sum(len(e) for e in v) // 2) for k, v in res.items()})
-json.dump(res, open(out, 'w'), separators=(',', ':'))
+ga = res.pop('ga'); json.dump(res, open(out, 'w'), separators=(',', ':'))
+json.dump({'ga': ga}, open(out.replace('coast.json', 'coastg.json'), 'w'), separators=(',', ':'))   # 3 m, for the game's sea (region.js)

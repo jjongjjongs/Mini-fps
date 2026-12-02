@@ -16,7 +16,7 @@ if os.path.exists(dst): shutil.rmtree(dst)
 os.makedirs(os.path.join(dst, 'b')); os.makedirs(os.path.join(dst, 'w'))
 blocks = collections.defaultdict(list)
 for fn in os.listdir(src):
-    if not fn.endswith('.json') or fn in ('index.json', 'net.json', 'coast.json'): continue
+    if not fn.endswith('.json') or fn in ('index.json', 'net.json', 'coast.json', 'coastg.json'): continue
     ix, iy = map(int, fn[:-5].split('_')); blocks[(ix // B, iy // B)].append(fn)
 tot = 0
 for (bx, by), fns in sorted(blocks.items()):
@@ -27,7 +27,7 @@ for (bx, by), fns in sorted(blocks.items()):
     tot += gz(os.path.join(dst, 'b', '%d_%d.txt.gz' % (bx, by)), ('\n'.join(lines) + '\n').encode('utf-8'))
 for fn in os.listdir(os.path.join(src, 'w')):
     tot += gz(os.path.join(dst, 'w', fn + '.gz'), open(os.path.join(src, 'w', fn), 'rb').read())
-for fn in ('net.json', 'coast.json'):   # the main roads' network (korea_net.py) and the coast (korea_coast.py), for the drive mode's map
+for fn in ('net.json', 'coast.json', 'coastg.json'):   # the main roads' network (korea_net.py) and the coast (korea_coast.py), for the drive mode's map
     if os.path.exists(os.path.join(src, fn)): tot += gz(os.path.join(dst, fn + '.gz'), open(os.path.join(src, fn), 'rb').read())
 ix = json.load(open(os.path.join(src, 'index.json'))); ix['blk'] = B
 json.dump(ix, open(os.path.join(dst, 'index.json'), 'w'), separators=(',', ':'), ensure_ascii=False)

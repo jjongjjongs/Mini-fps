@@ -39,8 +39,10 @@
       if (window.realWorld) window.realWorld(); else { var s = document.createElement('script'); s.src = 'real.js'; document.body.appendChild(s); } });
   }).catch(function (e) { document.body.insertAdjacentHTML('beforeend', '<div class="chip" style="left:50%;top:45%;transform:translateX(-50%)">지도를 불러오지 못했어요: ' + e + '</div>'); }); };
   /* a region's tiles, fetched (or from the cache) and parsed, with each big river's whole shape put in */
+  /* the coast (tools/korea_coast.py, coastg.json: OSM's coastline as rings of land, to 3 m), for the sea: wanted before the first region */
+  var COASTP = null; function coast() { if (!COASTP) COASTP = getJ('seoul/coastg.json').then(function (t) { var d = JSON.parse(t); RG.coast = d.ga.map(function (e) { var x = e[1], y = e[2], P = [[x, y]], b = [x, y, x, y]; for (var i = 3; i + 1 < e.length; i += 2) { x += e[i]; y += e[i + 1]; P.push([x, y]); if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; } return { p: P, b: b }; }); }).catch(function () { RG.coast = null; }); return COASTP; }
   function tilesOf(ra) {
-    return Promise.all(ra.want.map(function (t) { return getTile(t[0], t[1]); })).then(function (tl) { tl = tl.filter(Boolean); if (!tl.length) throw new Error('구역 데이터 없음');
+    return Promise.all(ra.want.map(function (t) { return getTile(t[0], t[1]); }).concat([coast()])).then(function (tl) { tl = tl.slice(0, ra.want.length); tl = tl.filter(Boolean); if (!tl.length) throw new Error('구역 데이터 없음');
       /* a big river is kept once, in w/<id>.json.gz; fetch each the region's tiles name */
       var ids = {}; tl.forEach(function (t) { ['water', 'islands'].forEach(function (k) { (t[k] || []).forEach(function (it) { if (it.f) ids[it.id] = 1; }); }); });
       (window.TM = window.TM || []).push(['tiles got', performance.now()]); var ks = Object.keys(ids), big = {};
@@ -66,6 +68,15 @@
     var clip = function (r) { var out = r; [[1, 0, 0], [-1, 0, -Wr], [0, 1, 0], [0, -1, -Hr]].forEach(function (E) { if (!out.length) return; var inp = out; out = []; for (var i = 0; i < inp.length; i++) { var A = inp[i], B = inp[(i + 1) % inp.length], da = A[0] * E[0] + A[1] * E[1] - E[2], db = B[0] * E[0] + B[1] * E[1] - E[2];
       if (da >= 0) out.push(A); if ((da >= 0) !== (db >= 0)) { var t = da / (da - db); out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); } } }); return out; };
     ['water', 'islands'].forEach(function (k) { Object.keys(whole[k]).forEach(function (id) { var c = clip(whole[k][id].map(sh)); if (c.length > 2) D[k].push(c); }); });
+    /* the sea: where the region is off the coast, the whole region is water and the land on it its islands (real.js sinks
+       water wider than 30 m below the street with banks, as the Han: the sea marked to stand 3 m down). Only where some of
+       the region is off the coast; a region with no coast in it is sea only if its middle is off the land */
+    if (RG.coast) { var X1 = X0 + Wr, Y1 = Y0 + Hr, landA = 0, isl = [], ra2 = function (r) { var a = 0; for (var i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] - r[i][0]) * (r[j][1] + r[i][1]); return Math.abs(a / 2); }, mid = false;
+      RG.coast.forEach(function (L) { var b = L.b; if (b[2] < X0 || b[0] > X1 || b[3] < Y0 || b[1] > Y1) return; var c = clip(L.p.map(sh)); if (c.length > 2) { landA += ra2(c); isl.push(c); } if (inRing(X0 + Wr / 2, Y0 + Hr / 2, L.p)) mid = true; });
+      if (landA < Wr * Hr * .995 && (isl.length || !mid)) { var sea = [], k5; for (k5 = 0; k5 < 8; k5++) sea.push([Wr * k5 / 8, 0]); for (k5 = 0; k5 < 8; k5++) sea.push([Wr, Hr * k5 / 8]); for (k5 = 8; k5 > 0; k5--) sea.push([Wr * k5 / 8, Hr]); for (k5 = 8; k5 > 0; k5--) sea.push([0, Hr * k5 / 8]); sea.sea = 1;   /* the region's edge, in steps (real.js takes a ring of under 6 corners for a pond) */ D.water.push(sea); isl.forEach(function (c) { c.coast = 1; D.islands.push(c); }); D.sea = 1;
+        /* and 1.5 km round the region, so the sea runs on to the horizon: the land there, cut to the four strips round the box (real.js lays it over a sea plane) */
+        var E = 1500, strips = [[-E, -E, Wr + E, 0], [-E, Hr, Wr + E, Hr + E], [-E, 0, 0, Hr], [Wr, 0, Wr + E, Hr]], clipTo = function (r, bx) { var out = r; [[1, 0, bx[0]], [-1, 0, -bx[2]], [0, 1, bx[1]], [0, -1, -bx[3]]].forEach(function (Q) { if (!out.length) return; var inp = out; out = []; for (var i = 0; i < inp.length; i++) { var A = inp[i], B = inp[(i + 1) % inp.length], da = A[0] * Q[0] + A[1] * Q[1] - Q[2], db = B[0] * Q[0] + B[1] * Q[1] - Q[2]; if (da >= 0) out.push(A); if ((da >= 0) !== (db >= 0)) { var t = da / (da - db); out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); } } }); return out; };
+        D.farLand = []; RG.coast.forEach(function (L) { var b = L.b; if (b[2] < X0 - E || b[0] > X1 + E || b[3] < Y0 - E || b[1] > Y1 + E) return; var P = null; strips.forEach(function (bx) { if (b[2] < X0 + bx[0] || b[0] > X0 + bx[2] || b[3] < Y0 + bx[1] || b[1] > Y0 + bx[3]) return; P = P || L.p.map(sh); var c = clipTo(P, bx); if (c.length > 2) D.farLand.push(c); }); }); } }
     // the roads: whole ways from the tiles, cut to the parts inside the region (as osm2game.py cut them to its box)
     var idx = {}, inside = function (p) { return p[0] >= X0 - 2 && p[0] <= X0 + Wr + 2 && p[1] >= Y0 - 2 && p[1] <= Y0 + Hr + 2; }, ix = function (id) { if (idx[id] == null) { idx[id] = D.pts.length; D.pts.push(sh(nodes[id])); } return idx[id]; };
     Object.keys(ways).forEach(function (id) { var w = ways[id], run = [];

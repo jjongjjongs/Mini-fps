@@ -533,12 +533,13 @@ if (late()) yield;
   if (late()) yield;
   var rivers = [], rmask = null;
   (D.water || []).forEach(function (w) { if (chans.some(function (c) { return c.src === w; })) return; var per = 0; for (var i = 0; i < w.length; i++) per += len2(w[i], w[(i + 1) % w.length]); if (per < 300 || w.length < 6) return;
-    var A = Math.abs(ringArea(w)), wid = 2 * A / per; if (wid < 30) return; rivers.push({ ring: w, deep: wid > 150 ? 7 : 4 }); });
+    var A = Math.abs(ringArea(w)), wid = 2 * A / per; if (wid < 30) return; rivers.push({ ring: w, deep: w.sea ? 3 : wid > 150 ? 7 : 4, sea: !!w.sea }); });   /* the sea (region.js, from the coast): a sea wall about 3 m over the water, as along 해운대·광안리·부두 */
   var risl = [];
   if (rivers.length) { var mcv = document.createElement('canvas'); mcv.width = GW; mcv.height = GH; var mx2 = mcv.getContext('2d'); mx2.fillStyle = '#000'; mx2.fillRect(0, 0, GW, GH);
     var fillR = function (r, c) { mx2.fillStyle = c; mx2.beginPath(); r.forEach(function (p, i) { if (i) mx2.lineTo(p[0], p[1]); else mx2.moveTo(p[0], p[1]); }); mx2.closePath(); mx2.fill(); };
     rivers.forEach(function (R, i) { fillR(R.ring, 'rgb(' + (i + 1) + ',0,0)'); });
-    (D.islands || []).forEach(function (r) { var c = r[0], k = (Math.floor(c[1]) * GW + Math.floor(c[0])), md = mx2.getImageData(Math.max(0, Math.min(GW - 1, Math.floor(c[0]))), Math.max(0, Math.min(GH - 1, Math.floor(c[1]))), 1, 1).data[0]; if (md) risl.push({ ring: r, deep: rivers[md - 1].deep }); });
+    (D.islands || []).forEach(function (r) { if (r.coast) { var sr = rivers.filter(function (R) { return R.sea; })[0]; if (sr) risl.push({ ring: r, deep: sr.deep, coast: 1 }); return; }   /* the land off the sea: an island of the sea (its first corner may lie on the region's edge) */
+      var c = r[0], k = (Math.floor(c[1]) * GW + Math.floor(c[0])), md = mx2.getImageData(Math.max(0, Math.min(GW - 1, Math.floor(c[0]))), Math.max(0, Math.min(GH - 1, Math.floor(c[1]))), 1, 1).data[0]; if (md) risl.push({ ring: r, deep: rivers[md - 1].deep }); });
     risl.forEach(function (I) { fillR(I.ring, '#000'); });
     if (late()) yield; var md2 = mx2.getImageData(0, 0, GW, GH).data; rmask = new Uint8Array(GW * GH); for (var q = 0; q < GW * GH; q++) { if ((q & 262143) === 0 && late()) yield; rmask[q] = md2[q * 4]; }
     // the taxi cannot drive into the river: solid but for the roads (the bridges)
@@ -1054,9 +1055,10 @@ if (late()) yield;
     /* sun shadows in a 240 m square round the taxi (moved with it), 2048 texels: buildings on the street, cars on the road */
     ren.shadowMap.enabled = true; ren.shadowMap.type = THR.PCFSoftShadowMap; sun.castShadow = true; var sc2 = sun.shadow.camera; sc2.left = -120; sc2.right = 120; sc2.top = 120; sc2.bottom = -120; sc2.near = 10; sc2.far = 600; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .4;
     var g = new GB(), grass = rgb('#93ad6e'), walk = rgb('#b9b8b3'), asph = rgb('#4a4d53'), yel = rgb('#f2c230'), wht = rgb('#eeeeee');
-    var pavedC = rgb('#a19d94'); [[-400, -400, GW + 400, -2], [-400, GH + 2, GW + 400, GH + 400], [-400, -2, -2, GH + 2], [GW + 2, -2, GW + 400, GH + 2]].forEach(function (r) { g.quad([r[0], -.05, r[1]], [r[0], -.05, r[3]], [r[2], -.05, r[3]], [r[2], -.05, r[1]], pavedC, UP); });   /* the ground beyond the box, a frame round it */
+    var pavedC = rgb('#a19d94'); [[-400, -400, GW + 400, -2], [-400, GH + 2, GW + 400, GH + 400], [-400, -2, -2, GH + 2], [GW + 2, -2, GW + 400, GH + 2]].forEach(function (r) { if (!D.farLand) g.quad([r[0], -.05, r[1]], [r[0], -.05, r[3]], [r[2], -.05, r[3]], [r[2], -.05, r[1]], pavedC, UP); });   /* the ground beyond the box, a frame round it */
+    (D.farLand || []).forEach(function (r) { poly(g, r, -.05, pavedC); });   /* by the sea: the land beyond the box from the coast, the sea round it (below, with the rivers' water) */
     polyH(g, [[-2, -2], [GW + 2, -2], [GW + 2, GH + 2], [-2, GH + 2]], chans.map(function (c) { return c.top; }).concat(rivers.map(function (c) { return c.ring; })), 0, pavedC);   /* the box's ground, with the stream cut out of it */   /* the ground between buildings: paved, as it is downtown (forecourts, yards, car parks); grass only where OSM maps a park or a lawn */
-    var lawn = rgb('#6fa152'); D.parks.forEach(function (pp) { polyDry(g, pp, .02, lawn); }); D.plazas.forEach(function (pp) { poly(g, pp, .04, rgb('#d9d2c4')); }); (D.islands || []).forEach(function (pp) { poly(g, pp, .035, rgb('#8fae6a')); }); D.water.forEach(function (pp) { if (!chans.some(function (c) { return c.src === pp; }) && !rivers.some(function (c) { return c.ring === pp; })) poly(g, pp, .03, rgb('#4f8fd0')); });
+    var lawn = rgb('#6fa152'); D.parks.forEach(function (pp) { polyDry(g, pp, .02, lawn); }); D.plazas.forEach(function (pp) { poly(g, pp, .04, rgb('#d9d2c4')); }); (D.islands || []).forEach(function (pp) { if (pp.coast) poly(g, pp, 0, pavedC); else poly(g, pp, .035, rgb('#8fae6a')); });   /* a river's island is grass; the land off the sea (region.js) is the ground itself (the box's ground has the sea cut out) */ D.water.forEach(function (pp) { if (!chans.some(function (c) { return c.src === pp; }) && !rivers.some(function (c) { return c.ring === pp; })) poly(g, pp, .03, rgb('#4f8fd0')); });
     if (late()) yield;
     (window.TM = window.TM || []).push(['/* pavements: 3 m', performance.now()]);
     /* pavements: 3 m, less where the buildings stand closer (down to the 1.5 m strip of an old street), none in an alley */
@@ -1269,7 +1271,7 @@ if (late()) yield;
           if (over % 46 === 24) { rbox(rg, R1, -1.1, 1.1, -hw + 1.5, hw - 1.5, -R.deep - .5, -2.2, pierC); rbox(rg, R1, -1.6, 1.6, -hw + .6, hw - .6, -2.9, -2.2, pierC); } } });
       (RR.bridgeJ || []).forEach(function (J) { poly(rg, J.hull, -2.2, conc); });   /* a junction on a bridge: the deck's underside */
       var rm = new THR.Mesh(rg.geo(), new THR.MeshLambertMaterial({ vertexColors: true, side: THR.DoubleSide, map: TX.slabs })); rm.receiveShadow = rm.castShadow = true; scene.add(rm);
-      var rw = new GB(); rivers.forEach(function (R) { var hs = risl.filter(function (I) { return inPoly(I.ring[0][0], I.ring[0][1], R.ring); }).map(function (I) { return I.ring; }); polyH(rw, R.ring, hs, -R.deep + 1.2, rgb('#ffffff')); });
+      var rw = new GB(); rivers.forEach(function (R) { var hs = risl.filter(function (I) { return R.sea ? I.coast : !I.coast && inPoly(I.ring[0][0], I.ring[0][1], R.ring); }).map(function (I) { return I.ring; }); polyH(rw, R.ring, hs, -R.deep + 1.2, rgb('#ffffff')); if (R.sea && D.farLand) polyH(rw, [[-1500, -1500], [GW + 1500, -1500], [GW + 1500, GH + 1500], [-1500, GH + 1500]], [[[-1, -1], [GW + 1, -1], [GW + 1, GH + 1], [-1, GH + 1]]], -R.deep + 1.2, rgb('#ffffff')); });
       rw.u = []; for (var i5 = 0; i5 < rw.p.length; i5 += 3) rw.u.push(rw.p[i5] / 9, rw.p[i5 + 2] / 9);
       var rtex = grain(function (x) { x.fillStyle = '#41666f'; x.fillRect(0, 0, 128, 128); for (var i = 0; i < 320; i++) { x.fillStyle = 'rgba(205,225,230,' + (.08 + rnd(i + 3) * .25) + ')'; x.fillRect(rnd(i + .5) * 128 | 0, rnd(i + .9) * 128 | 0, 5 + (rnd(i + .3) * 14 | 0), 1); } });
       RR.riverTex = rtex; var rwm = new THR.Mesh(rw.geo(), new THR.MeshLambertMaterial({ map: rtex })); RR.riverMat = rwm.material; rwm.receiveShadow = true; scene.add(rwm); }
