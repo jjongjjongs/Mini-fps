@@ -904,6 +904,23 @@ window.realWorld = function () {
     RR.sunDisc = new THR.Sprite(new THR.SpriteMaterial({ map: sunT, fog: false, depthWrite: false, transparent: true, blending: THR.AdditiveBlending })); RR.sunDisc.scale.set(260, 260, 1); RR.sunDisc.renderOrder = -1; scene.add(RR.sunDisc);
     var moonC = document.createElement('canvas'); moonC.width = moonC.height = 64; RR.moonTex = new THR.CanvasTexture(moonC); RR.moonTex.userData = { c: moonC, illum: -1 };
     RR.moonDisc = new THR.Sprite(new THR.SpriteMaterial({ map: RR.moonTex, fog: false, depthWrite: false, transparent: true })); RR.moonDisc.scale.set(130, 130, 1); RR.moonDisc.renderOrder = -1; scene.add(RR.moonDisc);
+    /* the stars (stars.js: to magnitude 5, their colour from B-V), the constellations' figures faint, and their names; made
+       once on the celestial sphere (J2000 RA/Dec) and turned each frame to Seoul's sky (placeStars) */
+    if (window.SKYDATA) { var SD = SKYDATA, eq = function (ra, de) { ra *= RAD; de *= RAD; return [Math.cos(de) * Math.cos(ra), Math.cos(de) * Math.sin(ra), Math.sin(de)]; }, RS = 2200;
+      var n = SD.s.length / 4, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), siz = new Float32Array(n);
+      var bvCol = function (bv) { var t = Math.max(-.4, Math.min(2, bv)); return t < .4 ? [.75 + t * .4, .85 + t * .2, 1] : t < 1 ? [1, 1 - (t - .4) * .3, 1 - (t - .4) * .7] : [1, .8 - (t - 1) * .25, .55 - (t - 1) * .2]; };   /* blue-white hot stars, red cool ones */
+      for (var i = 0; i < n; i++) { var v = eq(SD.s[i * 4], SD.s[i * 4 + 1]), m = SD.s[i * 4 + 2], c = bvCol(SD.s[i * 4 + 3]); pos.set([v[0] * RS, v[1] * RS, v[2] * RS], i * 3); col.set(c, i * 3); siz[i] = Math.max(2.2, 9 - m * 1.4);   /* Sirius (-1.5) 11 px, a fifth-magnitude star 2 */ }
+      var sg = new THR.BufferGeometry(); sg.setAttribute('position', new THR.BufferAttribute(pos, 3)); sg.setAttribute('color', new THR.BufferAttribute(col, 3)); sg.setAttribute('size', new THR.BufferAttribute(siz, 1));
+      var smat = new THR.ShaderMaterial({ uniforms: { op: { value: 0 }, pr: { value: ren ? ren.getPixelRatio() : 1 } }, transparent: true, depthWrite: false, fog: false, blending: THR.AdditiveBlending,
+        vertexShader: 'attribute float size; attribute vec3 color; varying vec3 vC; varying float vS; uniform float pr; void main() { vC = color; vS = size; vec4 mv = modelViewMatrix * vec4(position, 1.); gl_PointSize = size * pr; gl_Position = projectionMatrix * mv; }',
+        fragmentShader: 'uniform float op; varying vec3 vC; varying float vS; void main() { vec2 d = gl_PointCoord - .5; float r = length(d) * 2.; float a = (smoothstep(1., .0, r) * .55 + smoothstep(.35, .0, r)) * op * min(1., vS / 4.); gl_FragColor = vec4(vC * a, a); }' });
+      var stars = new THR.Points(sg, smat); stars.frustumCulled = false; stars.renderOrder = -1; stars.matrixAutoUpdate = false;
+      var lp = []; SD.l.forEach(function (L) { for (var k = 0; k + 3 < L.length; k += 2) { var a = eq(L[k], L[k + 1]), b = eq(L[k + 2], L[k + 3]); lp.push(a[0] * RS, a[1] * RS, a[2] * RS, b[0] * RS, b[1] * RS, b[2] * RS); } });
+      var lg = new THR.BufferGeometry(); lg.setAttribute('position', new THR.Float32BufferAttribute(lp, 3)); var lmat = new THR.LineBasicMaterial({ color: 0x8fa8d8, transparent: true, opacity: 0, fog: false, depthWrite: false });
+      var figs = new THR.LineSegments(lg, lmat); figs.frustumCulled = false; figs.matrixAutoUpdate = false; figs.renderOrder = -1;
+      var names = new THR.Group(); names.matrixAutoUpdate = false; SD.n.forEach(function (q) { if (q[3] > 2) return; var c = document.createElement('canvas'), x = c.getContext('2d'); x.font = 'bold 28px Galmuri11, sans-serif'; var w = Math.ceil(x.measureText(q[2]).width) + 8; c.width = w; c.height = 36; x.font = 'bold 28px Galmuri11, sans-serif'; x.fillStyle = 'rgba(190,205,240,1)'; x.fillText(q[2], 4, 29);
+        var sp = new THR.Sprite(new THR.SpriteMaterial({ map: new THR.CanvasTexture(c), transparent: true, opacity: 0, fog: false, depthWrite: false })); var v = eq(q[0], q[1]); sp.position.set(v[0] * RS * .98, v[1] * RS * .98, v[2] * RS * .98); sp.scale.set(w * 2.6, 36 * 2.6, 1); names.add(sp); });   /* the main constellations' names (rank 1-2) */
+      RR.starSky = { stars: stars, figs: figs, names: names, smat: smat, lmat: lmat }; scene.add(stars); scene.add(figs); scene.add(names); }
     scene.add(sky); hemi = new THR.HemisphereLight(0xdcecff, 0x6f6a58, .72); scene.add(hemi); sun = new THR.DirectionalLight(0xfff2dc, .85); sun.position.set(-120, 200, 90); scene.add(sun); scene.add(sun.target);
     /* sun shadows in a 240 m square round the taxi (moved with it), 2048 texels: buildings on the street, cars on the road */
     ren.shadowMap.enabled = true; ren.shadowMap.type = THR.PCFSoftShadowMap; sun.castShadow = true; var sc2 = sun.shadow.camera; sc2.left = -120; sc2.right = 120; sc2.top = 120; sc2.bottom = -120; sc2.near = 10; sc2.far = 600; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .4;
@@ -1175,7 +1192,7 @@ window.realWorld = function () {
     var ra = Math.atan2(Math.sin(lam) * Math.cos(e) - Math.tan(bet) * Math.sin(e), Math.cos(lam)), dec = Math.asin(Math.sin(bet) * Math.cos(e) + Math.cos(bet) * Math.sin(e) * Math.sin(lam));
     var moon = radec2hor(ra, dec, D), el = lam - Ls; moon.illum = (1 - Math.cos(el)) / 2; moon.waxing = Math.sin(el) > 0; return { sun: sun, moon: moon }; }
   function dirOf(h) { return [Math.sin(h.az) * Math.cos(h.alt), Math.sin(h.alt), -Math.cos(h.az) * Math.cos(h.alt)]; }   // x east, y up, z south
-  RR.sky0 = function (d) { return sky(d || gameDate()); };
+  RR.sky0 = function (d) { return sky(d || gameDate()); }; RR.radec2hor = function (ra, de, d) { return radec2hor(ra * RAD, de * RAD, d.getTime() / 86400000 + 2440587.5 - 2451545.0); };
   /* today's sunset and noon (for the time buttons): the minute the sun's altitude crosses -0.8 degree in the evening */
   RR.sunTimes = function () { var d = new Date(seoulMidnight()); var set = null, noon = 720, best = -9; for (var m = 0; m < 1440; m += 2) { var a = sky(new Date(d.getTime() + m * 60000)).sun.alt; if (a > best) { best = a; noon = m; } if (m > 720 && set == null && a < -.8 * RAD) set = m; } return { noon: noon, set: set || 1140 }; };
   /* the moon's face: lit on the side towards the sun (the sprite is turned so on screen), as much of it as is lit */
@@ -1184,7 +1201,16 @@ window.realWorld = function () {
       var v = lit ? 236 * mar : 40; im.data[o] = v; im.data[o + 1] = v; im.data[o + 2] = lit ? v * .96 : 52; im.data[o + 3] = lit ? 255 : 70; }
     x.putImageData(im, 0, 0); RR.moonTex.needsUpdate = true; }
   var prj = new THR.Vector3(), prj2 = new THR.Vector3();
-  function placeBodies(SK, nk, rn) { var cp = cam.position, sd = dirOf(SK.sun), md = dirOf(SK.moon), R = 2000;
+  /* the celestial sphere turned to Seoul's sky: by the local sidereal time about the pole, then the pole tipped to
+     Seoul's latitude (x east, y up, z south); the stars come out as the sky darkens (sun below -6 degrees) and go in the rain */
+  var starM = new THR.Matrix4(), rotA = new THR.Matrix4(), rotZ = new THR.Matrix4(), mTr = new THR.Matrix4();
+  function placeStars(date, nk, rn) { var SS = RR.starSky; if (!SS) return; var D = date.getTime() / 86400000 + 2440587.5 - 2451545.0, th = ((18.697374558 + 24.06570982441908 * D) % 24 * 15 + LON) * RAD;
+    rotZ.set(Math.cos(th), Math.sin(th), 0, 0, -Math.sin(th), Math.cos(th), 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+    rotA.set(0, 1, 0, 0, Math.cos(LAT), 0, Math.sin(LAT), 0, Math.sin(LAT), 0, -Math.cos(LAT), 0, 0, 0, 0, 1);
+    var cp = cam.position; mTr.makeTranslation(cp.x, cp.y, cp.z); starM.multiplyMatrices(rotA, rotZ); starM.premultiply(mTr);
+    var vis = Math.max(0, (nk - .45) / .55) * (1 - rn); [SS.stars, SS.figs, SS.names].forEach(function (o) { o.matrix.copy(starM); o.matrixWorldNeedsUpdate = true; o.visible = vis > .02; });
+    SS.smat.uniforms.pr.value = ren.getPixelRatio(); SS.smat.uniforms.op.value = vis; SS.lmat.opacity = vis * .16; SS.names.children.forEach(function (c) { c.material.opacity = vis * .7; }); }
+  function placeBodies(SK, nk, rn) { placeStars(gameDate(), nk, rn); var cp = cam.position, sd = dirOf(SK.sun), md = dirOf(SK.moon), R = 2000;
     RR.sunDisc.position.set(cp.x + sd[0] * R, cp.y + sd[1] * R, cp.z + sd[2] * R); RR.sunDisc.visible = SK.sun.alt > -1.5 * RAD && rn < .6; RR.sunDisc.material.opacity = Math.max(0, Math.min(1, (SK.sun.alt / RAD + 1.5) / 3)) * (1 - rn);
     RR.moonDisc.position.set(cp.x + md[0] * R, cp.y + md[1] * R, cp.z + md[2] * R); RR.moonDisc.visible = SK.moon.alt > -1.5 * RAD && rn < .6 && SK.moon.illum > .02; RR.moonDisc.material.opacity = (.35 + .65 * nk) * (1 - rn);   /* faint by day, as the moon is */
     moonFace(SK.moon.illum);
