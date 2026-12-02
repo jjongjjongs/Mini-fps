@@ -14,7 +14,7 @@
   var EYE = 1.6, WALK = 1.4;
   function build() { if ($('walkbtn')) return;
     document.head.insertAdjacentHTML('beforeend', '<style>body.walk #wheel, body.walk .pedal, body.walk #horn, body.walk #act { display: none !important; }' +
-      '#walkbtn { position: fixed; right: 150px; bottom: 26px; z-index: 3; padding: 10px 18px; font-size: 17px; background: #f2c230; color: #111; border: 3px solid #111; border-radius: 8px; box-shadow: 0 4px 0 #111; font-family: inherit; zoom: var(--k, 1); }' +
+      '#walkbtn { position: fixed; right: calc(104px + env(safe-area-inset-right)); top: 174px; z-index: 3; padding: 7px 16px; font-size: 15px; background: #f2c230; color: #111; border: 3px solid #111; border-radius: 8px; box-shadow: 0 3px 0 #111; font-family: inherit; zoom: var(--k, 1); }' +
       '#joy { position: fixed; left: 26px; bottom: 26px; width: 130px; height: 130px; border-radius: 50%; background: rgba(20,22,28,.35); border: 3px solid rgba(255,255,255,.55); z-index: 3; touch-action: none; display: none; zoom: var(--k, 1); }' +
       '#joy i { position: absolute; left: 40px; top: 40px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,.8); border: 3px solid #111; }' +
       '#lookpad { position: fixed; left: 45%; right: 0; top: 0; bottom: 0; z-index: 1; touch-action: none; display: none; }' +
