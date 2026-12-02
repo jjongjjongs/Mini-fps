@@ -9,12 +9,13 @@ into the tile its middle falls in as 'gp': [floors, use, x0, y0, dx1, dy1, ...] 
 corner in the map's metres (as the tiles' 'p') and the rest as steps (the tiles are gzipped, and small steps pack well). floors is 0
 where the register has none (the game then guesses from the use and footprint as it does for OSM's), use a letter:
   h 단독주택  a 공동주택  r 근린생활·판매  o 업무  s 교육연구  i 공장  w 창고  c 종교  f 동식물(축사·온실)  y 그 밖
-Seoul's tiles are left alone (seoul_fill.py fills them from Seoul's own register).
+Seoul's tiles are left alone (seoul_fill.py fills them from Seoul's own register) unless --seoul is given: then only
+they are done, the register's boxes taken out.
 
     python3 -I minitaxi/web/tools/korea_bld.py <tiles dir> <AL_D010_xx.zip> ...
 """
 import sys, os, io, json, math, struct, zipfile, collections
-tdir, zips = sys.argv[1], sys.argv[2:]
+SEOUL = '--seoul' in sys.argv; args = [a for a in sys.argv[1:] if a != '--seoul']; tdir, zips = args[0], args[1:]   # --seoul: only Seoul's tiles, the register's boxes ('gb') replaced by the outlines
 # EPSG:5186 (Korea 2000 / Central Belt 2010): transverse Mercator, GRS80, lat0 38, lon0 127, k0 1, FE 200000, FN 600000
 a = 6378137.0; fl = 1 / 298.257222101; e2 = fl * (2 - fl); ep2 = e2 / (1 - e2); k0 = 1.0; lat0 = math.radians(38); lon0 = math.radians(127); FE, FN = 2e5, 6e5
 def M(p): return a * ((1 - e2 / 4 - 3 * e2 ** 2 / 64 - 5 * e2 ** 3 / 256) * p - (3 * e2 / 8 + 3 * e2 ** 2 / 32 + 45 * e2 ** 3 / 1024) * math.sin(2 * p) + (15 * e2 ** 2 / 256 + 45 * e2 ** 3 / 1024) * math.sin(4 * p) - (35 * e2 ** 3 / 3072) * math.sin(6 * p))
@@ -102,7 +103,8 @@ for zp in zips:
 added = 0; dup = 0; sizes = 0
 for k, L in sorted(got.items()):
     fn = os.path.join(tdir, '%d_%d.json' % k); d = json.load(open(fn, encoding='utf-8'))
-    if d.get('gb'): continue   # Seoul: filled from its own register
+    if bool(d.get('gb')) != SEOUL: continue   # Seoul is filled from its own register, unless --seoul
+    if SEOUL: d.pop('gb')
     G = {}
     for dx in (-1, 0, 1):
         for dy in (-1, 0, 1):
