@@ -3,6 +3,13 @@
 mode loads round the taxi: minitaxi/src/main/assets/seoul/<ix>_<iy>.json, and an index.json.
 
     python3 -I minitaxi/web/tools/seoul_tiles.py Seoul.osm.pbf minitaxi/src/main/assets/seoul
+    python3 -I minitaxi/web/tools/seoul_tiles.py sudo.pbf out/ --frame web/seoul/index.json --areas 2297418,2409166,...
+
+--areas: the administrative relations whose tiles are written (default Seoul's alone): Seoul and the cities round it
+(고양 2409166, 성남 2409180, 의정부 2409183, 하남 2409172, 안양 2409161, 부천 2409162, 광명 2409171, 과천 2409169, 구리
+2409168), from a box cut out of South Korea's file (osm_bbox.py). --frame: keep an earlier index's origin and scale, so
+the tiles go on from the same grid (x east and y south of Seoul's north-west corner; tiles west or north of it have
+negative numbers).
 
 Coordinates are metres from the north-west corner of Seoul's boundary box (x east, y south), the same for every tile,
 so tiles put side by side meet. A tile holds:
@@ -20,23 +27,32 @@ import sys, os, json, math, collections, re
 import osmium
 
 src, outdir = sys.argv[1], sys.argv[2]
+opt = dict(zip(sys.argv[3::2], sys.argv[4::2]))
+AREAS = [int(v) for v in opt.get('--areas', '2297418').split(',')]
 T = 1000.0
 LANES = {'motorway': 3, 'trunk': 3, 'primary': 4, 'secondary': 3, 'tertiary': 2, 'unclassified': 2, 'residential': 2, 'living_street': 1, 'service': 1,
          'motorway_link': 1, 'trunk_link': 1, 'primary_link': 1, 'secondary_link': 1, 'tertiary_link': 1}
 
-# ---- pass 1: Seoul's boundary (its outer ring) ----
+# ---- pass 1: the areas' boundaries (each one's outer rings) ----
 class Bnd(osmium.SimpleHandler):
-    def __init__(s): super().__init__(); s.rings = []
+    def __init__(s): super().__init__(); s.rings = {}; s.names = {}
     def area(s, a):
-        if a.from_way() or a.orig_id() != 2297418: return
-        for o in a.outer_rings(): s.rings.append([(n.lon, n.lat) for n in o])
+        if a.from_way() or a.orig_id() not in AREAS: return
+        s.names[a.orig_id()] = a.tags.get('name', '')
+        for o in a.outer_rings(): s.rings.setdefault(a.orig_id(), []).append([(n.lon, n.lat) for n in o])
 b = Bnd(); b.apply_file(src, locations=True)
-ring = max(b.rings, key=len)
-lons = [p[0] for p in ring]; lats = [p[1] for p in ring]
-W, E, S, N = min(lons), max(lons), min(lats), max(lats)
-kx = 111320 * math.cos(math.radians((S + N) / 2)); ky = 110540
+missing = [r for r in AREAS if r not in b.rings]
+if missing: sys.exit('no boundary for %s' % missing)
+ring = max(b.rings[AREAS[0]], key=len)
+if '--frame' in opt:
+    fr = json.load(open(opt['--frame'])); W, S, E, N, kx, ky = fr['W'], fr['S'], fr['E'], fr['N'], fr['kx'], fr['ky']
+else:
+    lons = [p[0] for p in ring]; lats = [p[1] for p in ring]
+    W, E, S, N = min(lons), max(lons), min(lats), max(lats)
+    kx = 111320 * math.cos(math.radians((S + N) / 2)); ky = 110540
 def xy(lon, lat): return [round((lon - W) * kx, 1), round((N - lat) * ky, 1)]
 bring = [xy(*p) for p in ring]
+arings = [[xy(*p) for p in r] for rid in AREAS for r in b.rings[rid]]
 def inpoly(x, y, pg):
     o = False; j = len(pg) - 1
     for i in range(len(pg)):
@@ -45,13 +61,16 @@ def inpoly(x, y, pg):
         j = i
     return o
 NX, NY = int((E - W) * kx // T) + 1, int((N - S) * ky // T) + 1
-# the tiles that touch Seoul: a corner or the middle inside, or the boundary crossing them
+# the tiles that touch the areas: a corner or the middle inside, or a boundary crossing them
 seoul = set()
-for ix in range(NX):
-    for iy in range(NY):
-        pts = [(ix * T + dx, iy * T + dy) for dx in (0, T / 2, T) for dy in (0, T / 2, T)]
-        if any(inpoly(x, y, bring) for x, y in pts): seoul.add((ix, iy))
-for x, y in bring: seoul.add((int(x // T), int(y // T)))
+for rr in arings:
+    xs = [p[0] for p in rr]; ys = [p[1] for p in rr]
+    for ix in range(int(min(xs) // T), int(max(xs) // T) + 1):
+        for iy in range(int(min(ys) // T), int(max(ys) // T) + 1):
+            if (ix, iy) in seoul: continue
+            pts = [(ix * T + dx, iy * T + dy) for dx in (0, T / 2, T) for dy in (0, T / 2, T)]
+            if any(inpoly(x, y, rr) for x, y in pts): seoul.add((ix, iy))
+    for x, y in rr: seoul.add((int(x // T), int(y // T)))
 print('Seoul box', W, S, E, N, 'tiles', NX, 'x', NY, 'in Seoul', len(seoul), flush=True)
 tiles = collections.defaultdict(lambda: collections.defaultdict(list))
 def tkey(x, y): return (int(x // T), int(y // T))
@@ -253,5 +272,6 @@ os.makedirs(os.path.join(outdir, 'w'), exist_ok=True)
 for i, rr in BIG.items():
     txt = json.dumps(rr, separators=(',', ':')); tot += len(txt); open(os.path.join(outdir, 'w', '%d.json' % i), 'w').write(txt)
 json.dump({'W': W, 'S': S, 'E': E, 'N': N, 'kx': kx, 'ky': ky, 'T': T, 'nx': NX, 'ny': NY, 'tiles': index, 'boundary': bring[::max(1, len(bring) // 600)],
+           'areas': [{'id': rid, 'nm': re.sub(r'(특별시|광역시|시)$', '', b.names.get(rid, '')), 'rings': [[xy(*p) for p in r][::max(1, len(r) // 400)] for r in b.rings[rid]]} for rid in AREAS],   # each city's outline (a point in 400): the name on screen, and the fare's city limits
            'credit': '© OpenStreetMap contributors (ODbL)'}, open(os.path.join(outdir, 'index.json'), 'w'), separators=(',', ':'))
 print('tiles', len(tiles), 'MB', round(tot / 1e6, 1))

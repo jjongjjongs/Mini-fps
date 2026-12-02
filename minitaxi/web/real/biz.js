@@ -15,7 +15,13 @@ window.RR = window.RR || {};
   /* the game pays twice the real fare (FARE_K): 9,600 won for the first 1.6 km, then 200 won per 131 m or 30 s - the steps
      and the surcharges are Seoul's, only the money is doubled */
   var FARE_K = 2, FARE = { base: 4800 * FARE_K, baseM: 1600, stepM: 131, stepS: 30, step: 100 * FARE_K, slowMs: 15.72 / 3.6 };
-  function surcharge(min) { var h = ((min / 60) % 24 + 24) % 24; return h >= 23 || h < 2 ? .4 : h >= 22 || (h >= 2 && h < 4) ? .2 : 0; }
+  function night(min) { var h = ((min / 60) % 24 + 24) % 24; return h >= 23 || h < 2 ? .4 : h >= 22 || (h >= 2 && h < 4) ? .2 : 0; }
+  /* 시계외 할증: 20 % on the way driven outside Seoul (서울시 택시요금 체계: 시내에서 출발하여 시 경계를 벗어나는 모든 시계외
+     구간; 광명시 is in Seoul's taxi zone (통합사업구역), so not outside), with the night surcharge at most 60 % together
+     (서울시 교통분야 누리집 1659). Not marked: 위례신도시's shared zone is not marked - its part outside Seoul counts as outside */
+  var ZONE = { 2297418: 1, 2409171: 1 };
+  function outside() { var t = RR.taxi, A = t && window.REGION && REGION.areaAt ? REGION.areaAt(t.x, t.y) : null; return !!(REGION && REGION.index && REGION.index.areas) && !(A && ZONE[A.id]); }
+  function surcharge(min) { return Math.min(.6, night(min) + (outside() ? .2 : 0)); }
   function won(n) { return Math.round(n).toLocaleString('ko-KR') + '원'; }
   function load() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }
   var saved = load(), G = { money: 0, trips: 0, km: 0, today: 0, todayTrips: 0 };
@@ -94,7 +100,7 @@ window.RR = window.RR || {};
     var sv = load(); RR.career.load(sv && sv.biz); RR.career.apply();
     var keep = REGION.start && REGION.start.keep; if (keep && keep.G) { G.today = keep.G.today || 0; G.todayTrips = keep.G.todayTrips || 0; }
     if (keep && keep.occ) { occ = keep.occ; var dx = occ.dest.ax - REGION.X0, dy = occ.dest.ay - REGION.Y0; setDest({ x: dx, y: dy, nm: occ.dest.nm }); }
-    RR.keepState = function () { save(); return { G: { today: G.today, todayTrips: G.todayTrips }, occ: occ ? { E: occ.E, fare: occ.fare, steps: occ.steps, t: occ.t, nm: occ.nm, dest: { ax: dest.x + REGION.X0, ay: dest.y + REGION.Y0, nm: dest.nm } } : null }; };
+    RR.keepState = function () { save(); return { G: { today: G.today, todayTrips: G.todayTrips }, occ: occ ? { E: occ.E, fare: occ.fare, steps: occ.steps, out: occ.out, t: occ.t, nm: occ.nm, dest: { ax: dest.x + REGION.X0, ay: dest.y + REGION.Y0, nm: dest.nm } } : null }; };
     buildMini(); RR.onFrame = frame;
     if (!playing) RR.setCam('free');
     if (occ) toast(occ.dest.nm + ' 쪽으로 계속 갑니다', 3);
@@ -167,10 +173,10 @@ window.RR = window.RR || {};
   /* a destination the taxi can reach without leaving the region (a one-way street fed only from outside it is not one) */
   function reachableDest(t) { var a = nearLane(t.x, t.y, Math.sin(t.a), -Math.cos(t.a), 30), d = null; for (var i = 0; i < 12; i++) { d = pickDest(t); if (!d || !a) return d; if (findRoute(a, d.q)) return d; } return d; }
   function board(f) { var t = RR.taxi, d = reachableDest(t); if (!d) return; fares.splice(fares.indexOf(f), 1); RR.scene().remove(f.o);
-    occ = { E: 0, fare: Math.round(FARE.base * (1 + surcharge(clock()))), steps: 0, t: 0, nm: d.nm, dest: d, k0: t.knocks || 0, harsh: 0 }; setDest(d); RR.sound && RR.sound('door');
+    occ = { E: 0, fare: Math.round(FARE.base * (1 + night(clock()))), steps: 0, t: 0, nm: d.nm, dest: d, k0: t.knocks || 0, harsh: 0 }; setDest(d); RR.sound && RR.sound('door');
     toast('손님: "' + d.nm + (d.nm.slice(-2) === '근처' ? '로' : '(으)로') + ' 가 주세요"', 4); }
   function dropOff() { var fare = Math.round(occ.fare / 100) * 100; G.money += fare; G.trips++; G.todayTrips++; G.today += fare; G.km += occ.E / 1000;
-    var stars = RR.career.ride({ knocks: (RR.taxi.knocks || 0) - (occ.k0 || 0), harsh: occ.harsh || 0 }); toast('도착 · 요금 ' + won(fare) + (surcharge(clock()) ? ' (심야 할증)' : '') + ' · ' + (occ.E / 1000).toFixed(1) + ' km · 손님 평점 ' + stars, 4); occ = null; dest = null; destMark(null); clearRoute(); RR.sound('coin'); save(); }
+    var stars = RR.career.ride({ knocks: (RR.taxi.knocks || 0) - (occ.k0 || 0), harsh: occ.harsh || 0 }); toast('도착 · 요금 ' + won(fare) + (night(clock()) ? ' (심야 할증)' : '') + (occ.out ? ' (시계외 할증)' : '') + ' · ' + (occ.E / 1000).toFixed(1) + ' km · 손님 평점 ' + stars, 4); occ = null; dest = null; destMark(null); clearRoute(); RR.sound('coin'); save(); }
   function clock() { return RR.hold != null ? RR.hold : RR.clock; }
 
   // ---------- the minimap: the region's roads once; the taxi, the route, fares and the destination on it ----------
@@ -209,7 +215,7 @@ window.RR = window.RR || {};
     if (!occ && slow) fares.some(function (f) { if (Math.hypot(f.x - t.x, f.y - t.y) < 6.5) { board(f); return true; } return false; });
     // the meter: metres while faster than 15.72 km/h, else seconds (30 s counted as 131 m); 100 won a step past the first 1.6 km
     if (occ) { var sp = Math.abs(t.v); occ.E += sp >= FARE.slowMs ? sp * dt : dt * FARE.stepM / FARE.stepS; occ.t += dt;
-      var steps = Math.max(0, Math.floor((occ.E - FARE.baseM) / FARE.stepM)); while (occ.steps < steps) { occ.steps++; occ.fare += FARE.step * (1 + surcharge(clock())); }
+      var steps = Math.max(0, Math.floor((occ.E - FARE.baseM) / FARE.stepM)); while (occ.steps < steps) { occ.steps++; var sc = surcharge(clock()); if (outside()) occ.out = 1; occ.fare += FARE.step * (1 + sc); }
       if (dest && slow && Math.hypot(dest.x - t.x, dest.y - t.y) < 14) dropOff(); }
     // the route: to the destination with a passenger, else to the nearest fare; again when the taxi leaves it
     var goal = occ && dest ? dest : null; if (!goal && fares.length) { var nf = null; fares.forEach(function (f) { if (!nf || Math.hypot(f.x - t.x, f.y - t.y) < Math.hypot(nf.x - t.x, nf.y - t.y)) nf = f; }); goal = nf; }
@@ -223,7 +229,7 @@ window.RR = window.RR || {};
         txt = (occ ? '목적지 ' + dest.nm : '손님') + ' · ' + dist(left) + (nxt && nxt.d - at < 400 ? ' · ' + dist(nxt.d - at) + ' 앞 ' + TURN[nxt.turn] : ''); }
       else if (occ && dest) txt = '목적지 ' + dest.nm + ' · 직선 ' + dist(Math.hypot(dest.x - t.x, dest.y - t.y));
       g.hidden = !txt; g.textContent = txt;
-      $('m-st').textContent = occ ? '주행' + (surcharge(clock()) ? ' · 할증' : '') : '빈차'; $('m-st').className = 'st' + (occ ? ' on' : ''); $('m-fare').textContent = occ ? won(Math.round(occ.fare / 100) * 100) : '-'; $('m-to').textContent = occ ? dest.nm : '';
+      $('m-st').textContent = occ ? '주행' + (outside() ? ' · 시계외' : night(clock()) ? ' · 할증' : '') : '빈차'; $('m-st').className = 'st' + (occ ? ' on' : ''); $('m-fare').textContent = occ ? won(Math.round(occ.fare / 100) * 100) : '-'; $('m-to').textContent = occ ? dest.nm : '';
       var cpm = RR.career.perMin(); $('money').textContent = won(G.money) + ' · 오늘 ' + G.todayTrips + '회' + (cpm ? ' · 회사 +' + won(cpm) + '/분' : ''); }
     miniT -= dt; if (miniT <= 0) { miniT = .2; drawMini(); } drawCab(); }
   function dist(m) { return m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.round(m / 10) * 10 + ' m'; }

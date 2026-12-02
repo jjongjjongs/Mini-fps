@@ -77,6 +77,11 @@
     setTimeout(function () { RG.load(st2).then(function () { (function hide() { if (window.RR && RR.ready) { chip.hidden = true; RG.lastSwap = performance.now() - RG.t0; } else requestAnimationFrame(hide); })(); }); }, 30); };
   /* ahead of an edge: the tiles of the region the taxi would go on into are fetched now (they are kept), so at the edge
      only the building is left to do */
+  /* which city a point is in (region metres): the cities' outlines are in the index (seoul_tiles.py --areas) - for the
+     name on screen and the fare's city limits; null outside them all */
+  var inRing = function (x, y, r) { var o = false; for (var i = 0, j = r.length - 1; i < r.length; j = i++) { var a = r[i], b = r[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / ((b[1] - a[1]) || 1e-9) + a[0]) o = !o; } return o; };
+  RG.areaAt = function (x, y) { var IX = RG.index; if (!IX || !IX.areas) return null; var ax = x + RG.X0, ay = y + RG.Y0;
+    for (var i = 0; i < IX.areas.length; i++) { var A = IX.areas[i]; for (var k = 0; k < A.rings.length; k++) if (inRing(ax, ay, A.rings[k])) return A; } return null; };
   RG.prefetch = function (x, y, a) { if (!RG.have) return; var ax = x + RG.X0 + Math.sin(a) * 250, ay = y + RG.Y0 - Math.cos(a) * 250, ra = regionAt(ax, ay);
     ra.want.forEach(function (t) { cached('seoul/' + t[0] + '_' + t[1] + '.json'); });
     /* the region beyond the near edge (or edges, at a corner): 600 m past the taxi toward each edge within 700 m that it is heading for (350 m for the edge it has just come over: only if

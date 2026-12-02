@@ -549,6 +549,21 @@ if (late()) yield;
     junctions.forEach(function (J) { if (J.hull.length > 2 && riverAt(J.c[0], J.c[1])) RR.bridgeJ.push(J); }); }
   function riverAt(x, y) { x = Math.floor(x); y = Math.floor(y); if (!rmask || x < 0 || y < 0 || x >= GW || y >= GH) return null; var v = rmask[y * GW + x]; return v ? rivers[v - 1] : null; }
   RR.rivers = rivers; RR.riverAt = riverAt; RR.ground = ground;
+  /* a park or a wood round a lake (일산호수공원 is mapped as one park over its lake): the grass is laid only off the water -
+     the lake, sunk below the street as a river is, would otherwise be covered by it. Each of the area's triangles that
+     reaches the water is cut in four, down to a few metres, and the pieces on the water left out */
+  function polyDry(g, pts, y, col) { if (!rivers.length) return poly(g, pts, y, col); var xs = pts.map(function (p) { return p[0]; }), ys = pts.map(function (p) { return p[1]; });
+    if (!rivers.some(function (R) { var b = R.bb || (R.bb = (function () { var a = R.ring.map(function (q) { return q[0]; }), c = R.ring.map(function (q) { return q[1]; }); return [Math.min.apply(null, a), Math.min.apply(null, c), Math.max.apply(null, a), Math.max.apply(null, c)]; })()); return b[0] < Math.max.apply(null, xs) && b[2] > Math.min.apply(null, xs) && b[1] < Math.max.apply(null, ys) && b[3] > Math.min.apply(null, ys); })) return poly(g, pts, y, col);
+    var c = pts.map(function (p) { return new THR.Vector2(p[0], p[1]); }); if (THR.ShapeUtils.isClockWise(c)) c.reverse();
+    var wet = function (x, z) { return !!riverAt(x, z); };
+    var put = function (a, b, d, n) { var mx = (a[0] + b[0] + d[0]) / 3, mz = (a[1] + b[1] + d[1]) / 3, w = [wet(a[0], a[1]), wet(b[0], b[1]), wet(d[0], d[1]), wet(mx, mz)], k = w.filter(Boolean).length;
+      var big = Math.max(Math.hypot(a[0] - b[0], a[1] - b[1]), Math.hypot(b[0] - d[0], b[1] - d[1]), Math.hypot(d[0] - a[0], d[1] - a[1]));
+      if (k === 0 && (big < 40 || n >= 6)) { g.tri([a[0], y, a[1]], [d[0], y, d[1]], [b[0], y, b[1]], col, UP); return; }
+      if (k === 4 && (big < 40 || n >= 6)) return;
+      if (n >= 7 || big < 2) { if (!w[3]) g.tri([a[0], y, a[1]], [d[0], y, d[1]], [b[0], y, b[1]], col, UP); return; }
+      var ab = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], bd = [(b[0] + d[0]) / 2, (b[1] + d[1]) / 2], da = [(d[0] + a[0]) / 2, (d[1] + a[1]) / 2];
+      put(a, ab, da, n + 1); put(ab, b, bd, n + 1); put(da, bd, d, n + 1); put(ab, bd, da, n + 1); };
+    THR.ShapeUtils.triangulateShape(c, []).forEach(function (t) { put([c[t[0]].x, c[t[0]].y], [c[t[1]].x, c[t[1]].y], [c[t[2]].x, c[t[2]].y], 0); }); }
 
 if (late()) yield;
 (window.TM = window.TM || []).push(['ground+rivers', performance.now()]);   // ---------- traffic ----------
@@ -944,7 +959,7 @@ if (late()) yield;
       if (late()) yield;
       var wg3 = new GB(), wR = { cx: 0, cy: 0, ux: 1, uy: 0 }; rbox(wg3, wR, -.2, .2, -.2, .2, 0, 3, rgb('#5a4430')); rbox(wg3, wR, -2.2, 2.2, -2.2, 2.2, 2.6, 5.6, rgb('#3f7a35')); rbox(wg3, wR, -1.4, 1.4, -1.4, 1.4, 5.6, 7.4, rgb('#4b8a3c'));
       var wtm = new THR.InstancedMesh(wg3.geo(), treeMat, WT.length); wtm.castShadow = true; WT.forEach(function (t, i) { var sc = .8 + hrn(i * .37) * .6; q4.setFromAxisAngle(up4, i * 1.3); var cw = Math.min(2.6, Math.max(1, sp / 7)); m4.compose(new THR.Vector3(t[0], 0, t[1]), q4, new THR.Vector3(sc * cw, sc * (.8 + hrn(i * .11) * .5) * Math.sqrt(cw), sc * cw)); wtm.setMatrixAt(i, m4); }); scene.add(wtm);   /* the crowns spread to meet: a wood, not trees on a lawn */
-      var fl = new GB(); woods.forEach(function (w) { if (w.length > 2) poly(fl, w, .045, rgb('#4f7a3c')); }); scene.add(new THR.Mesh(fl.geo(), new THR.MeshLambertMaterial({ vertexColors: true }))); RR.woodTrees = WT.length;}
+      var fl = new GB(); woods.forEach(function (w) { if (w.length > 2) polyDry(fl, w, .045, rgb('#4f7a3c')); }); scene.add(new THR.Mesh(fl.geo(), new THR.MeshLambertMaterial({ vertexColors: true }))); RR.woodTrees = WT.length;}
     for (var _f32 = 0, _a32 = allT, _a32n = _a32.length; _f32 < _a32n; _f32++) { if (late()) yield; (function (t, i) { var sc = .8 + ((i * 7) % 5) * .1; q4.setFromAxisAngle(up4, i); m4.compose(new THR.Vector3(t[0], 0, t[1]), q4, new THR.Vector3(sc, sc, sc)); tm.setMatrixAt(i, m4); })(_a32[_f32], _f32); } scene.add(tm);
     var lg = new GB(), lR = { cx: 0, cy: 0, ux: 1, uy: 0 }; rbox(lg, lR, -.1, .1, -.1, .1, 0, 8, rgb('#5a6068')); rbox(lg, lR, -.08, .08, -2, .1, 7.8, 8, rgb('#5a6068')); rbox(lg, lR, -.22, .22, -2.4, -1.6, 7.6, 7.85, rgb('#e8e4d6'));
     var lmI = new THR.InstancedMesh(lg.geo(), new THR.MeshLambertMaterial({ vertexColors: true }), Math.max(1, lampsAt.length)); lampsAt.forEach(function (l, i) { q4.setFromAxisAngle(up4, l[2]); m4.compose(new THR.Vector3(l[0], 0, l[1]), q4, new THR.Vector3(1, 1, 1)); lmI.setMatrixAt(i, m4); }); lmI.count = lampsAt.length; lmI.castShadow = true; scene.add(lmI);
@@ -1041,7 +1056,7 @@ if (late()) yield;
     var g = new GB(), grass = rgb('#93ad6e'), walk = rgb('#b9b8b3'), asph = rgb('#4a4d53'), yel = rgb('#f2c230'), wht = rgb('#eeeeee');
     var pavedC = rgb('#a19d94'); [[-400, -400, GW + 400, -2], [-400, GH + 2, GW + 400, GH + 400], [-400, -2, -2, GH + 2], [GW + 2, -2, GW + 400, GH + 2]].forEach(function (r) { g.quad([r[0], -.05, r[1]], [r[0], -.05, r[3]], [r[2], -.05, r[3]], [r[2], -.05, r[1]], pavedC, UP); });   /* the ground beyond the box, a frame round it */
     polyH(g, [[-2, -2], [GW + 2, -2], [GW + 2, GH + 2], [-2, GH + 2]], chans.map(function (c) { return c.top; }).concat(rivers.map(function (c) { return c.ring; })), 0, pavedC);   /* the box's ground, with the stream cut out of it */   /* the ground between buildings: paved, as it is downtown (forecourts, yards, car parks); grass only where OSM maps a park or a lawn */
-    var lawn = rgb('#6fa152'); D.parks.forEach(function (pp) { poly(g, pp, .02, lawn); }); D.plazas.forEach(function (pp) { poly(g, pp, .04, rgb('#d9d2c4')); }); (D.islands || []).forEach(function (pp) { poly(g, pp, .035, rgb('#8fae6a')); }); D.water.forEach(function (pp) { if (!chans.some(function (c) { return c.src === pp; }) && !rivers.some(function (c) { return c.ring === pp; })) poly(g, pp, .03, rgb('#4f8fd0')); });
+    var lawn = rgb('#6fa152'); D.parks.forEach(function (pp) { polyDry(g, pp, .02, lawn); }); D.plazas.forEach(function (pp) { poly(g, pp, .04, rgb('#d9d2c4')); }); (D.islands || []).forEach(function (pp) { poly(g, pp, .035, rgb('#8fae6a')); }); D.water.forEach(function (pp) { if (!chans.some(function (c) { return c.src === pp; }) && !rivers.some(function (c) { return c.ring === pp; })) poly(g, pp, .03, rgb('#4f8fd0')); });
     if (late()) yield;
     (window.TM = window.TM || []).push(['/* pavements: 3 m', performance.now()]);
     /* pavements: 3 m, less where the buildings stand closer (down to the 1.5 m strip of an old street), none in an alley */
@@ -1452,7 +1467,7 @@ if (late()) yield;
     if (NM.camP) { if (camMode === 'chase') { NM.camP.value.copy(cam.position); NM.tgtP.value.set(taxi.x, 1.2, taxi.y); } else NM.camP.value.set(0, -999, 0), NM.tgtP.value.set(0, -999, 0); }
     ren.render(scene, cam); var f4 = performance.now();
     PF.prev = [Math.round(f1 - f0), Math.round(f2 - f1), Math.round(f3 - f2), Math.round(f4 - f3), Math.round((window.REGION && REGION.pumpMs) || 0)]; if (window.REGION) REGION.pumpMs = 0; var js = PF.prev[0] + PF.prev[1] + PF.prev[2] + PF.prev[3] + PF.prev[4]; if (js > 20) { (PF.spikes = PF.spikes || []).push([js].concat(PF.prev)); if (PF.spikes.length > 600) PF.spikes.shift(); }
-    hudT -= dt; if (hudT <= 0) { hudT = .25; var rd = roadAt(taxi.x, taxi.y); $('spd').textContent = Math.round(Math.abs(taxi.v) * 3.6) + ' km/h'; $('road').textContent = rd ? (rd.r.nm || '이름 없는 길') : '도로 밖'; }
+    hudT -= dt; if (hudT <= 0) { hudT = .25; var rd = roadAt(taxi.x, taxi.y); $('spd').textContent = Math.round(Math.abs(taxi.v) * 3.6) + ' km/h'; $('road').textContent = rd ? (rd.r.nm || '이름 없는 길') : '도로 밖'; var ar = window.REGION && REGION.areaAt ? REGION.areaAt(taxi.x, taxi.y) : null; $('city').textContent = ar && ar.nm ? ' · ' + ar.nm : ' · 경기'; }
     toastT -= dt; if (toastT <= 0) $('toast').style.opacity = 0;
     if (window.REGION && REGION.prefetch && !RR.carried) { pfT -= dt; if (pfT <= 0) { pfT = 2; var mEdge = Math.min(taxi.x, taxi.y, D.w - taxi.x, D.h - taxi.y); if (mEdge < 800) REGION.prefetch(taxi.x, taxi.y, taxi.a); } }   /* near an edge: the next tiles fetched, and the next region made, ahead */
     if (window.REGION && REGION.edgeNear && !RR.carried && !RR.paused && RR.start0 && Math.hypot(taxi.x - RR.start0[0], taxi.y - RR.start0[1]) > 30 && REGION.edgeNear(taxi.x, taxi.y)) { RR.carried = true; REGION.carry(taxi.x, taxi.y, taxi.a, taxi.v, RR.keepState ? RR.keepState() : null); }   /* near the region's edge: on into the next one */
