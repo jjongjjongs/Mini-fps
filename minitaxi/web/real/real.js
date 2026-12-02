@@ -719,7 +719,15 @@ if (late()) yield;
     if (taxi.brake) { if (taxi.v > .1) taxi.v -= 8 * (pf.brake || 1) * wet * taxi.brake * dt; else taxi.v = Math.max(-4, taxi.v - 2.5 * dt); }
     if (!taxi.gas && !taxi.brake) taxi.v -= taxi.v * .08 * dt + Math.sign(taxi.v) * Math.min(Math.abs(taxi.v), .5 * dt);
     if (taxi.v > max) taxi.v -= Math.min(taxi.v - max, 6 * dt);
-    var yaw = taxi.v * Math.tan(taxi.steer * .55) / 2.8; taxi.a += yaw * dt;   // a bicycle model: 2.8 m between the axles, 0.55 rad of lock
+    /* steering as a real car's: taxi.steer is the share of full lock; the road wheels turn 35.3 deg at full lock (the
+       Sonata DN8, the usual Seoul taxi: overall steering ratio 13.27, 2.6 turns lock to lock - Hyundai's spec sheet), on
+       a 2.84 m wheelbase. The yaw is a bicycle model's with understeer: stability factor 0.0018 s2/m2, so the car's
+       characteristic speed is about 85 km/h (passenger cars' are 65-100 km/h); and the tyres cannot hold more than
+       about 0.85 g sideways on dry asphalt (friction 0.7-0.9), less in the rain - past that the car runs wide instead
+       of turning harder. Before, the wheels took 31 deg at one turn of the wheel and the yaw had no limit: a flick
+       of the thumb at 60 km/h swung the car round */
+    var mu = 9.8 * .85 * (1 - (RR.rain || 0) * .3), del = taxi.steer * .616, yaw = taxi.v * Math.tan(del) / (2.84 * (1 + .0018 * taxi.v * taxi.v));
+    if (Math.abs(yaw * taxi.v) > mu) yaw = Math.sign(yaw) * mu / Math.max(.1, Math.abs(taxi.v)); taxi.a += yaw * dt;
     var hx = Math.sin(taxi.a), hy = -Math.cos(taxi.a), nx = taxi.x + hx * taxi.v * dt, ny = taxi.y + hy * taxi.v * dt, hit = false;
     var corners = function (x, y) { var o = []; [[-TW / 2, -TL / 2], [TW / 2, -TL / 2], [-TW / 2, TL / 2], [TW / 2, TL / 2], [0, -TL / 2]].forEach(function (q) { o.push([x + q[0] * Math.cos(taxi.a) - q[1] * hx, y + q[0] * Math.sin(taxi.a) - q[1] * hy]); }); return o; };
     var solid = function (x, y) { return corners(x, y).some(function (q) { return ground(q[0], q[1]) === 0; }); };
@@ -1340,8 +1348,11 @@ if (late()) yield;
     box(-.9, .3, -2.25, .9, 1.0, 2.25, [1, 1, 1]); box(-.8, 1.0, -1.1, .8, 1.5, 1.2, [.55, .6, .66]); box(-.92, 0, -1.7, .92, .4, -1.1, [.1, .1, .1]); box(-.92, 0, 1.1, .92, .4, 1.7, [.1, .1, .1]);
     var cgeo = cg.geo(); carMesh = new THR.InstancedMesh(cgeo, new THR.MeshLambertMaterial({ vertexColors: true }), 260); carMesh.instanceMatrix.setUsage(THR.DynamicDrawUsage); scene.add(carMesh);
     var CC = ['#eceae4', '#eceae4', '#1f2226', '#1f2226', '#a9adb2', '#7b8087', '#2f5f9e', '#6a2a2a', '#d9dde0', '#e8762c'];
-    for (var i = 0; i < 70; i++) { var c = { k: .8 + Math.random() * .35, id: i };   /* 70 cars round the taxi: fewer than the 160 before, so the game runs smoothly on a phone */ if (spawn(c, false)) { cars.push(c); carMesh.setColorAt(cars.length - 1, new THR.Color(CC[i % CC.length])); } }
+    for (var i = 0; i < (RR.mode === 'drive' ? 0 : 70); i++) { var c = { k: .8 + Math.random() * .35, id: i };   /* none on a drive: the road is the player's own */   /* 70 cars round the taxi: fewer than the 160 before, so the game runs smoothly on a phone */ if (spawn(c, false)) { cars.push(c); carMesh.setColorAt(cars.length - 1, new THR.Color(CC[i % CC.length])); } }
     carMesh.castShadow = true;
+    /* the drive mode has no other cars (the player asked: the road is one's own); back in the taxi mode they are put out again */
+    RR.clearCars = function () { cars.forEach(function (c) { if (c.m) { scene.remove(c.m); c.m = null; } if (c.p) { var i = c.p.cars.indexOf(c); if (i >= 0) c.p.cars.splice(i, 1); } }); cars.length = 0; lanes.forEach(function (L) { L.res = 0; L.cars.length = 0; }); links.forEach(function (K) { K.res = 0; if (K.cars) K.cars.length = 0; }); };
+    RR.fillCars = function () { for (var i = cars.length; i < 70; i++) { var c = { k: .8 + Math.random() * .35, id: i }; if (spawn(c, true)) { cars.push(c); carMesh.setColorAt(cars.length - 1, new THR.Color(CC[i % CC.length])); } } if (carMesh.instanceColor) carMesh.instanceColor.needsUpdate = true; };
     /* near the camera, the game's painted car models (cars.js: Sonata taxis, sedans, SUVs, light cars, buses, trucks) */
     taxiMesh = MT.carModel('taxi', '#e8762c'); taxiMesh.children[taxiMesh.children.length - 1].visible = false; scene.add(taxiMesh);
     /* the taxi as the garage has it (career.js): its body, paint, lamp, wheels, tint */
@@ -1484,11 +1495,27 @@ if (late()) yield;
     if (window.REGION && REGION.prefetch && !RR.carried) { pfT -= dt; if (pfT <= 0) { pfT = 2; var mEdge = Math.min(taxi.x, taxi.y, D.w - taxi.x, D.h - taxi.y); if (mEdge < 800) REGION.prefetch(taxi.x, taxi.y, taxi.a); } }   /* near an edge: the next tiles fetched, and the next region made, ahead */
     if (window.REGION && REGION.edgeNear && !RR.carried && !RR.paused && RR.start0 && Math.hypot(taxi.x - RR.start0[0], taxi.y - RR.start0[1]) > 30 && REGION.edgeNear(taxi.x, taxi.y)) { RR.carried = true; REGION.carry(taxi.x, taxi.y, taxi.a, taxi.v, RR.keepState ? RR.keepState() : null); }   /* near the region's edge: on into the next one */
   }
+  /* taking over a region made ahead: its cars were put round where the taxi was when it was begun, hundreds of metres
+     back, so some stood right where the taxi now is - the old cars vanished and new ones appeared in its way, and it
+     hit them. Now the new region's cars near the taxi are sent elsewhere (out of sight), and the old region's cars within
+     160 m are carried on: each put on the new region's lane under it, going its way at its speed, if nothing is there */
+  function carryCars(OC) { if (RR.mode === 'drive') return;
+    var hx = Math.sin(taxi.a), hy = -Math.cos(taxi.a), tb = obb({ x: taxi.x, y: taxi.y, hx: hx, hy: hy }, TL + 3, TW + 1.2);
+    cars.forEach(function (c) { if (c.q && (Math.hypot(c.q.x - taxi.x, c.q.y - taxi.y) < 60 || hits(tb, obb(c.q, lenOf(c), c.wd || 1.86)))) spawn(c, true); });
+    if (!OC || !OC.cars || !OC.cars.length) return; spawnPool(450);
+    var dd = function (c) { return c.q ? Math.hypot(c.q.x - taxi.x, c.q.y - taxi.y) : 1e9; }, pool = cars.slice().sort(function (a, b) { return dd(b) - dd(a); }), moved = 0;
+    OC.cars.filter(function (o) { return o.q; }).map(function (o) { return { x: o.q.x - OC.dX, y: o.q.y - OC.dY, hx: o.q.hx, hy: o.q.hy, v: o.v || 0 }; })
+      .filter(function (o) { return Math.hypot(o.x - taxi.x, o.y - taxi.y) < 160; }).sort(function (a, b) { return Math.hypot(a.x - taxi.x, a.y - taxi.y) - Math.hypot(b.x - taxi.x, b.y - taxi.y); })
+      .forEach(function (o) { var c = pool[0]; if (!c || dd(c) < 160) return; var best = null, bd = 4.5, gx = Math.floor(o.x / 100), gy = Math.floor(o.y / 100);
+        for (var i = -1; i <= 1; i++) for (var j = -1; j <= 1; j++) (spGrid[(gx + i) + ',' + (gy + j)] || []).forEach(function (p) { var d = Math.hypot(p[2] - o.x, p[3] - o.y); if (d >= bd + 3) return; var q0 = posOn(p[0], p[1]); if (q0.hx * o.hx + q0.hy * o.hy < .85) return; var s1 = Math.max(2, Math.min(p[0].len - 2, p[1] + (o.x - q0.x) * q0.hx + (o.y - q0.y) * q0.hy)), q1 = posOn(p[0], s1), d1 = Math.hypot(q1.x - o.x, q1.y - o.y); if (d1 < bd) { bd = d1; best = [p[0], s1, q1]; } });
+        if (!best) return; var me = obb(best[2], lenOf(c) + 1, (c.wd || 1.86) + .4); if (hits(tb, me) || cars.some(function (k) { return k !== c && k.q && hits(me, obb(k.q, lenOf(k), k.wd || 1.86)); })) return;
+        pool.shift(); enter(c, best[0], best[1]); c.q = best[2]; c.v = Math.min(o.v, 22); c.wait = 0; c.stuck = 0; moved++; });
+    RR.carried0 = moved; }
   function start() { attachOrbit();
     /* where the taxi starts: carried over from the last region, at the lane nearest where it was and going its way (the
        speed it had); else on the longest stretch of Sejong-daero (or of the biggest road) in the region */
     var RS = START0, q;
-    if (RS && RS.exact) { q = { x: RS.x, y: RS.y, hx: Math.sin(RS.a), hy: -Math.cos(RS.a) }; taxi.v = RS.v || 0; }   /* taken over while driving: exactly where it was */
+    if (RS && RS.exact) { q = { x: RS.x, y: RS.y, hx: Math.sin(RS.a), hy: -Math.cos(RS.a) }; taxi.v = RS.v || 0; taxi.x = q.x; taxi.y = q.y; taxi.a = RS.a; carryCars(RR._oldCars); RR._oldCars = null; }   /* taken over while driving: exactly where it was, and the cars round it carried on */
     else if (RS) { var best = null; lanes.forEach(function (L) { for (var s1 = 0; s1 < L.len; s1 += 2) { var p = posOn(L, s1), d = Math.hypot(p.x - RS.x, p.y - RS.y), al = Math.sin(RS.a) * p.hx - Math.cos(RS.a) * p.hy; if (al < .3) continue; d += (1 - al) * 6; if (!best || d < best.d) best = { d: d, q: p }; } });
       q = best && best.d < 30 ? best.q : null; if (q) { taxi.v = Math.max(0, RS.v || 0); } }
     if (!q) { var big = { motorway: 6, trunk: 5, primary: 4, secondary: 3, tertiary: 2 }, mid = function (sg) { var m = sg.pts[sg.pts.length >> 1]; return Math.hypot(m[0] - D.w / 2, m[1] - D.h / 2); }, s0 = (RS ? null : segs.filter(function (s) { return s.r.nm === '세종대로' && s.len > 60 && mid(s) < D.w * .3; }).sort(function (a, b) { return b.len - a.len; })[0]) || segs.filter(function (s) { return s.len > 40 && s.r.k !== 'service'; }).sort(function (a, b) { return (mid(a) - (big[a.r.k] || 0) * 120) - (mid(b) - (big[b.r.k] || 0) * 120); })[0] || segs[0], L0 = lanes.filter(function (L) { return L.seg === s0; })[0]; q = posOn(L0, L0.len * .3); }
@@ -1506,6 +1533,7 @@ if (late()) yield;
      on the stand-in put on RR itself, and from here on RR is RR */
   if (bg) { bg.ready = true; while (!bg.go) yield; (window.TM = window.TM || []).push(['swap', performance.now()]);
     if (LIVE._scene) { LIVE._scene.traverse(function (o) { if (o.geometry) o.geometry.dispose(); var ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []; ms.forEach(function (m) { ['map', 'emissiveMap'].forEach(function (k) { if (m[k]) m[k].dispose(); }); m.dispose(); }); }); }
+    var OLDC = LIVE.cars, OLDT = LIVE.taxi; RR._oldCars = OLDC && OLDT && START0 ? { cars: OLDC, dX: OLDT.x - START0.x, dY: OLDT.y - START0.y } : null;   /* the old region's cars, to carry on (start(), carryCars) */
     Object.keys(RR).forEach(function (k) { LIVE[k] = RR[k]; }); RR = LIVE; GEN = RR.gen = (RR.gen || 0) + 1; window.OSMDATA = D; window.SEOULLINES = LINES0; window.SEOULARROWS = ARROWS0; ren.renderLists.dispose(); }
   start();
 }
@@ -1516,14 +1544,18 @@ window.realWorld();
   var $ = function (id) { return document.getElementById(id); }, rot = 0, wid = null, wl = 0, keys = {}, pd = { gas: 0, brake: 0 };
   var wEl = $('wheel'), ang = function (e) { var r = wEl.getBoundingClientRect(); return Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2) * 180 / Math.PI; };
   wEl.addEventListener('pointerdown', function (e) { e.preventDefault(); wid = e.pointerId; wl = ang(e); try { wEl.setPointerCapture(wid); } catch (x) {} });
-  wEl.addEventListener('pointermove', function (e) { if (e.pointerId !== wid) return; var a = ang(e), d = a - wl; if (d > 180) d -= 360; if (d < -180) d += 360; wl = a; rot = Math.max(-360, Math.min(360, rot + d)); });
+  wEl.addEventListener('pointermove', function (e) { if (e.pointerId !== wid) return; var a = ang(e), d = a - wl; if (d > 180) d -= 360; if (d < -180) d += 360; wl = a; rot = Math.max(-468, Math.min(468, rot + d)); });   /* 1.3 turns each way: 2.6 lock to lock (Sonata DN8) */
   ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (ev) { wEl.addEventListener(ev, function (e) { if (e.pointerId === wid) wid = null; }); });
   ['gas', 'brake'].forEach(function (k) { var el = $(k), id = null, set = function (e) { if (e.pointerId !== id) return; var r = el.getBoundingClientRect(); pd[k] = Math.max(.35, Math.min(1, .35 + .65 * (1 - (e.clientY - r.top) / r.height) / .85)); };
     el.addEventListener('pointerdown', function (e) { e.preventDefault(); id = e.pointerId; try { el.setPointerCapture(id); } catch (x) {} set(e); }); el.addEventListener('pointermove', set);
     ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (ev) { el.addEventListener(ev, function (e) { if (e.pointerId === id) { id = null; pd[k] = 0; } }); }); });
   addEventListener('keydown', function (e) { keys[e.key] = true; }); addEventListener('keyup', function (e) { keys[e.key] = false; });
-  (function tick() { requestAnimationFrame(tick); var t = RR.taxi; if (!t) return; if (wid == null && rot) rot -= Math.sign(rot) * Math.min(Math.abs(rot), 8 + Math.abs(t.v) * .6);
-    var kb = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0); t.steer = rot ? Math.sign(rot) * Math.pow(Math.abs(rot) / 360, 1.6) : kb * .6;
+  var rotA = 0, lastT = 0;
+  (function tick(now) { requestAnimationFrame(tick); var t = RR.taxi; if (!t) return; var dt = Math.min(.05, ((now || 0) - (lastT || now || 0)) / 1000); lastT = now || 0;
+    if (wid == null && rot) rot -= Math.sign(rot) * Math.min(Math.abs(rot), (300 + Math.abs(t.v) * 25) * dt);   /* let go, the wheel returns (faster the faster the car: the caster's pull) */
+    var kb = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0); if (kb) rot = Math.max(-468, Math.min(468, rot + kb * 360 * dt));
+    /* the road wheels follow the hand-wheel at most 720 deg/s (a quick driver's hands): a flick of the thumb is not a jerk of the car */
+    rotA += Math.max(-720 * dt, Math.min(720 * dt, rot - rotA)); t.steer = rotA / 468;
     RR.wheelDeg = rot; t.gas = keys.ArrowUp ? 1 : pd.gas; t.brake = keys.ArrowDown ? 1 : pd.brake; $('wg').setAttribute('transform', 'rotate(' + rot.toFixed(1) + ')'); })();
   var TODS = [[null, '시간: 지금'], [12 * 60, '시간: 낮'], [19 * 60, '시간: 노을'], [22.5 * 60, '시간: 밤']], todI = 0; $('tod').addEventListener('click', function () { todI = (todI + 1) % TODS.length; var st = RR.sunTimes ? RR.sunTimes() : null; RR.hold = todI === 1 && st ? st.noon : todI === 2 && st ? st.set - 12 : TODS[todI][0]; $('tod').textContent = TODS[todI][1]; });   /* 낮: today's solar noon; 노을: 12 minutes before today's sunset */
   $('wx').addEventListener('click', function () { RR.rainTo = RR.rainTo > .5 ? 0 : 1; $('wx').textContent = RR.rainTo > .5 ? '날씨: 비' : '날씨: 맑음'; });

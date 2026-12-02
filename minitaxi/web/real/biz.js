@@ -46,7 +46,7 @@ window.RR = window.RR || {};
   /* two games on one map: 택시 운행 (passengers and the meter, in Seoul and Gyeonggi) and 드라이브 (no passengers, anywhere
      in the country) */
   RR.mode = RR.mode || 'taxi';
-  function setMode(m) { RR.mode = m; document.body.classList.toggle('drive', m === 'drive'); if (m === 'drive') { occ = null; clearFares(); clearRoute(); destMark(null); dest = null; } }
+  function setMode(m) { RR.mode = m; document.body.classList.toggle('drive', m === 'drive'); if (m === 'drive') { if (RR.clearCars) RR.clearCars(); } else if (RR.fillCars && RR.cars && !RR.cars.length) RR.fillCars();   /* a drive: no other cars */ if (m === 'drive') { occ = null; clearFares(); clearRoute(); destMark(null); dest = null; } }
   $('go-cont').addEventListener('click', function () { setMode('taxi'); play(); });
   $('dmb').addEventListener('click', function () { if (RR.drive) RR.drive.open(); });
   $('go-drive').addEventListener('click', function () { if (!ready()) return; setMode('drive'); play(); toast('드라이브 · 손님 없이 전국 어디든 달려 보세요', 2.5); });
