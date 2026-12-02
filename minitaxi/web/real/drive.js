@@ -1,5 +1,5 @@
 // drive.js — the drive mode's map of the whole country and its way-finding. The map is South Korea's main roads
-// (motorway to tertiary, tools/korea_net.py: junctions and the roads between them, in the tiles' metres). Drag to move it,
+// (motorway to tertiary, and the car ferries to 제주, 울릉도 and the islands, tools/korea_net.py: junctions and the roads between them, in the tiles' metres). Drag to move it,
 // pinch (or the wheel, or + and -) to zoom, tap a place to go there: the way is found over the main roads (A*, by the
 // time at each road's usual speed) and shown on the map; while driving, the next stretch of it is handed to the game's
 // own route-finding (biz.js) as the place to make for, a few hundred metres ahead inside the region, so the lanes and
@@ -10,7 +10,9 @@
   var RR = window.RR = window.RR || {};
   var NET = null, loading = null;
   /* the usual speed on each class of road (km/h): 고속도로 100, 국도·자동차전용 80, 큰길 60, 중간 길 50, 작은 큰길 40 */
-  var KMH = [100, 80, 60, 50, 40], MPS = KMH.map(function (k) { return k / 3.6; });
+  var KMH = [100, 80, 60, 50, 40, 30], MPS = KMH.map(function (k) { return k / 3.6; });
+  /* a car ferry (class 5, tools/korea_net.py) costs its minutes at sea (OSM's duration) and half an hour to board */
+  var cost = function (e) { return e[2] === 5 ? (e[7] || 60) * 60 + 1800 : e[4] / MPS[e[2]]; };
   function load() { if (NET) return Promise.resolve(NET); if (loading) return loading;
     loading = REGION.text('seoul/net.json').then(function (t) { var d = JSON.parse(t); prep(d); NET = d; return d; }); return loading; }
   /* the network made ready: each node's edges out (both ways but one-way roads), each edge's line, and grids to find
@@ -19,7 +21,7 @@
     E.forEach(function (e) { deg[e[0]]++; if (!e[3]) deg[e[1]]++; });
     var st = new Int32Array(n + 1); for (var i = 0; i < n; i++) st[i + 1] = st[i] + deg[i]; var fill = st.slice(0, n), to = new Int32Array(st[n]), eid = new Int32Array(st[n]);
     E.forEach(function (e, k) { to[fill[e[0]]] = e[1]; eid[fill[e[0]]++] = k; if (!e[3]) { to[fill[e[1]]] = e[0]; eid[fill[e[1]]++] = k; } });
-    d.N = n; d.st = st; d.to = to; d.eid = eid; d.G = {}; d.NG = {};
+    d.N = n; d.st = st; d.to = to; d.eid = eid; d.G = {}; d.NG = {}; d.F = []; E.forEach(function (e, k) { if (e[2] === 5) d.F.push(k); });
     E.forEach(function (e, k) { var a = e[0], b = e[1], xs = [d.n[2 * a], d.n[2 * b]], ys = [d.n[2 * a + 1], d.n[2 * b + 1]]; for (var j = 0; j < e[5].length; j += 2) { xs.push(e[5][j]); ys.push(e[5][j + 1]); }
       var x0 = Math.floor(Math.min.apply(null, xs) / 10000), x1 = Math.floor(Math.max.apply(null, xs) / 10000), y0 = Math.floor(Math.min.apply(null, ys) / 10000), y1 = Math.floor(Math.max.apply(null, ys) / 10000);
       for (var x = x0; x <= x1; x++) for (var y = y0; y <= y1; y++) (d.G[x + ',' + y] = d.G[x + ',' + y] || []).push(k); });
@@ -33,12 +35,15 @@
     var pop = function () { var top = H[0], last = H.pop(); if (H.length) { H[0] = last; var i = 0; for (;;) { var l = 2 * i + 1, r = l + 1, m = i; if (l < H.length && H[l][0] < H[m][0]) m = l; if (r < H.length && H[r][0] < H[m][0]) m = r; if (m === i) break; var t = H[m]; H[m] = H[i]; H[i] = t; i = m; } } return top; };
     g[a] = 0; push(a, h(a)); var seen = 0;
     while (H.length) { var k = pop()[1]; if (done[k]) continue; done[k] = 1; if (k === b) break; if (++seen > 400000) return null;
-      for (var q = d.st[k]; q < d.st[k + 1]; q++) { var m = d.to[q], e = d.e[d.eid[q]], c = g[k] + e[4] / MPS[e[2]]; if (c < g[m]) { g[m] = c; from[m] = k; fe[m] = d.eid[q]; push(m, c + h(m)); } } }
+      for (var q = d.st[k]; q < d.st[k + 1]; q++) { var m = d.to[q], e = d.e[d.eid[q]], c = g[k] + cost(e); if (c < g[m]) { g[m] = c; from[m] = k; fe[m] = d.eid[q]; push(m, c + h(m)); } } }
     if (!isFinite(g[b])) return null;
-    var pts = [], k2 = b; while (k2 !== a) { var e2 = d.e[fe[k2]], p = from[k2], seg = [[d.n[2 * e2[0]], d.n[2 * e2[0] + 1]]]; for (var j = 0; j < e2[5].length; j += 2) seg.push([e2[5][j], e2[5][j + 1]]); seg.push([d.n[2 * e2[1]], d.n[2 * e2[1] + 1]]);
+    var pts = [], fer = [], k2 = b; while (k2 !== a) { var e2 = d.e[fe[k2]], p = from[k2], seg = [[d.n[2 * e2[0]], d.n[2 * e2[0] + 1]]];
+      if (e2[2] === 5) fer.unshift({ a: [d.n[2 * p], d.n[2 * p + 1]], b: [d.n[2 * k2], d.n[2 * k2 + 1]], nm: e2[6] || '배', min: e2[7] || 60 }); for (var j = 0; j < e2[5].length; j += 2) seg.push([e2[5][j], e2[5][j + 1]]); seg.push([d.n[2 * e2[1]], d.n[2 * e2[1] + 1]]);
       if (e2[0] !== p) seg.reverse(); seg.pop(); pts = seg.concat(pts); k2 = p; }
     pts.push([d.n[2 * b], d.n[2 * b + 1]]); var cum = [0]; for (var i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-    return { pts: pts, cum: cum, len: cum[cum.length - 1], secs: g[b] }; }
+    /* each ferry's place on the way: where it sails from, and the first point past where it lands (on the road again) */
+    fer.forEach(function (f) { var bi = 0, bd = 1e18, ei = 0, ed = 1e18; pts.forEach(function (q, i) { var da = (q[0] - f.a[0]) * (q[0] - f.a[0]) + (q[1] - f.a[1]) * (q[1] - f.a[1]), db = (q[0] - f.b[0]) * (q[0] - f.b[0]) + (q[1] - f.b[1]) * (q[1] - f.b[1]); if (da < bd) { bd = da; bi = i; } if (db < ed) { ed = db; ei = i; } }); f.ia = bi; f.ib = Math.min(pts.length - 1, ei + 1); });
+    return { pts: pts, cum: cum, len: cum[cum.length - 1], secs: g[b], fer: fer }; }
 
   // ---------- the way being driven ----------
   var W = null;   // { pts, cum, len, secs, nm, dest: [x, y], at, goalAbs, goalObj, gen }
@@ -46,6 +51,10 @@
   function setWay(dest, nm) { return load().then(function () { var p = absTaxi(), a = nearestNode(p[0], p[1], 5000), b = nearestNode(dest[0], dest[1], 5000);
     if (a < 0 || b < 0) { RR.toast && RR.toast('그 근처에 큰길이 없어요'); return null; } var w = a === b ? null : findWay(a, b); if (!w) { RR.toast && RR.toast('길을 찾지 못했어요'); return null; }
     w.nm = nm; w.dest = dest; w.at = 0; W = w; return w; }); }
+  /* on board: the taxi is carried to where the ferry lands, on the road by the pier there, facing on along the way */
+  function cross(F) { F.done = true; var L = W.pts[F.ib], N2 = W.pts[Math.min(W.pts.length - 1, F.ib + 1)], a = Math.atan2(N2[0] - L[0], -(N2[1] - L[1]));
+    W.at = F.ib; W.goalObj = null; RR.toast && RR.toast('⛴ ' + F.nm + ' · 배에 차를 싣고 건너요 (약 ' + hm(F.min * 60) + ')');
+    var keep = RR.keepState ? RR.keepState() : null; REGION.carry(L[0] - REGION.X0, L[1] - REGION.Y0, a, 0, keep); }
   RR.drive = {
     active: function () { return !!W && RR.mode === 'drive'; },
     clear: function () { W = null; },
@@ -54,7 +63,9 @@
     goal: function () { if (!W || RR.mode !== 'drive' || !RR.taxi) return null; var p = absTaxi(), best = W.at, bd = 1e18;
       for (var i = Math.max(0, W.at - 20); i < Math.min(W.pts.length, W.at + 400); i++) { var dx = W.pts[i][0] - p[0], dy = W.pts[i][1] - p[1], q = dx * dx + dy * dy; if (q < bd) { bd = q; best = i; } }
       W.at = best; W.off = Math.sqrt(bd);
-      var want = Math.min(W.len, W.cum[best] + 700), j = best; while (j < W.pts.length - 1 && W.cum[j] < want) j++;
+      var F = (W.fer || []).filter(function (f) { return !f.done && f.ib > best; })[0];
+      if (F && (F.ia <= best + 1 || Math.hypot(p[0] - F.a[0], p[1] - F.a[1]) < 150)) { cross(F); return null; }   /* at the pier: on board */
+      var want = Math.min(W.len, W.cum[best] + 700, F ? W.cum[F.ia] : 1e18), j = best; while (j < W.pts.length - 1 && W.cum[j] < want) j++;
       var Wr = REGION.n * REGION.T, inR = function (q) { var x = q[0] - REGION.X0, y = q[1] - REGION.Y0; return x > 60 && y > 60 && x < Wr - 60 && y < Wr - 60; };
       while (j > best && !inR(W.pts[j])) j--;
       var tg = W.pts[j]; if (!W.goalObj || W.gen !== RR.gen || Math.hypot(tg[0] - W.goalAbs[0], tg[1] - W.goalAbs[1]) > 80) { W.goalAbs = tg; W.gen = RR.gen; W.goalObj = { x: tg[0] - REGION.X0, y: tg[1] - REGION.Y0, nm: W.nm }; }
@@ -66,6 +77,7 @@
     reroute: function () { if (W) return setWay(W.dest, W.nm); },
     open: openMap,
     go: function (x, y, nm) { return setWay([x, y], nm || '목적지').then(function (w) { info(); draw(); return w; }); },   // (tests) a destination in absolute metres
+    way: function () { return W; },   // (tests)
     look: function (x, y, s) { view.x = x; view.y = y; if (s) view.s = s; draw(); } };
 
   // ---------- the map ----------
@@ -95,7 +107,7 @@
     DT[k] = null; DTo.push(k); if (DTo.length > 120) delete DT[DTo.shift()]; REGION.tile(ix, iy).then(function (t) { DT[k] = t ? reduce(t) : false; sched(); }).catch(function () { DT[k] = false; }); return null; }
   function poly(P, close) { if (!P.length) return; var q = toScr(P[0][0], P[0][1]); ctx.moveTo(q[0], q[1]); for (var i = 1; i < P.length; i++) { q = toScr(P[i][0], P[i][1]); ctx.lineTo(q[0], q[1]); } if (close) ctx.closePath(); }
   function flat(P, close) { var q = toScr(P[0], P[1]); ctx.moveTo(q[0], q[1]); for (var i = 2; i + 1 < P.length; i += 2) { q = toScr(P[i], P[i + 1]); ctx.lineTo(q[0], q[1]); } if (close) ctx.closePath(); }
-  var COL = ['#e8913a', '#f2c230', '#ffffff', '#e2ded4', '#cfcac0'], WID = [3.2, 2.6, 2, 1.5, 1.1];
+  var COL = ['#e8913a', '#f2c230', '#ffffff', '#ffffff', '#fbf8f1'], WID = [3.2, 2.6, 2, 1.6, 1.2];
   function build() { if ($('dmap')) return;
     document.body.insertAdjacentHTML('beforeend', '<section id="dmap" hidden style="position:fixed;inset:0;z-index:6;background:#d9d4c7"><canvas id="dmc" style="position:absolute;inset:0;width:100%;height:100%;touch-action:none"></canvas>' +
       '<div style="position:absolute;left:8px;top:8px;right:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><button id="dm-x" class="mbtn" style="width:auto;margin:0;padding:6px 12px">닫기</button><button id="dm-in" class="mbtn alt" style="width:auto;margin:0;padding:6px 14px">+</button><button id="dm-out" class="mbtn alt" style="width:auto;margin:0;padding:6px 14px">−</button><button id="dm-me" class="mbtn alt" style="width:auto;margin:0;padding:6px 12px">내 위치</button><button id="dm-clr" class="mbtn alt" style="width:auto;margin:0;padding:6px 12px">목적지 지우기</button>' +
@@ -117,7 +129,7 @@
   function openMap() { build(); $('dmap').hidden = false; RR.paused = true; var p = absTaxi(); if (!W) { view.x = p[0]; view.y = p[1]; } loadCoast(); info('큰길 지도를 불러오는 중…'); load().then(function () { info(); draw(); }); draw(); }
   function closeMap() { $('dmap').hidden = true; RR.paused = false; }
   function info(t) { var el = $('dm-info'); if (!el) return; if (t) { el.textContent = t; return; }
-    el.textContent = W ? (W.nm + ' · ' + (W.len / 1000).toFixed(W.len < 10000 ? 1 : 0) + ' km · 약 ' + hm(W.secs)) : '지도를 눌러 목적지를 고르세요'; }
+    el.textContent = W ? (W.nm + ' · ' + (W.len / 1000).toFixed(W.len < 10000 ? 1 : 0) + ' km · 약 ' + hm(W.secs) + (W.fer && W.fer.length ? ' · 배 ' + W.fer.map(function (f) { return f.nm.split(' / ')[0]; }).join(', ') : '')) : '지도를 눌러 목적지를 고르세요'; }
   function hm(s) { var m = Math.round(s / 60); return m >= 60 ? Math.floor(m / 60) + '시간 ' + (m % 60) + '분' : m + '분'; }
   function toScr(x, y) { return [(x - view.x) / view.s + cv.width / 2 / devicePixelRatio, (y - view.y) / view.s + cv.height / 2 / devicePixelRatio]; }
   /* what a tapped place is called: a station or such within 150 m, else the nearest named road within 60 m (when the close look is in) */
@@ -149,8 +161,9 @@
     var IX = REGION.index; if (IX && IX.areas) { ctx.save(); if (C) { land(); ctx.clip(); } ctx.strokeStyle = 'rgba(90,80,60,.45)'; ctx.lineWidth = view.s < 60 ? 1.5 : 1; ctx.setLineDash(view.s < 60 ? [6, 4] : []); IX.areas.forEach(function (A) { if (A.lv !== 4 && !(A.lv === 6 && view.s < 60)) return; A.rings.forEach(function (r) { ctx.beginPath(); poly(r, true); ctx.stroke(); }); }); ctx.restore(); }
     if (close && tiles.length) { ctx.lineCap = ctx.lineJoin = 'round';
       for (var pass = 0; pass < 2; pass++) for (var c2 = 6; c2 >= 0; c2--) { var wpx = Math.max(c2 < 5 ? 2.2 : 1.2, RW[c2] / view.s); ctx.lineWidth = pass ? wpx : wpx + 2; ctx.strokeStyle = pass ? RC[c2] : (c2 < 2 ? '#b8712a' : '#bdb5a5'); ctx.beginPath(); tiles.forEach(function (t) { t.roads.forEach(function (r) { if (r.c === c2) flat(r.p); }); }); ctx.stroke(); } }
-    if ((!close || miss || !tiles.length) && NET) { var maxC = view.s > 300 ? 1 : view.s > 120 ? 2 : view.s > 40 ? 3 : 4, seen = new Set();
-      for (var c = maxC; c >= 0; c--) { ctx.strokeStyle = COL[c]; ctx.lineWidth = WID[c] * (view.s < 8 ? 2 : 1); ctx.beginPath();
+    if (NET) { ctx.strokeStyle = '#3d7fb8'; ctx.lineWidth = 2; ctx.setLineDash([6, 5]); ctx.beginPath(); NET.F.forEach(function (k) { var e = NET.e[k], p = toScr(NET.n[2 * e[0]], NET.n[2 * e[0] + 1]); ctx.moveTo(p[0], p[1]); for (var j = 0; j < e[5].length; j += 2) { p = toScr(e[5][j], e[5][j + 1]); ctx.lineTo(p[0], p[1]); } p = toScr(NET.n[2 * e[1]], NET.n[2 * e[1] + 1]); ctx.lineTo(p[0], p[1]); }); ctx.stroke(); ctx.setLineDash([]); }   /* the car ferries, dashed */
+    if ((!close || miss || !tiles.length) && NET) { var maxC = view.s > 600 ? 1 : view.s > 300 ? 2 : view.s > 40 ? 3 : 4, seen = new Set();   /* 제주's main roads are secondaries: shown from 100 px = 30 km */
+      for (var c0 = 2 * maxC + 1; c0 >= 0; c0--) { var c = c0 >> 1, cas = !(c0 & 1) ? 0 : 1; if (cas && c < 2) continue; ctx.strokeStyle = cas ? '#aaa290' : COL[c]; ctx.lineWidth = WID[c] * (view.s < 8 ? 2 : 1) + (cas ? 1.6 : 0); seen = new Set();   /* the white roads with a darker edge (on the pale land they did not show: 제주's were all but gone) */ ctx.beginPath();
         for (var gx = Math.floor(x0 / 10000); gx <= Math.floor(x1 / 10000); gx++) for (var gy = Math.floor(y0 / 10000); gy <= Math.floor(y1 / 10000); gy++) (NET.G[gx + ',' + gy] || []).forEach(function (k) { var e = NET.e[k]; if (e[2] !== c || seen.has(k)) return; seen.add(k);
           var p = toScr(NET.n[2 * e[0]], NET.n[2 * e[0] + 1]); ctx.moveTo(p[0], p[1]); for (var j = 0; j < e[5].length; j += 2) { p = toScr(e[5][j], e[5][j + 1]); ctx.lineTo(p[0], p[1]); } p = toScr(NET.n[2 * e[1]], NET.n[2 * e[1] + 1]); ctx.lineTo(p[0], p[1]); });
         ctx.stroke(); } }
