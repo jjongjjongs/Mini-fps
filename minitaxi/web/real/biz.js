@@ -26,7 +26,10 @@ window.RR = window.RR || {};
   var cur = null, playing = false;
   /* a screen's card shrinks to fit a short screen (a phone held sideways), as the old title did */
   function fit() { ['s-title', 's-pause', 's-upd'].forEach(function (id) { var sc = $(id); if (sc.hidden) return; var c = sc.firstElementChild; c.style.zoom = 1; var r = c.getBoundingClientRect(), k = Math.min(1, (innerHeight - 12) / r.height, (innerWidth * .92) / r.width); c.style.zoom = Math.max(.4, k).toFixed(3); }); }
-  addEventListener('resize', function () { setTimeout(fit, 50); }); if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  /* the driving screen's scale: 1 on a phone held sideways, down to 0.6 in a window narrower than 844 or lower than 390
+     CSS pixels (the split screen) */
+  function hudK() { var k = Math.max(.6, Math.min(1, innerWidth / 844, innerHeight / 390)); document.documentElement.style.setProperty('--k', k.toFixed(3)); }
+  hudK(); addEventListener('resize', function () { hudK(); setTimeout(fit, 50); }); if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
   function show(id) { setTimeout(fit, 0); cur = id; ['s-title', 's-pause', 's-upd'].forEach(function (s) { $(s).hidden = s !== id; }); document.body.classList.toggle('intitle', id === 's-title' || (!playing && id === 's-upd')); }
   var st = document.createElement('style'); st.textContent = 'body.intitle .btn, body.intitle #wheel, body.intitle .pedal, body.intitle #info, body.intitle #meter, body.intitle #money, body.intitle #mini, body.intitle #guide, body.intitle #act { display: none !important; }'; document.head.appendChild(st);
   function titleLabels() { var s = load(); $('go-cont').hidden = !s; if (s) $('go-cont').textContent = '이어서 운행 · ' + won(s.money || 0); }

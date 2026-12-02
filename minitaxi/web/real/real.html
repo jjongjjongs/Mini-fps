@@ -25,6 +25,10 @@
   .scr { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(10, 12, 18, .72); z-index: 5; }
   [hidden] { display: none !important; }
   .chip, .btn, #wheel, .pedal, #act { z-index: 2; } canvas#mini { z-index: 2; }
+  /* the driving screen's dials and buttons are laid out for a phone held sideways (844 x 390); in a smaller window - the
+     phone's split screen, a pop-up window - they are all made smaller together (--k, set in biz.js) so they do not run
+     into one another */
+  .chip, .btn, #wheel, .pedal, canvas#mini, #act { zoom: var(--k, 1); }
   #cab { position: fixed; inset: 0; z-index: 1; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; pointer-events: none; }
   #horn { left: calc(176px + env(safe-area-inset-left)); bottom: 24px; width: 54px; height: 54px; font-size: 17px; border-radius: 50%; border-color: rgba(242, 194, 48, .7); display: flex; align-items: center; justify-content: center; padding: 0; } #horn.on { background: rgba(242, 194, 48, .5); }
   #s-title { background: linear-gradient(180deg, rgba(12, 14, 24, .1), rgba(12, 14, 24, .45) 60%, rgba(12, 14, 24, .8)); justify-content: flex-start; padding-left: calc(6vw + env(safe-area-inset-left)); }
