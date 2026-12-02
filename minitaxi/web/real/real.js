@@ -105,6 +105,7 @@ window.realWorld = function () {
   segs.forEach(function (s) { s.nf = s.r.o ? s.r.l : Math.max(1, Math.floor(s.r.l / 2)); s.nb = s.r.o ? 0 : s.nf; s.yc = 0; var m = MEAS[s.id]; if (!m || !m.ok) return;
     s.meas = m; s.lw = Math.max(2.6, Math.min(3.8, m.lw)); s.nf = Math.max(1, m.n[1]); if (!s.r.o) s.nb = Math.max(1, m.n[0]);
     var ax = s.r.o ? 0 : (s.nf - s.nb) * s.lw / 2; s.yc = -ax; if (Math.abs(m.ec + ax) > .1 && s.pts.length > 2) shiftPts(s, m.ec + ax); });   // s.pts now runs down the middle of the asphalt; the centre line is s.yc off it
+(window.TM = window.TM || []).push(['measured', performance.now()]);
   RR.meas = MEAS;
   /* the register's lines along the roads, on a 20 m grid, and what crosses a line drawn across the road at a point */
   var LG = {}, ALONG = { '001': 'c', '002': 'c', '003': 'l', '005': 'l', '006': 'l', '008': 'l', '017': 'l', '007': 'e', '009': 'e', '010': 'e' };
@@ -137,6 +138,7 @@ window.realWorld = function () {
     /* how far the pocket has opened at distance d along the road (0 to 1), on the side going on (1) or coming back (-1) */
     s.ramp = function (side, d) { var q = side > 0 ? s.pk.f : s.pk.b; if (!q) return 0; return side > 0 ? clamp01((d - (s.len - q.len - PKT)) / PKT) : clamp01((q.len + PKT - d) / PKT); };
     s.half = function (side, d) { return s.w / 2 + s.lw * s.ramp(side, d); }; });
+(window.TM = window.TM || []).push(['pockets', performance.now()]);
   RR.pockets = segs.filter(function (s) { return s.pk && (s.pk.f || s.pk.b); }).map(function (s) { return [s.id, s.r.nm, s.pk.f && s.pk.f.len, s.pk.b && s.pk.b.len]; });
   /* the lanes of an alley fit between its buildings: the clear width either side is measured on a building map and the
      lanes narrowed (to 2.3 m at least) - in Seochon's alleys the mapped lane counts were wider than the street */
@@ -160,6 +162,7 @@ window.realWorld = function () {
     if (room < nl * s.lw) s.lw = Math.max(minW, room / nl);
     if (s.r.k === 'service' && s.r.l <= 1 && room < nl * s.lw) s.narrow = Math.max(2.6, room); });
   segs.forEach(function (s) { s.w = s.narrow || (s.r.o ? s.nf * s.lw : (s.nf + s.nb) * s.lw + .4); });
+(window.TM = window.TM || []).push(['alleys', performance.now()]);
   // junctions: key nodes, with those joined by a short segment between two real junctions made one
   var deg = {}; segs.forEach(function (s) { deg[s.a] = (deg[s.a] || 0) + 1; deg[s.b] = (deg[s.b] || 0) + 1; });
   var par = {}; var find = function (x) { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
@@ -200,6 +203,7 @@ window.realWorld = function () {
     for (var d = 0; d < max; d += .5) { var p = cut(line, d, d + .01), q = p[0], dd = dirAt(p.length > 1 ? p : line, false), nx = -dd[1] * s.w / 2, ny = dd[0] * s.w / 2;
       if (obs.every(function (o) { return distLine(q[0] + nx, q[1] + ny, o.pts) > o.w && distLine(q[0] - nx, q[1] - ny, o.pts) > o.w && distLine(q[0], q[1], o.pts) > o.w; })) return Math.min(max, Math.max(3, d)); }
     return max; }
+(window.TM = window.TM || []).push(['junctions', performance.now()]);
   // lanes
   var lanes = [];
   segs.forEach(function (s) { if (s.r.k === 'service') { s.core = s.pts; return; } var t0 = trimAt(s, s.A, false), t1 = trimAt(s, s.B, true), core = cut(s.pts, t0, s.len - t1); s.core = core; s.t0 = t0;
@@ -244,6 +248,7 @@ window.realWorld = function () {
   // moves through each junction
   function bez(p0, d0, p3, d3) { var k = Math.max(d0[0] * d3[0] + d0[1] * d3[1] < -.8 ? 6 : 2, len2(p0, p3) * .42), c1 = [p0[0] + d0[0] * k, p0[1] + d0[1] * k], c2 = [p3[0] - d3[0] * k, p3[1] - d3[1] * k], out = [], n = Math.max(3, Math.ceil(len2(p0, p3) / 1.2));
     for (var i = 0; i <= n; i++) { var t = i / n, u = 1 - t; out.push([u * u * u * p0[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * p3[0], u * u * u * p0[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * p3[1]]); } return out; }
+(window.TM = window.TM || []).push(['lanes', performance.now()]);
   var links = [];
   /* turn restrictions mapped in OpenStreetMap (no left turn here, straight only there...): by the junction they are at */
   var restrAt = {}; (D.restr || []).forEach(function (r) { var J = JOf(r.v); if (J) (restrAt[J.id] = restrAt[J.id] || []).push(r); });
@@ -403,6 +408,7 @@ window.realWorld = function () {
         var b = { p: P, h: q[3] * 3.3, k: q[3] <= 5 ? 'residential' : 'yes', nm: '', reg: 1 }; D.blds.push(b); put(P); added++; return; } });
     RR.regAdded = added; })();
 
+(window.TM = window.TM || []).push(['moves+signals', performance.now()]);
   /* ---------- a building never stands on a road ----------
      OSM's footprints and its road lines are drawn by different people from different photographs, and in the old streets
      (Jongno's alleys, Euljiro, Seochon) a footprint often reaches over the asphalt as the game lays it out, though the
