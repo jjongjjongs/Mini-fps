@@ -14,12 +14,12 @@
   var EYE = 1.6, WALK = 1.4;
   function build() { if ($('walkbtn')) return;
     document.head.insertAdjacentHTML('beforeend', '<style>body.walk #wheel, body.walk .pedal, body.walk #horn, body.walk #act { display: none !important; }' +
-      '#walkbtn { position: fixed; right: calc(104px + env(safe-area-inset-right)); top: 174px; z-index: 3; padding: 7px 16px; font-size: 15px; background: #f2c230; color: #111; border: 3px solid #111; border-radius: 8px; box-shadow: 0 3px 0 #111; font-family: inherit; zoom: var(--k, 1); }' +
+      '#walkbtn { left: 50%; bottom: calc(12px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 3; font-size: 15px; padding: 7px 22px; } #walkbtn[hidden] { display: none; }' +
       '#joy { position: fixed; left: 26px; bottom: 26px; width: 130px; height: 130px; border-radius: 50%; background: rgba(20,22,28,.35); border: 3px solid rgba(255,255,255,.55); z-index: 3; touch-action: none; display: none; zoom: var(--k, 1); }' +
       '#joy i { position: absolute; left: 40px; top: 40px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,.8); border: 3px solid #111; }' +
       '#lookpad { position: fixed; left: 45%; right: 0; top: 0; bottom: 0; z-index: 1; touch-action: none; display: none; }' +
       'body.walk #joy, body.walk #lookpad { display: block; } #cross { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: rgba(255,255,255,.8); z-index: 2; display: none; } body.walk #cross { display: block; }</style>');
-    document.body.insertAdjacentHTML('beforeend', '<button id="walkbtn" hidden>하차</button><div id="joy"><i></i></div><div id="lookpad"></div><div id="cross"></div>');
+    document.body.insertAdjacentHTML('beforeend', '<button id="walkbtn" class="btn" hidden>하차</button><div id="joy"><i></i></div><div id="lookpad"></div><div id="cross"></div>');
     $('walkbtn').onclick = function () { if (W) getIn(); else getOut(); };
     var jy = $('joy'), knob = jy.querySelector('i');
     var jmove = function (e) { var r = jy.getBoundingClientRect(), k = r.width / 130, dx = (e.clientX - r.left - r.width / 2) / (65 * k), dy = (e.clientY - r.top - r.height / 2) / (65 * k), l = Math.hypot(dx, dy); if (l > 1.4) { dx *= 1.4 / l; dy *= 1.4 / l; } joy.x = dx; joy.y = dy; knob.style.transform = 'translate(' + Math.max(-1, Math.min(1, dx)) * 45 + 'px,' + Math.max(-1, Math.min(1, dy)) * 45 + 'px)'; };
