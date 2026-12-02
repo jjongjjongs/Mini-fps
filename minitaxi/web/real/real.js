@@ -255,9 +255,13 @@ if (late()) yield;
       if (Math.abs(ux * h[0] + uy * h[1]) > .5) continue;   // across the lane
       var den = h[0] * uy - h[1] * ux; if (Math.abs(den) < 1e-6) continue; var ax = a[0] - e[0], ay = a[1] - e[1], t = (ax * uy - ay * ux) / den, s2 = (ax * h[1] - ay * h[0]) / den;
       if (s2 < -.6 || s2 > ll + .6 || t < -30 || t > 3) continue;   /* run on at most 6 m into the junction, where it would cross other moves */ if (!best || Math.abs(t) < Math.abs(best)) best = t; } });
-    if (best == null) return; var d = best + 3.2; if (Math.abs(d) < .2) return;
-    if (d < 0) { if (L.len + d < 6) return; L.pts = cut(L.pts, 0, L.len + d); } else L.pts = L.pts.concat([[e[0] + h[0] * d, e[1] + h[1] * d]]);
-    L.cum = cumOf(L.pts); L.len = L.cum[L.cum.length - 1]; L.hE = dirAt(L.pts, true); L.stopReal = true; })(_a18[_f18], _f18); }
+    if (best != null) L.sd = best + 3.2; })(_a18[_f18], _f18); }
+  /* one stop line straight across an approach: all its lanes end at the same place, the middle of where the paint puts
+     each (the register's line can lie askew, which left the lanes' ends - and their stop lines - stepped) */
+  var apSD = {}; lanes.forEach(function (L) { if (L.sd != null) (apSD[L.seg.id + (L.rev ? 'r' : 'f')] = apSD[L.seg.id + (L.rev ? 'r' : 'f')] || []).push(L.sd); });
+  lanes.forEach(function (L) { var ds = apSD[L.seg.id + (L.rev ? 'r' : 'f')]; delete L.sd; if (!ds) return; ds = ds.slice().sort(function (x, y) { return x - y; }); var d = ds[ds.length >> 1], e = L.pts[L.pts.length - 1], h = L.hE;
+    if (Math.abs(d) >= .2) { if (d < 0) { if (L.len + d < 6) return; L.pts = cut(L.pts, 0, L.len + d); } else L.pts = L.pts.concat([[e[0] + h[0] * d, e[1] + h[1] * d]]); L.cum = cumOf(L.pts); L.len = L.cum[L.cum.length - 1]; L.hE = dirAt(L.pts, true); }
+    L.stopReal = true; });
   /* the paved area of each junction: the hull of where its roads' edges reach it (not a disc, which spilt over the
      corners onto the footways and, at a big crossing, over the roads round it) */
   function hull(pts) { pts = pts.slice().sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; }); if (pts.length < 3) return pts; var cr = function (o, a, b) { return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); }, lo = [], up = [];
@@ -1078,7 +1082,6 @@ if (late()) yield;
       '006': [wht, { '001': 'solid', '002': 'dash' }], '007': [wht, { '001': 'solid' }], '008': [wht, { '001': 'solid', '002': 'soliddash', '003': 'dashsolid' }], '009': [yel, { '001': 'dash', '002': 'dash' }], '010': [yel, { '001': 'solid', '002': 'double' }], '014': [yel, { '001': 'solid' }] };
     for (var _f42 = 0, _a42 = LINES0, _a42n = _a42.length; _f42 < _a42n; _f42++) { if (late()) yield; (function (l) { if (l.p.length < 2) return;
       if (l.k === '012') { runsOf(l.p, inMeasJ).forEach(function (r) { paint(r, wht, 'short', .12); }); return; }   // 주행유도선: short white dashes through the junction
-      if (l.k === '004') { runsOf(l.p, onMeas).forEach(function (r) { paint(r, wht, 'solid', .45); }); return; }
     })(_a42[_f42], _f42); }   // the lines along the road are drawn below, on the game's own lanes (014, a yellow outline across the junction box, is left out: on its own it ran across the lanes)
     /* the rule for the lines along a measured road: they are drawn where the game's lanes are - the centre line between
        the two directions, a lane line between every two lanes, an edge line at the asphalt's edge - so the paint, the
@@ -1154,10 +1157,14 @@ if (late()) yield;
           var AF = RR.arrowFail = RR.arrowFail || { lane: 0, road: 0, none: 0 }; if (!pts.length) { AF.none++; return false; } var okL = pts.every(function (p) { return distLine(p[0], p[2], L.pts) <= lim; }), okR = pts.every(function (p) { return distLine(p[0], p[2], L.seg.pts) <= L.seg.w / 2 + (L.seg.pk.f || L.seg.pk.b ? L.seg.lw : 0) - .15; }); if (!okL) AF.lane++; else if (!okR) AF.road++; return okL && okR; };   /* in the lane, and on the asphalt */
       for (var tries = 0; tries < 48; tries++) { var sc1 = sc0 * [1, .85, .7][Math.floor(tries / 16)], at1 = at - (tries % 16); if (at1 < ln / 2 + 1) continue; var q = posOn(L, at1), A = { x: q.x, y: q.y, hx: q.hx, hy: q.hy, k: a.k, len: ln, sc: sc1 };
         if (fits(A)) { draw(A); return; } } RR.arrowsSkipped = (RR.arrowsSkipped || 0) + 1; })(_a44[_f44], _f44); } RR.arrowsDrawn = ARROWS.filter(function (a) { return a.L; }).length - (RR.arrowsSkipped || 0);
-    // at a signal: a stop line across the lanes coming in, a crosswalk across the whole road just beyond it
-    for (var _f45 = 0, _a45 = lanes, _a45n = _a45.length; _f45 < _a45n; _f45++) { if (late()) yield; (function (L) { if (!L.B.sig) return; var LW = L.seg.lw, e = L.pts[L.pts.length - 1], h = L.hE, r = [-h[1], h[0]], a = [e[0] - h[0] * 3.2, e[1] - h[1] * 3.2];
-      if (!L.stopReal) g.quad([a[0] - r[0] * LW / 2, .11, a[1] - r[1] * LW / 2], [a[0] + r[0] * LW / 2, .11, a[1] + r[1] * LW / 2], [a[0] + r[0] * LW / 2 + h[0] * .45, .11, a[1] + r[1] * LW / 2 + h[1] * .45], [a[0] - r[0] * LW / 2 + h[0] * .45, .11, a[1] - r[1] * LW / 2 + h[1] * .45], wht, UP);
-      zebra(e, h, r, L.seg.lw, 2.4); })(_a45[_f45], _f45); }
+    /* the rule for a stop line (as for the lines along the road): it is drawn across the game's own lanes, each lane's
+       width, 3.2 m short of the lane's end, the first lane's piece reaching the centre line - at a signal, and wherever the
+       register paints one (a measured road's lane ends where its painted stop line is: L.stopReal). The register's own
+       stop lines are not drawn: from 2021 and off the game's lanes, they ran over the centre line or out past the edge.
+       At a signal, a crosswalk across the whole road just beyond it */
+    for (var _f45 = 0, _a45 = lanes, _a45n = _a45.length; _f45 < _a45n; _f45++) { if (late()) yield; (function (L) { if (!L.B.sig && !L.stopReal) return; var LW = L.seg.lw, e = L.pts[L.pts.length - 1], h = L.hE, r = [-h[1], h[0]], a = [e[0] - h[0] * 3.2, e[1] - h[1] * 3.2], wi = LW / 2 + (!L.seg.r.o && L.i === 0 ? .2 : 0), wo = LW / 2;
+      g.quad([a[0] - r[0] * wi, .11, a[1] - r[1] * wi], [a[0] + r[0] * wo, .11, a[1] + r[1] * wo], [a[0] + r[0] * wo + h[0] * .45, .11, a[1] + r[1] * wo + h[1] * .45], [a[0] - r[0] * wi + h[0] * .45, .11, a[1] - r[1] * wi + h[1] * .45], wht, UP);
+      if (L.B.sig) zebra(e, h, r, L.seg.lw, 2.4); })(_a45[_f45], _f45); }
     /* on a two-way road the crosswalk runs on across the lanes going out, so it spans the whole road as on the street */
     for (var _f46 = 0, _a46 = lanes, _a46n = _a46.length; _f46 < _a46n; _f46++) { if (late()) yield; (function (L) { if (!L.A.sig || L.seg.r.o) return; var e = L.pts[0], h = [-L.hS[0], -L.hS[1]], r = [-h[1], h[0]]; zebra(e, h, r, L.seg.lw, 2.4); })(_a46[_f46], _f46); }
     function zebra(e, h, r, lw, back) { for (var k = -lw / 2 + .3; k < lw / 2 - .2; k += 1) { var b0 = [e[0] - h[0] * back + r[0] * k, e[1] - h[1] * back + r[1] * k]; g.quad([b0[0], .11, b0[1]], [b0[0] + r[0] * .5, .11, b0[1] + r[1] * .5], [b0[0] + r[0] * .5 + h[0] * 2.6, .11, b0[1] + r[1] * .5 + h[1] * 2.6], [b0[0] + h[0] * 2.6, .11, b0[1] + h[1] * 2.6], wht, UP); } }
