@@ -1072,6 +1072,18 @@ var gates = []; segs.forEach(function (s) { if (!s.r.ban) return; [[s.A, false],
             var aw = 1.7, ah = 4.5; [-hv - .05, hv + .05].forEach(function (v) { rbox(trad, RBc, -aw, aw, v - .06, v + .06, 0, ah - aw, dark); for (var s4 = 0; s4 < 6; s4++) { var w4 = aw * Math.cos(s4 / 6 * Math.PI / 2); rbox(trad, RBc, -w4, w4, v - .06, v + .06, ah - aw, ah - aw + (s4 + 1) * aw / 6, dark); } });
             /* the pavilion: 5 x 2 bays, its columns about 19.6 x 8 m, the lower eaves 2.5 m out (about 25 m, past the base's top at both ends as in the photographs), the upper storey a little smaller */
             var y4 = hall(trad, RBc, 9.8, Math.min(4.2, hv * .56), BH, 3.4, { eave: 2.5, pitch: .3, wall: '#5e2a22', bays: [5, 2], roof: '#4a4744' }); hall(trad, RBc, 9.0, Math.min(3.6, hv * .48), y4 - 1.7, 3.2, { eave: 2.6, wall: '#6a3a2c', bays: [5, 2], roof: '#4a4744' });   /* dark red woodwork between the columns (the photographs), not plastered walls */ b.H = 16; return; }
+          /* 숭례문, as the photographs show it (Wikimedia Commons: 'Sungnyemun Gate, front, 2013' after the 2013 restoration,
+             'Korea-Seoul-Namdaemun-Sungnyemun-08', 2007; scaled by the people beside it): the base 6.5 m high (6.67 m above
+             today's ground: 문화일보, 2010 복원 보도) and about 22 m along its top, its ends falling away to the ground (OSM's
+             outline, about 34 x 21 m, is the base's foot), stairs on the city side; a brick wall about 1.4 m round its top;
+             the arch about 4 m wide and 5 m high; the two-storey 5 x 2 bay pavilion's lower eaves about 28 m across,
+             overhanging the base's ends; the ridge about 17 m up */
+          if (nm === '숭례문') { var stoneS = rgb('#b3ab9c'), capS = rgb('#9d9688'), brickS = rgb('#8e8c86'), brickSC = rgb('#6f6d68'), darkS = rgb('#1d1f22'), BHs = 6.5, TOPs = Math.min(11, hu - 2), hvS = hv;
+            rbox(trad, R, -TOPs, TOPs, -hvS, hvS, 0, BHs, stoneS); rbox(trad, R, -TOPs - .15, TOPs + .15, -hvS - .15, hvS + .15, BHs - .35, BHs, capS);
+            [-1, 1].forEach(function (sg) { var N = 12; for (var k = 0; k < N; k++) { var ua = TOPs + (hu - TOPs) * k / N, ub = TOPs + (hu - TOPs) * (k + 1) / N, yh = BHs * (1 - (k + .5) / N); rbox(trad, R, sg > 0 ? ua : -ub, sg > 0 ? ub : -ua, -hvS * .92, hvS * .92, 0, Math.max(.3, yh), stoneS); } });   /* the ends: stepped down to the foot */
+            [[-TOPs, TOPs, -hvS, -hvS + .45], [-TOPs, TOPs, hvS - .45, hvS], [-TOPs, -TOPs + .45, -hvS, hvS], [TOPs - .45, TOPs, -hvS, hvS]].forEach(function (w) { rbox(trad, R, w[0], w[1], w[2], w[3], BHs, BHs + 1.3, brickS); rbox(trad, R, w[0] - .05, w[1] + .05, w[2] - .05, w[3] + .05, BHs + 1.3, BHs + 1.45, brickSC); });
+            var awS = 2, ahS = 5; [-hvS - .05, hvS + .05].forEach(function (v) { rbox(trad, R, -awS, awS, v - .06, v + .06, 0, ahS - awS, darkS); for (var s5 = 0; s5 < 6; s5++) { var w5 = awS * Math.cos(s5 / 6 * Math.PI / 2); rbox(trad, R, -w5, w5, v - .06, v + .06, ahS - awS, ahS - awS + (s5 + 1) * awS / 6, darkS); } });
+            var y5 = hall(trad, R, 11.4, Math.min(5, hvS * .5), BHs, 3.6, { eave: 2.6, pitch: .3, wall: '#5e2a22', bays: [5, 2], roof: '#45474a' }); hall(trad, R, 10.4, Math.min(4.3, hvS * .43), y5 - 1.7, 3.4, { eave: 2.7, wall: '#6a3a2c', bays: [5, 2], roof: '#45474a' }); b.H = 17; return; }
           if (nm !== '광화문') { var bh2 = 6.2, aw = Math.min(2.6, hv * .35); rbox(trad, R, -hu, hu, -hv, hv, 0, bh2, rgb('#c9c2b4')); rbox(trad, R, -hu - .2, hu + .2, -hv - .2, hv + .2, bh2 - .5, bh2, rgb('#b5ad9e'));
             [-hv - .05, hv + .05].forEach(function (v) { rbox(trad, R, -aw, aw, v - .06, v + .06, 0, 5.2 - aw * .6, rgb('#1d1f22')); for (var s3 = 0; s3 < 5; s3++) { var w3 = aw * Math.cos(s3 / 5 * Math.PI / 2); rbox(trad, R, -w3, w3, v - .06, v + .06, 5.2 - aw * .6, 5.2 - aw * .6 + (s3 + 1) * aw * .12, rgb('#1d1f22')); } });
             var y3 = hall(trad, R, hu * .7, hv * .62, bh2, 4.4, { eave: 1.7, pitch: .32 }); hall(trad, R, hu * .62, hv * .52, y3 - 1.7, 3.6, { eave: 2 }); return; }
@@ -1148,6 +1160,10 @@ var gates = []; segs.forEach(function (s) { if (!s.r.ban) return; [[s.A, false],
       /* the landmarks: 롯데월드타워 its own lofted tower (its tiers and their wedge roofs left out); DDP's skin, smooth silver
          aluminium panels (Zaha Hadid, 2014), plain */
       D.blds.forEach(function (b) { var q = cen(b); GW_P.forEach(function (p) { if (Math.hypot(q[0] - (p[0] - X0), q[1] - (p[1] - Y0)) < 15) b.lmk = 'gwangan'; }); });   /* 광안대교's pylons */
+      /* the city gates are drawn whole from their outline (oneB): OSM's pieces of them - the pavilion as a building of two
+         or four levels, its roofs as building=roof - would stand inside as plain blocks with windows (숭례문's did) */
+      var gates0 = D.blds.filter(function (b) { return /^(광화문|숭례문|흥인지문)$/.test(b.nm || '') && b.p.length > 3; });
+      if (gates0.length) D.blds.forEach(function (b) { if (gates0.indexOf(b) >= 0 || b.nm) return; var x = 0, y = 0; b.p.forEach(function (p) { x += p[0]; y += p[1]; }); x /= b.p.length; y /= b.p.length; if (gates0.some(function (G) { return inPoly(x, y, G.p); })) b.skip = true; });
       var lt = [29845 - X0, 20885 - Y0], lfirst = null; D.blds.forEach(function (b) { if (!b.part) { if (b.nm === '동대문디자인플라자') { b.lmk = 'plain'; b.bc = b.bc || '#c6cacf'; b.rc = b.rc || '#c6cacf'; } return; } var q = b._c; if (Math.hypot(q[0] - lt[0], q[1] - lt[1]) > 64 || !((b.h || 0) >= 130 || b.k === 'roof')) return;
         if (!lfirst && b._a > 4000) { lfirst = b; b.lmk = 'lotte'; } else b.skip = 1; });
       if (lfirst) D.blds.forEach(function (b) { if (b !== lfirst && b.part && Math.hypot(b._c[0] - lt[0], b._c[1] - lt[1]) < 64 && ((b.h || 0) >= 130 || b.k === 'roof')) b.skip = 1; }); })();
@@ -1173,8 +1189,16 @@ var gates = []; segs.forEach(function (s) { if (!s.r.ban) return; [[s.A, false],
     RR.lodStats = function () { var tri = function (ms) { return ms.reduce(function (a, m) { return a + (m.visible && m.geometry.attributes.position ? m.geometry.attributes.position.count / 3 : 0); }, 0); }; var full = 0, simple = 0, nf = 0; cl.forEach(function (C) { if (C.det) { nf++; full += tri(C.det); } simple += tri(C.simple); }); return { cells: cl.length, fullCells: nf, fullTris: full | 0, simpleTris: simple | 0 }; };
     // walls: the palace's (granite below, ochre plaster, a tiled cap) near its halls, plain ones elsewhere
     var wg = new GB();
-    for (var _f0 = 0, _a0 = D.walls, _a0n = _a0.length; _f0 < _a0n; _f0++) { if (late()) yield; (function (w) { var mid = w[Math.floor(w.length / 2)], pal2 = tradAt.some(function (t) { return Math.hypot(t[0] - mid[0], t[1] - mid[1]) < 70; });
+    /* by the city gates (숭례문, 흥인지문): a wall that runs from the gate's base is the city wall (한양도성, restored at
+       숭례문 in 2013) - granite about 5 m high under a brick parapet with its merlons (the photographs); the others there
+       are the low stone walls round the gate's lawn, not a palace's plastered wall */
+    var cityG = D.blds.filter(function (b) { return /^(숭례문|흥인지문)$/.test(b.nm || ''); }).map(function (b) { var x = 0, y = 0; b.p.forEach(function (p) { x += p[0]; y += p[1]; }); return { p: b.p, c: [x / b.p.length, y / b.p.length] }; });
+    var nearGate = function (p, d) { return cityG.some(function (G) { if (Math.hypot(p[0] - G.c[0], p[1] - G.c[1]) > 90) return false; if (inPoly(p[0], p[1], G.p)) return true; for (var i = 0; i < G.p.length; i++) { var A = G.p[i], B = G.p[(i + 1) % G.p.length], dx = B[0] - A[0], dy = B[1] - A[1], l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p[0] - A[0]) * dx + (p[1] - A[1]) * dy) / l2)); if (Math.hypot(A[0] + dx * t - p[0], A[1] + dy * t - p[1]) < d) return true; } return false; }); };
+    var cwStone = rgb('#c4bdb0'), cwBrick = rgb('#8e8c86'), cwCap = rgb('#6f6d68');
+    for (var _f0 = 0, _a0 = D.walls, _a0n = _a0.length; _f0 < _a0n; _f0++) { if (late()) yield; (function (w) { var mid = w[Math.floor(w.length / 2)], byGate = cityG.length && nearGate(mid, 90), cityW = byGate && (nearGate(w[0], 3) || nearGate(w[w.length - 1], 3)), pal2 = !byGate && tradAt.some(function (t) { return Math.hypot(t[0] - mid[0], t[1] - mid[1]) < 70; });
       for (var i = 0; i < w.length - 1; i++) { var a = w[i], b2 = w[i + 1], L = Math.hypot(b2[0] - a[0], b2[1] - a[1]); if (L < .2) continue; var R = { cx: (a[0] + b2[0]) / 2, cy: (a[1] + b2[1]) / 2, ux: (b2[0] - a[0]) / L, uy: (b2[1] - a[1]) / L };
+        if (cityW) { rbox(wg, R, -L / 2 - .05, L / 2 + .05, -3, 3, 0, 5, cwStone); rbox(wg, R, -L / 2 - .05, L / 2 + .05, -3, -2.4, 5, 5.9, cwBrick); for (var m2 = .2; m2 < L - .5; m2 += 1.4) rbox(wg, R, -L / 2 + m2, -L / 2 + m2 + .9, -3, -2.4, 5.9, 6.5, cwBrick); rbox(wg, R, -L / 2 - .05, L / 2 + .05, -3.03, -2.37, 6.5, 6.6, cwCap); rbox(wg, R, -L / 2 - .05, L / 2 + .05, 2.5, 3, 5, 5.7, cwBrick); continue; }   /* the city wall: 6 m thick at the top, the parapet on the outer side */
+        if (byGate) { rbox(wg, R, -L / 2, L / 2, -.3, .3, 0, 1, cwStone); continue; }
         if (pal2) { rbox(wg, R, -L / 2, L / 2, -.5, .5, 0, 1.6, rgb('#b9b3a6')); rbox(wg, R, -L / 2, L / 2, -.45, .45, 1.6, 3.6, rgb('#c7a77f')); rbox(wg, R, -L / 2 - .1, L / 2 + .1, -.8, .8, 3.6, 4.0, rgb('#43484e')); rbox(wg, R, -L / 2, L / 2, -.2, .2, 4.0, 4.4, rgb('#2c3034')); }
         else rbox(wg, R, -L / 2, L / 2, -.15, .15, 0, 2, rgb('#b8b6ae')); } })(_a0[_f0], _f0); }
     scene.add(new THR.Mesh(wg.geo(), new THR.MeshLambertMaterial({ vertexColors: true })));
