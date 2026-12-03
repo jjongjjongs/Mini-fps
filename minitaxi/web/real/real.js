@@ -852,18 +852,87 @@ if (late()) yield;
     /* the buildings are raised near the taxi first (within 220 m, and every historic hall, which the palace walls below
        look for), so the region opens at once; the rest are raised a few at a time in the frames after, nearest first,
        and added to the scene a batch at a time (RR.bldStep, called from the frame loop) */
-    var oneB = function (b, k) {
+    /* ---------- OSM's 3-D buildings (Simple 3D Buildings) and the landmarks ----------
+       OSM draws its landmarks in parts (building:part) with their own heights, a min_height where a part starts off the
+       ground, roof shapes and colours: 국회의사당's dome (min 43 m, 18 m high, #95B5AE), N서울타워's shaft, observatory and
+       mast (236.7 m), 63빌딩's gold glass and sloping wings, 롯데월드타워's tiers. These were drawn as boxes from the ground,
+       the outline round the parts drawn too, and colour names ('gold') not read. Now: a part starts at its min_height;
+       dome, onion, pyramidal and skillion roofs are shaped; an outline whose parts fill it is left out; a slender part
+       of few corners (a colonnade's) is a round column; colours by name */
+    var NAMEDC = { gold: '#d6b25c', blue: '#8fadc9', white: '#f1f0ec', brown: '#8a5a3c', red: '#b0342a', grey: '#9a9a9a', gray: '#9a9a9a', black: '#2c2c2c', green: '#5f8f62', silver: '#c5c9cd', yellow: '#e3c94f', beige: '#ddd3bd', orange: '#d9822b' };
+    var colOf = function (s0) { return !s0 ? null : /^#[0-9a-f]{6}$/i.test(s0) ? s0 : /^#[0-9a-f]{3}$/i.test(s0) ? s0 : NAMEDC[String(s0).toLowerCase()] || null; };
+    /* a quad with its normal worked out and turned outward (away from (ox, oz) at the height oy) */
+    var qn = function (g, A, B, C, D, col, ox, oy, oz, uv) { var ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2], vx = C[0] - A[0], vy = C[1] - A[1], vz = C[2] - A[2], nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz) || 1;
+      var mx = (A[0] + C[0]) / 2 - ox, my = (A[1] + C[1]) / 2 - oy, mz = (A[2] + C[2]) / 2 - oz; if (nx * mx + ny * my + nz * mz < 0) { nx = -nx; ny = -ny; nz = -nz; } g.quad(A, B, C, D, col, [nx / l, ny / l, nz / l], uv); };
+    /* a roof shaped over a footprint (c, counter-clockwise), its eaves at y, rH high: a dome (a quarter circle in
+       section), an onion (swelling out a third, then drawn to a point), a pyramid, or a skillion (one slope, rising
+       towards (dx, dz)) */
+    var shapeRoof = function (g, c, y, rH, rs, col, dir) { var cx = 0, cz = 0; c.forEach(function (v) { cx += v.x; cz += v.y; }); cx /= c.length; cz /= c.length;
+      if (rs === 'skillion') { var d = dir || [1, 0], pr = c.map(function (v) { return v.x * d[0] + v.y * d[1]; }), lo = Math.min.apply(null, pr), hi = Math.max.apply(null, pr), Y = function (i) { return y + rH * (pr[i] - lo) / ((hi - lo) || 1); };
+        for (var i = 0; i < c.length; i++) { var j = (i + 1) % c.length; if (Y(i) - y < .05 && Y(j) - y < .05) continue; qn(g, [c[i].x, y, c[i].y], [c[j].x, y, c[j].y], [c[j].x, Y(j), c[j].y], [c[i].x, Y(i), c[i].y], col, cx, y, cz); }
+        THR.ShapeUtils.triangulateShape(c, []).forEach(function (t) { var a = c[t[0]], b = c[t[1]], e = c[t[2]]; g.tri([a.x, Y(t[0]), a.y], [b.x, Y(t[1]), b.y], [e.x, Y(t[2]), e.y], col, UP); }); return; }
+      var N = rs === 'pyramidal' || rs === 'cone' ? 1 : 8, prof = function (t) { if (rs === 'dome') return [Math.cos(t * Math.PI / 2), Math.sin(t * Math.PI / 2)]; if (rs === 'onion') return [t < .55 ? 1 + .35 * Math.sin(t / .55 * Math.PI * .5) * (1 - t / .55 * .3) : 1.25 * (1 - (t - .55) / .45), t]; return [1 - t, t]; };
+      for (var k = 0; k < N; k++) { var p0 = prof(k / N), p1 = prof((k + 1) / N);
+        for (var i2 = 0; i2 < c.length; i2++) { var a2 = c[i2], b2 = c[(i2 + 1) % c.length], P = function (v, p) { return [cx + (v.x - cx) * p[0], y + rH * p[1], cz + (v.y - cz) * p[0]]; };
+          qn(g, P(a2, p0), P(b2, p0), P(b2, p1), P(a2, p1), col, cx, y - rH, cz); } } };
+    var cyl = function (g, cx, cz, r, y0, y1, col, n) { n = n || 14; for (var i = 0; i < n; i++) { var a = i / n * 6.2832, b = (i + 1) / n * 6.2832; qn(g, [cx + Math.cos(a) * r, y0, cz + Math.sin(a) * r], [cx + Math.cos(b) * r, y0, cz + Math.sin(b) * r], [cx + Math.cos(b) * r, y1, cz + Math.sin(b) * r], [cx + Math.cos(a) * r, y1, cz + Math.sin(a) * r], col, cx, (y0 + y1) / 2, cz); } };
+    /* 롯데월드타워 (555 m, 123 floors; KPF): a slender cone with gently convex sides, a rounded square in plan, narrowing
+       from about 85 x 78 m at the foot to 23 m at 520 m (the widths of OSM's tiers: 64 m at 260 m, 36 m at 389 m), the
+       glass parting at the top into the open lantern (to 554.5 m), a pale seam up the middle of each face. The tiers'
+       boxes and their wedge-shaped roof pieces are left out for this */
+    var lotte = function (b, c) { var R = rect(c), Z = 520, top = 11.5, hu0 = R.hu, hv0 = R.hv, g = gs.glass, col = rgb('#a9bfd3'), seam = rgb('#e8e4d8'), N = 36, rings = [];
+      var half = function (z) { var t = Math.min(1, z / Z), k2 = 1 - Math.pow(t, 1.4); return [top + (hu0 - top) * k2, top + (hv0 - top) * k2]; };
+      var ring = function (z) { var h2 = half(Math.min(z, Z)), hu = h2[0], hv = h2[1], rr = Math.min(hu, hv) * .3, pts = [], corners = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
+        if (z > Z) { var sh = 1 - (z - Z) / (554.5 - Z) * .25; hu *= sh; hv *= sh; rr *= sh; }
+        corners.forEach(function (cn, ci) { var cu = cn[0] * (hu - rr), cv = cn[1] * (hv - rr), a0 = ci * Math.PI / 2; for (var j = 0; j < N / 4; j++) { var a = a0 + j / (N / 4 - 1) * Math.PI / 2, u = cu + Math.cos(a) * rr, v = cv + Math.sin(a) * rr; pts.push([R.cx + R.ux * u - R.uy * v, R.cy + R.uy * u + R.ux * v]); } }); return pts; };
+      var zs = []; for (var z = 0; z < 554.5; z += z < 60 ? 15 : 20) zs.push(z); zs.push(Z); zs.push(554.5); zs = zs.filter(function (v, i, a) { return a.indexOf(v) === i; }).sort(function (a, b2) { return a - b2; });
+      zs.forEach(function (z) { rings.push(ring(z)); });
+      for (var i = 0; i + 1 < zs.length; i++) { var A = rings[i], B = rings[i + 1], U = 0; for (var j = 0; j < A.length; j++) { var j2 = (j + 1) % A.length, L = Math.hypot(A[j2][0] - A[j][0], A[j2][1] - A[j][1]);
+          qn(g, [A[j][0], zs[i], A[j][1]], [A[j2][0], zs[i], A[j2][1]], [B[j2][0], zs[i + 1], B[j2][1]], [B[j][0], zs[i + 1], B[j][1]], zs[i] >= Z ? rgb('#c6d6e2') : col, R.cx, zs[i], R.cy, [U / 3.6, zs[i] / 4.2, (U + L) / 3.6, zs[i + 1] / 4.2]); U += L; }
+        if (zs[i] < Z) [0, 1, 2, 3].forEach(function (f) { var i8 = f * N / 4 + N / 4 - 1, i9 = (i8 + 1) % N, a = [(A[i8][0] + A[i9][0]) / 2, (A[i8][1] + A[i9][1]) / 2], bq = [(B[i8][0] + B[i9][0]) / 2, (B[i8][1] + B[i9][1]) / 2], o = .35;   /* the seam up the middle of each face */
+          rbox(rf, { cx: (a[0] + bq[0]) / 2, cy: (a[1] + bq[1]) / 2, ux: 1, uy: 0 }, -o, o, -o, o, zs[i], zs[i + 1], seam); }); }
+      var tr = rings[zs.indexOf(Z)]; THR.ShapeUtils.triangulateShape(tr.map(function (p) { return new THR.Vector2(p[0], p[1]); }), []).forEach(function (t) { rf.tri([tr[t[0]][0], Z, tr[t[0]][1]], [tr[t[1]][0], Z, tr[t[1]][1]], [tr[t[2]][0], Z, tr[t[2]][1]], rgb('#8c9aa6'), UP); });   /* the lantern is open: its floor at 520 m */
+      b.H = 554.5; };
+    /* a square tube from P to Q (3-D points), w half its width: a cable, a hanger, a strut */
+    var beam = function (g, P, Q, w, col) { var dx = Q[0] - P[0], dy = Q[1] - P[1], dz = Q[2] - P[2], l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l;
+      var ax = dz, ay = 0, az = -dx, al = Math.hypot(ax, az); if (al < .1) { ax = 1; az = 0; al = 1; } ax /= al; az /= al; var bx = dy * az - dz * ay, by = dz * ax - dx * az, bz = dx * ay - dy * ax;
+      var C = function (p, s1, s2) { return [p[0] + (ax * s1 + bx * s2) * w, p[1] + (ay * s1 + by * s2) * w, p[2] + (az * s1 + bz * s2) * w]; }, sq = [[1, 1], [-1, 1], [-1, -1], [1, -1]], mx = (P[0] + Q[0]) / 2, my = (P[1] + Q[1]) / 2, mz = (P[2] + Q[2]) / 2;
+      for (var i = 0; i < 4; i++) { var a = sq[i], b = sq[(i + 1) % 4], A = C(P, a[0], a[1]), B = C(P, b[0], b[1]), C2 = C(Q, b[0], b[1]), D2 = C(Q, a[0], a[1]), nx = (A[0] + C2[0]) / 2 - mx, ny = (A[1] + C2[1]) / 2 - my, nz = (A[2] + C2[2]) / 2 - mz; g.quad(A, B, C2, D2, col, [nx / w, ny / w, nz / w]); } };
+    /* 광안대교 (Busan, 2003): a suspension bridge of 200 + 500 + 200 m (Structurae), its two steel pylons 105 m tall
+       (OSM) - each an H of two legs and cross-beams - and on each side a main cable sagging between their tops nearly to
+       the deck and running down to the deck at the side spans' ends, hangers every 15 m. Where OSM has the pylons
+       (bridge:support=pylon) and the suspended span's ends (bridge:structure=suspension), in the map's metres */
+    var GW_P = [[208757, 282329], [208455, 282721]], GW_E = [[208866, 282156], [208320, 282866]], GW_TOP = 105, gwDone = false;
+    var gwangan = function (b, c) { var X0 = D.region ? D.region.X0 : 0, Y0 = D.region ? D.region.Y0 : 0, Rp = rect(c), steel = rgb('#d9dcdf'), cab = rgb('#c9ccd1');
+      var bx = GW_P[1][0] - GW_P[0][0], by = GW_P[1][1] - GW_P[0][1], bl = Math.hypot(bx, by); bx /= bl; by /= bl; var ux = -by, uy = bx, half = Math.max(10, Rp.hu - 1.2);   /* across the deck: the legs and the cables' planes */
+      var leg = function (cx, cy) { rbox(rf, { cx: cx, cy: cy, ux: bx, uy: by }, -2.2, 2.2, -1.6, 1.6, -3, GW_TOP, steel); };
+      leg(Rp.cx + ux * half, Rp.cy + uy * half); leg(Rp.cx - ux * half, Rp.cy - uy * half);
+      [GW_TOP - 2, 62, 24].forEach(function (yb) { rbox(rf, { cx: Rp.cx, cy: Rp.cy, ux: ux, uy: uy }, -half, half, -1.5, 1.5, yb - 3.2, yb, steel); });   /* the cross-beams: at the top, mid-way, under the deck */
+      if (gwDone) return; gwDone = true;
+      var Pl = GW_P.map(function (p) { return [p[0] - X0, p[1] - Y0]; }), El = GW_E.map(function (p) { return [p[0] - X0, p[1] - Y0]; }), lowY = 9;
+      [-1, 1].forEach(function (sd) { var off = function (p) { return [p[0] + ux * half * sd, p[1] + uy * half * sd]; }, A = off(Pl[0]), B = off(Pl[1]), N = 40, prev = null;
+        for (var i = 0; i <= N; i++) { var t = i / N, x = A[0] + (B[0] - A[0]) * t, z = A[1] + (B[1] - A[1]) * t, y = lowY + (GW_TOP - lowY) * Math.pow(2 * t - 1, 2), P = [x, y, z];   /* the main span: a parabola, as a cable carrying a deck hangs */
+          if (prev) beam(rf, prev, P, .45, cab); prev = P; }
+        for (var d = 15; d < bl - 10; d += 15) { var t2 = d / bl, x2 = A[0] + (B[0] - A[0]) * t2, z2 = A[1] + (B[1] - A[1]) * t2, y2 = lowY + (GW_TOP - lowY) * Math.pow(2 * t2 - 1, 2); beam(rf, [x2, y2, z2], [x2, 1.2, z2], .12, cab); }
+        [[0, 0], [1, 1]].forEach(function (pe) { var T = pe[0] ? B : A, Ea = off(El[pe[1]]), prv = [T[0], GW_TOP, T[1]], M = 12;   /* the side spans: from the pylon's top down to the deck at the span's end */
+          for (var j = 1; j <= M; j++) { var s2 = j / M, P2 = [T[0] + (Ea[0] - T[0]) * s2, 2 + (GW_TOP - 2) * Math.pow(1 - s2, 1.6), T[1] + (Ea[1] - T[1]) * s2]; beam(rf, prv, P2, .45, cab); prv = P2;
+            if (j < M) beam(rf, P2, [P2[0], 1.2, P2[2]], .12, cab); } }); }); };
+    var oneB = function (b, k) { if (b.skip) return; if (b.lmk === 'gwangan') { var cG = b.p.map(function (p) { return new THR.Vector2(p[0], p[1]); }); if (THR.ShapeUtils.isClockWise(cG)) cG.reverse(); gwangan(b, cG); b.H = GW_TOP; return; } if (b.lmk === 'lotte') { var cL = b.p.map(function (p) { return new THR.Vector2(p[0], p[1]); }); if (THR.ShapeUtils.isClockWise(cL)) cL.reverse(); lotte(b, cL); return; }
       var c = b.p.map(function (p) { return new THR.Vector2(p[0], p[1]); }); if (c.length < 3) return; if (THR.ShapeUtils.isClockWise(c)) c.reverse(); var area = Math.abs(THR.ShapeUtils.area(c)), nm = b.nm || '';
       /* building=roof: a canopy (a filling station's, a car park's) - a slab 5 m up on posts at its corners, open below */
       if (b.k === 'roof' && !(b.h > 9)) { b.H = 5; poly(trad, c.map(function (v) { return [v.x, v.y]; }), 5.4, rgb('#e9e9e6')); poly(trad, c.map(function (v) { return [v.x, v.y]; }).reverse(), 4.8, rgb('#d6d6d2')); for (var e0 = 0; e0 < c.length; e0++) { var A0 = c[e0], B0 = c[(e0 + 1) % c.length], L0 = Math.hypot(B0.x - A0.x, B0.y - A0.y); if (L0 < .3) continue; rbox(trad, { cx: (A0.x + B0.x) / 2, cy: (A0.y + B0.y) / 2, ux: (B0.x - A0.x) / L0, uy: (B0.y - A0.y) / L0 }, -L0 / 2, L0 / 2, -.05, .05, 4.8, 5.4, rgb('#9aa0a6')); if (L0 > 3) rbox(trad, { cx: A0.x, cy: A0.y, ux: 1, uy: 0 }, -.2, .2, -.2, .2, 0, 4.8, rgb('#d8d8d4')); } return; }
       var isTrad = (b.hi || /(문|전|각|루|당|재|헌|정|궁)$/.test(nm) && !(b.h > 25) && nearHist(c)) && !/(박물관|미술관|빌딩|센터|회관|청사)/.test(nm);
       if (isTrad || b.k === 'gatehouse') { var R = rect(c); tradAt.push([R.cx, R.cy]); var hu = R.hu, hv = R.hv;
         /* a ring or an L (the roofed corridors, 행각, round a courtyard): a narrow hall along each side instead of one roof */
-        if (area / (4 * hu * hv) < .62 && nm !== '광화문') { var mx = 0, my = 0; c.forEach(function (v) { mx += v.x; my += v.y; }); mx /= c.length; my /= c.length;
+        var GATE = nm === '광화문' || nm === '숭례문' || nm === '흥인지문';
+        if (area / (4 * hu * hv) < .62 && !GATE) { var mx = 0, my = 0; c.forEach(function (v) { mx += v.x; my += v.y; }); mx /= c.length; my /= c.length;
           for (var e = 0; e < c.length; e++) { var A = c[e], B = c[(e + 1) % c.length], L = Math.hypot(B.x - A.x, B.y - A.y); if (L < 5) continue; var ux = (B.x - A.x) / L, uy = (B.y - A.y) / L, nx = -uy, ny = ux; if ((mx - A.x) * nx + (my - A.y) * ny < 0) { nx = -nx; ny = -ny; }
             var dpt = Math.min(5.5, Math.max(2.5, hv * .5)), Rc = { cx: (A.x + B.x) / 2 + nx * dpt / 2, cy: (A.y + B.y) / 2 + ny * dpt / 2, ux: ux, uy: uy };
             rbox(trad, Rc, -L / 2, L / 2, -dpt / 2 - .3, dpt / 2 + .3, 0, .6, rgb('#c3bcae')); hall(trad, Rc, L / 2 - .2, dpt / 2 - .2, .6, 3.4, { eave: 1.2, pitch: .7 }); } return; }
-        if (nm === '광화문') {   // the granite base with three arches, then two storeys of gate tower
+        if (GATE) {   /* the granite base with its arches (광화문 three; 숭례문 and 흥인지문 one, 홍예), then two storeys of gate tower: 숭례문 a two-storey hipped (우진각) pavilion of 5 x 2 bays (정면 5칸 측면 2칸; Encyclopedia of Korean Culture) */
+          if (nm !== '광화문') { var bh2 = 6.2, aw = Math.min(2.6, hv * .35); rbox(trad, R, -hu, hu, -hv, hv, 0, bh2, rgb('#c9c2b4')); rbox(trad, R, -hu - .2, hu + .2, -hv - .2, hv + .2, bh2 - .5, bh2, rgb('#b5ad9e'));
+            [-hv - .05, hv + .05].forEach(function (v) { rbox(trad, R, -aw, aw, v - .06, v + .06, 0, 5.2 - aw * .6, rgb('#1d1f22')); for (var s3 = 0; s3 < 5; s3++) { var w3 = aw * Math.cos(s3 / 5 * Math.PI / 2); rbox(trad, R, -w3, w3, v - .06, v + .06, 5.2 - aw * .6, 5.2 - aw * .6 + (s3 + 1) * aw * .12, rgb('#1d1f22')); } });
+            var y3 = hall(trad, R, hu * .7, hv * .62, bh2, 4.4, { eave: 1.7, pitch: .32 }); hall(trad, R, hu * .62, hv * .52, y3 - 1.7, 3.6, { eave: 2 }); return; }
           var bh = 7.2; rbox(trad, R, -hu, hu, -hv, hv, 0, bh, rgb('#c9c2b4')); rbox(trad, R, -hu - .2, hu + .2, -hv - .2, hv + .2, bh - .5, bh, rgb('#b5ad9e'));
           [[-0, 2.9, 5.6], [-hu * .55, 2.3, 5.0], [hu * .55, 2.3, 5.0]].forEach(function (ar) { [-hv - .05, hv + .05].forEach(function (v) { rbox(trad, R, ar[0] - ar[1], ar[0] + ar[1], v - .06, v + .06, 0, ar[2] - ar[1] * .6, rgb('#1d1f22')); for (var s2 = 0; s2 < 5; s2++) { var w2 = ar[1] * Math.cos(s2 / 5 * Math.PI / 2); rbox(trad, R, ar[0] - w2, ar[0] + w2, v - .06, v + .06, ar[2] - ar[1] * .6, ar[2] - ar[1] * .6 + (s2 + 1) * ar[1] * .12, rgb('#1d1f22')); } }); });
           var y1 = hall(trad, R, hu * .62, hv * .62, bh, 4.2, { eave: 1.6, pitch: .35 }); hall(trad, R, hu * .5, hv * .5, y1 - 1.6, 3.4, { eave: 1.8 }); return; }
@@ -884,9 +953,17 @@ if (late()) yield;
         if (gate) [-hv - .02, hv + .02].forEach(function (v) { rbox(trad, R, -1.5, 1.5, v - .05, v + .05, .7, 4.3, rgb('#5b2a20')); }); return; }
       // a modern building
       var lv = parseFloat(b.lv) || 0, h = b.h || (lv ? lv * 3.3 : guessH(b.k, nm, area, k)); b.H = h;
+      var y0 = Math.max(0, parseFloat(b.mh) || 0); if (y0 >= h - .3) y0 = 0;   /* a part that starts off the ground (min_height) */
+      var rs3 = b.rs, shaped = rs3 === 'dome' || rs3 === 'onion' || rs3 === 'pyramidal' || rs3 === 'cone' || (rs3 === 'skillion' && b.sk), rH = 0;
+      if (shaped) { var Rq = rect(c); rH = parseFloat(b.rh) || (rs3 === 'skillion' ? h - y0 : rs3 === 'dome' ? Rq.hv : Rq.hv * 1.3); rH = Math.max(.3, Math.min(rH, h - y0)); }
+      var wt = h - rH, rCol = rgb(colOf(b.rc) || colOf(b.bc) || '#9aa0a6');
       var aptN = b.k === 'apartments' || b.k === 'residential' || /\d+동$|아파트/.test(nm), rh9 = (k * 2246822519) >>> 0;
-      var kind = /세종문화회관/.test(nm) ? 'stone' : aptN ? 'apt' : b.k === 'church' || b.bm === 'brick' ? 'brick' : (h > 45 && rh9 % 10 < 7) || (b.k === 'office' && h > 25 && rh9 % 10 < 6) ? 'glass' : 'office';   /* not every tower is glass: Seoul has as many stone and tile-clad ones */
-      var pal = PAL[kind] || PAL.office, col = b.bc && /^#/.test(b.bc) ? b.bc : nm === '교보생명빌딩' ? '#5d4b3d' : /정부서울청사/.test(nm) ? '#eeeeea' : kind === 'stone' ? '#e8e2d4' : pal[k % pal.length]; col = rgb(col);
+      var kind = /세종문화회관/.test(nm) || b.lmk === 'plain' ? 'stone' : b.bm === 'glass' && !aptN ? 'glass' : aptN ? 'apt' : b.k === 'church' || b.bm === 'brick' ? 'brick' : (h > 45 && rh9 % 10 < 7) || (b.k === 'office' && h > 25 && rh9 % 10 < 6) ? 'glass' : 'office';   /* not every tower is glass: Seoul has as many stone and tile-clad ones */
+      var pal = PAL[kind] || PAL.office, col = colOf(b.bc) ? colOf(b.bc) : nm === '교보생명빌딩' ? '#5d4b3d' : /정부서울청사/.test(nm) ? '#eeeeea' : kind === 'stone' ? '#e8e2d4' : pal[k % pal.length]; col = rgb(col);
+      if (b.part && area < 40 && h > 8 && c.length <= 6) { var mx5 = 0, mz5 = 0; c.forEach(function (v) { mx5 += v.x; mz5 += v.y; }); cyl(rf, mx5 / c.length, mz5 / c.length, Math.sqrt(area / Math.PI), y0, h, col); return; }   /* a column of a colonnade (국회의사당's 24) */
+      if (y0 > 0 || shaped) { if (wt - y0 > .2) for (var s5 = 0; s5 < c.length; s5++) wallq(gs[kind], c[s5], c[(s5 + 1) % c.length], y0, wt, col, 3.6, 3.3);
+        if (shaped) shapeRoof(rf, c, wt, rH, rs3, rCol, b.sk); else poly(rf, c.map(function (v) { return [v.x, v.y]; }), wt, rCol);
+        if (y0 > 0) poly(rf, c.map(function (v) { return [v.x, v.y]; }).reverse(), y0, col); return; }   /* a part off the ground, or with a shaped roof: its walls, its roof, its underside */
       if (SIMPLE && kind !== 'stone') { for (var s2 = 0; s2 < c.length; s2++) wallq(gs[kind], c[s2], c[(s2 + 1) % c.length], 0, h, col, 3.6, 3.3); var rs = (k * 2654435761) >>> 0; poly(rf, c.map(function (v) { return [v.x, v.y]; }), h, rgb(kind === 'glass' ? '#8c949b' : h < 20 && rs % 10 < 6 ? (rs % 3 ? '#3f8a70' : '#4b967b') : '#a4a9ad')); return; }   /* far away: the walls and the roof only */
       var shopG = (kind === 'office' || kind === 'brick' || (kind === 'apt' && b.k !== 'apartments')) && h >= 6 && h < 60 && area < 4000, gH = shopG ? 4 : 0;   /* shops along the ground floor, as on nearly every street of offices here */
       for (var i2 = 0; i2 < c.length; i2++) { var a = c[i2], d = c[(i2 + 1) % c.length]; if (gH) wallq(gs.shop, a, d, 0, gH, [1, 1, 1], 4, 4); wallq(gs[kind], a, d, gH, h, col, kind === 'stone' ? 2.4 : 3.6, kind === 'stone' ? h : 3.3); }
@@ -917,9 +994,24 @@ if (late()) yield;
        shadow, about a third of the triangles. A cell within 230 m of the taxi gets its full buildings, made a few
        milliseconds a frame, and its simple ones are hidden; one beyond 330 m goes back to simple (the full ones freed). The
        historic halls, canopies and the like are always full. */
+    (function () { var X0 = D.region ? D.region.X0 : 0, Y0 = D.region ? D.region.Y0 : 0, cen = function (b) { var x = 0, y = 0; b.p.forEach(function (p) { x += p[0]; y += p[1]; }); return [x / b.p.length, y / b.p.length]; };
+      /* an outline whose building:parts fill at least half of it is not drawn: the parts are the building */
+      var PG = {}, parts = D.blds.filter(function (b) { return b.part; }); parts.forEach(function (b) { var q = cen(b); b._c = q; b._a = Math.abs(ringArea(b.p)); var key = Math.floor(q[0] / 50) + ',' + Math.floor(q[1] / 50); (PG[key] = PG[key] || []).push(b); });
+      if (parts.length) D.blds.forEach(function (b) { if (b.part || b.p.length < 3) return; var xs = b.p.map(function (p) { return p[0]; }), ys = b.p.map(function (p) { return p[1]; }), a = Math.abs(ringArea(b.p)), got = 0;
+        for (var gx = Math.floor(Math.min.apply(null, xs) / 50); gx <= Math.floor(Math.max.apply(null, xs) / 50); gx++) for (var gy = Math.floor(Math.min.apply(null, ys) / 50); gy <= Math.floor(Math.max.apply(null, ys) / 50); gy++) (PG[gx + ',' + gy] || []).forEach(function (q) { if (inPoly(q._c[0], q._c[1], b.p)) got = Math.max(got, q._a); });
+        if (got >= a * .5) b.skip = 1; });
+      /* a skillion with no direction in the data rises towards the tallest part near it (63빌딩's wings lean on the tower) */
+      parts.forEach(function (b) { if (b.rs !== 'skillion' || b.k === 'roof') return; var best = null; parts.forEach(function (o) { if (o === b || !(o.h > b.h)) return; var d = Math.hypot(o._c[0] - b._c[0], o._c[1] - b._c[1]); if (d < 80 && (!best || o.h > best.h)) best = o; });
+        if (best) { var dx = best._c[0] - b._c[0], dy = best._c[1] - b._c[1], l = Math.hypot(dx, dy) || 1; b.sk = [dx / l, dy / l]; } });
+      /* the landmarks: 롯데월드타워 its own lofted tower (its tiers and their wedge roofs left out); DDP's skin, smooth silver
+         aluminium panels (Zaha Hadid, 2014), plain */
+      D.blds.forEach(function (b) { var q = cen(b); GW_P.forEach(function (p) { if (Math.hypot(q[0] - (p[0] - X0), q[1] - (p[1] - Y0)) < 15) b.lmk = 'gwangan'; }); });   /* 광안대교's pylons */
+      var lt = [29845 - X0, 20885 - Y0], lfirst = null; D.blds.forEach(function (b) { if (!b.part) { if (b.nm === '동대문디자인플라자') { b.lmk = 'plain'; b.bc = b.bc || '#c6cacf'; b.rc = b.rc || '#c6cacf'; } return; } var q = b._c; if (Math.hypot(q[0] - lt[0], q[1] - lt[1]) > 64 || !((b.h || 0) >= 130 || b.k === 'roof')) return;
+        if (!lfirst && b._a > 4000) { lfirst = b; b.lmk = 'lotte'; } else b.skip = 1; });
+      if (lfirst) D.blds.forEach(function (b) { if (b !== lfirst && b.part && Math.hypot(b._c[0] - lt[0], b._c[1] - lt[1]) < 64 && ((b.h || 0) >= 130 || b.k === 'roof')) b.skip = 1; }); })();
     var st0 = START0 ? [START0.x, START0.y] : [D.w / 2, D.h / 2], always = [], CS = 100, cells = {}, cl = [];
     for (var _f30 = 0, _a30 = D.blds, _a30n = _a30.length; _f30 < _a30n; _f30++) { if (late()) yield; (function (b, k) { if (b.H == null) { var lv = parseFloat(b.lv) || 0; b.H = b.k === 'roof' && !(b.h > 9) ? 5 : b.h || (lv ? lv * 3.3 : guessH(b.k, b.nm || '', Math.abs(ringArea(b.p)), k)); }   /* heights now: the signs below go on buildings by height */
-      if (b.hi || /(문|전|각|루|당|재|헌|정|궁)$/.test(b.nm || '') || b.k === 'gatehouse' || b.k === 'roof' || /세종문화회관/.test(b.nm || '')) { always.push(k); return; }
+      if (b.skip) return; if (b.lmk || (b.h || 0) > 120 || b.hi || /(문|전|각|루|당|재|헌|정|궁)$/.test(b.nm || '') || b.k === 'gatehouse' || b.k === 'roof' || /세종문화회관/.test(b.nm || '')) { always.push(k); return; }   /* the tall ones too: seen from all over the region */
       var p = b.p[0], key = Math.floor(p[0] / CS) + ',' + Math.floor(p[1] / CS), C = cells[key]; if (!C) { C = cells[key] = { cx: (Math.floor(p[0] / CS) + .5) * CS, cy: (Math.floor(p[1] / CS) + .5) * CS, ks: [], simple: [], det: null, prog: -1, part: [] }; cl.push(C); } C.ks.push(k); })(_a30[_f30], _f30); }
     setNew(); for (var ai = 0; ai < always.length; ai++) { if (late()) yield; oneB(D.blds[always[ai]], always[ai]); } if (late()) yield; flush();
     var dist = function (C, x, y) { return Math.max(0, Math.hypot(C.cx - x, C.cy - y) - CS * .7); }, IN = RR.lodOff ? 1e9 : 230, OUT = RR.lodOff ? 2e9 : 330;   /* lodOff: tests, all full */
