@@ -1179,9 +1179,19 @@ var gates = []; segs.forEach(function (s) { if (!s.r.ban) return; [[s.A, false],
         };
     var aoTex = (function () { var c = document.createElement('canvas'); c.width = 4; c.height = 64; var x = c.getContext('2d'), gr = x.createLinearGradient(0, 0, 0, 64); gr.addColorStop(0, 'rgba(0,0,0,.42)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 4, 64); return new THR.CanvasTexture(c); })();
     var aoMat = new THR.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false, side: THR.DoubleSide }), facM = {}, plainM = new THR.MeshLambertMaterial({ vertexColors: true, side: THR.DoubleSide });
-    /* a building stands on the lowest of the land under its corners (its uphill side into the slope, as a building on
-       a hillside is built), all of it lifted as one */
-    var oneB = function (b, k) { if (b.zb == null) { var lo = 1e9; b.p.forEach(function (p) { lo = Math.min(lo, TH(p[0], p[1])); }); b.zb = lo < 1e8 ? lo : 0; } GBLIFT = b.zb; try { oneB0(b, k); } finally { GBLIFT = 0; } };
+    /* a building on a slope stands as one on a hillside is built: on a level platform. Its floor is at the land on its
+       uphill side, less a half-basement there (up to 3 m, and no more than 30% of its height) - so no building is buried
+       in the hill; on its downhill side the platform's retaining wall (축대) of granite or concrete makes up the
+       difference, down into the land. The land under it is sampled at its corners and every 6 m inside */
+    var plinthC = rgb('#a39d90'), plinthT = rgb('#8f897d');
+    var inPb = function (x, y, p) { var o = false; for (var i = 0, j = p.length - 1; i < p.length; j = i++) { var a = p[i], c = p[j]; if ((a[1] > y) !== (c[1] > y) && x < (c[0] - a[0]) * (y - a[1]) / (c[1] - a[1]) + a[0]) o = !o; } return o; };
+    var oneB = function (b, k) { if (b.zb == null) { var lo = 1e9, hi = -1e9, x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; b.p.forEach(function (p) { var h = TH(p[0], p[1]); lo = Math.min(lo, h); hi = Math.max(hi, h); x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); });
+        if (x1 - x0 < 400 && y1 - y0 < 400) for (var gx = x0 + 3; gx < x1; gx += 6) for (var gy = y0 + 3; gy < y1; gy += 6) if (inPb(gx, gy, b.p)) hi = Math.max(hi, TH(gx, gy));
+        var Hb = b.H || b.h || (b.lv ? b.lv * 3.3 : 6.6), allow = Math.min(3, Hb * .3); b.zb = lo < 1e8 ? Math.max(lo, hi - allow) : 0; b.zlo = lo < 1e8 ? lo : 0; }
+      GBLIFT = b.zb; try { oneB0(b, k); } finally { GBLIFT = 0; }
+      if (b.zb > b.zlo + .3 && !b.skip && b.p.length > 2) for (var i = 0; i < b.p.length; i++) { var A = b.p[i], B = b.p[(i + 1) % b.p.length], L = Math.hypot(B[0] - A[0], B[1] - A[1]); if (L < .1) continue;   /* the retaining wall round its foot, from below the land up to its floor */
+        var ya = TH(A[0], A[1]) - .4, yb = TH(B[0], B[1]) - .4; if (ya >= b.zb && yb >= b.zb) continue; var nx = (B[1] - A[1]) / L, ny = -(B[0] - A[0]) / L;
+        trad.quad([A[0], Math.min(ya, b.zb), A[1]], [B[0], Math.min(yb, b.zb), B[1]], [B[0], b.zb, B[1]], [A[0], b.zb, A[1]], plinthC, [nx, 0, ny]); trad.quad([A[0], b.zb, A[1]], [B[0], b.zb, B[1]], [B[0], Math.min(yb, b.zb), B[1]], [A[0], Math.min(ya, b.zb), A[1]], plinthC, [-nx, 0, -ny]); } };
     var setNew = function () { gs = {}; Object.keys(TEX).forEach(function (k) { gs[k] = new GB(); }); rf = new GB(); trad = new GB(); aog = new GB(); }, SIMPLE = false;
     var flush = function (out) { var add = function (m) { scene.add(m); if (out) out.push(m); }; if (aog.p.length) { var aoM = new THR.Mesh(aog.geo(), aoMat); aoM.renderOrder = 1; add(aoM); }
       Object.keys(gs).forEach(function (k) { if (!gs[k].p.length) return; if (!facM[k]) { var fs2 = facadeSet(k); facM[k] = new THR.MeshLambertMaterial({ vertexColors: true, map: fs2.map, emissiveMap: fs2.em, emissive: 0xffffff, emissiveIntensity: nightMats[0] ? nightMats[0].emissiveIntensity : 0, side: THR.DoubleSide }); nightMats.push(facM[k]); } var bm2 = new THR.Mesh(gs[k].geo(), facM[k]); bm2.castShadow = bm2.receiveShadow = true; add(bm2); });
