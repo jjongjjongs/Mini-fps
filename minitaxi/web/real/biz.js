@@ -172,9 +172,9 @@ window.RR = window.RR || {};
     bx(.12, .6, .14, -.31, 1.05, 0, sh); f.arm = bx(.12, .6, .14, .33, 1.62, 0, sh);   /* the right arm up: hailing */
     var mk = new THR.Mesh(new THR.OctahedronGeometry(.32), new THR.MeshBasicMaterial({ color: 0xffd23a })); mk.position.y = 2.6; o.add(mk); f.mk = mk;
     var pl = new THR.Mesh(new THR.CylinderGeometry(.45, .45, 16, 10, 1, true), new THR.MeshBasicMaterial({ color: 0xffc81e, transparent: true, opacity: .35, depthWrite: false, side: THR.DoubleSide, blending: THR.AdditiveBlending })); pl.position.y = 8; o.add(pl);   /* a yellow pillar of light over somebody hailing, seen over the street trees */
-    o.position.set(f.x, 0, f.y); o.rotation.y = Math.atan2(f.fx, f.fy); RR.scene().add(o); f.o = o; }
+    o.position.set(f.x, RR.TH ? RR.TH(f.x, f.y) : 0, f.y); o.rotation.y = Math.atan2(f.fx, f.fy); RR.scene().add(o); f.o = o; }
   function destMark(p) { if (destM) { RR.scene().remove(destM); destM = null; } if (!p) return; destM = new THR.Mesh(new THR.CylinderGeometry(2.2, 2.2, 40, 18, 1, true), new THR.MeshBasicMaterial({ color: 0xff3a2a, transparent: true, opacity: .35, depthWrite: false, side: THR.DoubleSide, blending: THR.AdditiveBlending }));
-    destM.position.set(p.x, 20, p.y); RR.scene().add(destM); }
+    destM.position.set(p.x, 20 + (RR.TH ? RR.TH(p.x, p.y) : 0), p.y); RR.scene().add(destM); }
 
   // ---------- passengers ----------
   function clearFares() { fares.forEach(function (f) { if (f.o) RR.scene().remove(f.o); }); fares = []; }
@@ -182,13 +182,13 @@ window.RR = window.RR || {};
   var taxiOK = function (x, y) { return !window.REGION || !REGION.taxiOK || REGION.taxiOK(x, y); };
   function spawnFare() { var t = RR.taxi;
     for (var tries = 0; tries < 40; tries++) { var a = Math.random() * 6.283, r = 80 + Math.random() * 270, q = nearLane(t.x + Math.cos(a) * r, t.y + Math.sin(a) * r, null, null, 40); if (!q) continue; var L = q.L, k = L.seg.r.k;
-      if (L.i !== L.n - 1 || /motorway|trunk|_link/.test(k) || L.seg.r.tn || L.seg.r.ban || q.z > .3 || (RR.riverAt && RR.riverAt(q.x, q.y))) continue; if (q.s < 15 || q.s > L.len - 15) continue;
+      if (L.i !== L.n - 1 || /motorway|trunk|_link/.test(k) || L.seg.r.tn || L.seg.r.ban || q.z - (RR.TH ? RR.TH(q.x, q.y) : 0) > .3 || (RR.riverAt && RR.riverAt(q.x, q.y))) continue; if (q.s < 15 || q.s > L.len - 15) continue;
       var e = RR.LW / 2 + 1.1, x = q.x - q.hy * e, y = q.y + q.hx * e; if (RR.ground(x, y) !== 255 || !taxiOK(x, y)) continue; if (fares.some(function (o) { return Math.hypot(o.x - x, o.y - y) < 60; })) continue;
       var f = { x: x, y: y, fx: q.hy, fy: -q.hx, L: L, s: q.s, t: 0 }; person(f); fares.push(f); return; } }
   function pickDest(from) { var D = RR.D, c = (D.pois || []).filter(function (p) { if (!p.nm) return false; var d = Math.hypot(p.x - from.x, p.y - from.y); return d > 500 && d < 1700; });
     for (var tries = 0; tries < 30; tries++) { var nm = null, x, y; if (c.length && Math.random() < .8) { var p = c[Math.floor(Math.random() * c.length)]; x = p.x; y = p.y; nm = p.nm; } else { var a = Math.random() * 6.283, r = 500 + Math.random() * 1100; x = from.x + Math.cos(a) * r; y = from.y + Math.sin(a) * r; }
       var up = RR.namsan && RR.mode !== 'drive' && Math.hypot(x - RR.namsan[0], y - RR.namsan[1]) < 450, q = up ? entrance(x, y) : nearLane(x, y, null, null, 45); if (up && q) { nm = 'N서울타워'; return { x: q.x - q.hy * (RR.LW / 2 + 1.1), y: q.y + q.hx * (RR.LW / 2 + 1.1), lx: q.x, ly: q.y, nm: nm, q: q, gate: true }; }   /* the top of 남산: its roads are closed, so the barrier */
-      if (!q || q.L.i !== q.L.n - 1 || /motorway|_link/.test(q.L.seg.r.k) || q.L.seg.r.tn || q.z > .3 || !taxiOK(q.x, q.y)) continue; var rd = q.L.seg.r.nm;
+      if (!q || q.L.i !== q.L.n - 1 || /motorway|_link/.test(q.L.seg.r.k) || q.L.seg.r.tn || q.z - (RR.TH ? RR.TH(q.x, q.y) : 0) > .3 || !taxiOK(q.x, q.y)) continue; var rd = q.L.seg.r.nm;
       var gate = null; if (q.L.seg.r.ban && RR.mode !== 'drive') { gate = entrance(q.x, q.y); if (!gate) continue; nm = RR.namsan && Math.hypot(x - RR.namsan[0], y - RR.namsan[1]) < 450 ? 'N서울타워' : nm; q = gate; }   /* up 남산: let off at the barrier */
       var e = RR.LW / 2 + 1.1; return { x: q.x - q.hy * e, y: q.y + q.hx * e, lx: q.x, ly: q.y, nm: nm || (rd ? rd + ' 근처' : '저기 길가'), q: q, gate: !!gate }; } return null; }
   /* where a passenger for the top of 남산 gets out: on the open road just short of the barrier nearest the place */

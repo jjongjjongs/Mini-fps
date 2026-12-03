@@ -48,7 +48,7 @@
     if (m > .12 && !RR.paused) { var sp = (m > 1.1 ? WALK * 2 : WALK * Math.min(1, m)) * dt, fx = Math.sin(W.yaw), fy = -Math.cos(W.yaw), mx = (fx * -jy2 + -fy * jx) / Math.max(1, Math.hypot(jx, jy2)), my = (fy * -jy2 + fx * jx) / Math.max(1, Math.hypot(jx, jy2)), nx = W.x + mx * sp, ny = W.y + my * sp;
       if (free(nx, ny)) { W.x = nx; W.y = ny; } else if (free(nx, W.y)) W.x = nx; else if (free(W.x, ny)) W.y = ny;   /* along a wall, not stuck on it */
       var ph0 = W.ph; W.ph += sp * Math.PI / (m > 1.1 ? .9 : .7); if (Math.floor(ph0 / Math.PI) !== Math.floor(W.ph / Math.PI)) RR.sound && RR.sound('step', m > 1.1 ? 1 : .7); }   /* a step every 0.7 m (the usual stride, 0.9 m running): a footfall each */
-    var e = EYE + Math.abs(Math.sin(W.ph)) * .03 - .015, cp = Math.cos(W.pitch);
+    var e = EYE + (RR.TH ? RR.TH(W.x, W.y) : 0) + Math.abs(Math.sin(W.ph)) * .03 - .015, cp = Math.cos(W.pitch);
     RR.freeCam([W.x, e, W.y], [W.x + Math.sin(W.yaw) * cp * 10, e + Math.sin(W.pitch) * 10, W.y - Math.cos(W.yaw) * cp * 10]);
     var near = Math.hypot(W.x - t.x, W.y - t.y) < 3.5; b.hidden = !near; b.textContent = '승차'; }
   RR.walk = { out: getOut, in: getIn, state: function () { return W; }, move: function (x, y) { joy.x = x; joy.y = y; }, turn: function (dy, dp) { if (W) { W.yaw += dy; W.pitch += dp || 0; } } };   // (tests)

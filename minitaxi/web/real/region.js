@@ -42,7 +42,7 @@
   /* the coast (tools/korea_coast.py, coastg.json: OSM's coastline as rings of land, to 3 m), for the sea: wanted before the first region */
   var COASTP = null; function coast() { if (!COASTP) COASTP = getJ('seoul/coastg.json').then(function (t) { var d = JSON.parse(t); var dec = function (e) { var x = e[1], y = e[2], P = [[x, y]], b = [x, y, x, y]; for (var i = 3; i + 1 < e.length; i += 2) { x += e[i]; y += e[i + 1]; P.push([x, y]); if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; } return { p: P, b: b }; }; RG.coast = d.ga.map(dec); RG.beach = (d.be || []).map(dec); }).catch(function () { RG.coast = null; }); return COASTP; }
   function tilesOf(ra) {
-    return Promise.all(ra.want.map(function (t) { return getTile(t[0], t[1]); }).concat([coast()])).then(function (tl) { tl = tl.slice(0, ra.want.length); tl = tl.filter(Boolean); if (!tl.length) throw new Error('구역 데이터 없음');
+    return Promise.all(ra.want.map(function (t) { return getTile(t[0], t[1]); }).concat([coast()])).then(function (tl) { tl = tl.slice(0, ra.want.length); tl.forEach(function (t, i) { if (t) t.__t = ra.want[i]; }); tl = tl.filter(Boolean);   /* (each tile knows where it is: its heights go into the region's grid) */ if (!tl.length) throw new Error('구역 데이터 없음');
       /* a big river is kept once, in w/<id>.json.gz; fetch each the region's tiles name */
       var ids = {}; tl.forEach(function (t) { ['water', 'islands'].forEach(function (k) { (t[k] || []).forEach(function (it) { if (it.f) ids[it.id] = 1; }); }); });
       (window.TM = window.TM || []).push(['tiles got', performance.now()]); var ks = Object.keys(ids), big = {};
@@ -98,6 +98,12 @@
         /* and 1.5 km round the region, so the sea runs on to the horizon: the land there, cut to the four strips round the box (real.js lays it over a sea plane) */
         var E = 1500, strips = [[-E, -E, Wr + E, 0], [-E, Hr, Wr + E, Hr + E], [-E, 0, 0, Hr], [Wr, 0, Wr + E, Hr]], clipTo = function (r, bx) { var out = r; [[1, 0, bx[0]], [-1, 0, -bx[2]], [0, 1, bx[1]], [0, -1, -bx[3]]].forEach(function (Q) { if (!out.length) return; var inp = out; out = []; for (var i = 0; i < inp.length; i++) { var A = inp[i], B = inp[(i + 1) % inp.length], da = A[0] * Q[0] + A[1] * Q[1] - Q[2], db = B[0] * Q[0] + B[1] * Q[1] - Q[2]; if (da >= 0) out.push(A); if ((da >= 0) !== (db >= 0)) { var t = da / (da - db); out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); } } }); return out; };
         D.farLand = []; RG.coast.forEach(function (L) { var b = L.b; if (b[2] < X0 - E || b[0] > X1 + E || b[3] < Y0 - E || b[1] > Y1 + E) return; var P = null; strips.forEach(function (bx) { if (b[2] < X0 + bx[0] || b[0] > X0 + bx[2] || b[3] < Y0 + bx[1] || b[1] > Y0 + bx[3]) return; P = P || L.p.map(sh); var c = clipTo(P, bx); if (c.length > 2) D.farLand.push(c); }); }); } }
+    /* the lie of the land (tools/korea_dem.py: each tile's heights above sea level every 50 m, in decimetres, as steps):
+       one grid over the region, the tiles' shared edges once; where a tile has none (the sea), 0 */
+    var TST = 50, TN = Math.round(RG.T / TST), TG = Math.round(Wr / TST) + 1, TZ = new Float32Array(TG * TG), tHave = 0;
+    tl.forEach(function (t) { var z = t.z; if (!z || !t.__t) return; var n = z[0], gx0 = (t.__t[0] * RG.T - X0) / TST, gy0 = (t.__t[1] * RG.T - Y0) / TST, v = z[1];
+      for (var k = 0; k < n * n; k++) { if (k) v += z[k + 1]; var gx = gx0 + k % n, gy = gy0 + Math.floor(k / n); if (gx >= 0 && gy >= 0 && gx < TG && gy < TG) TZ[gy * TG + gx] = v / 10; } tHave++; });
+    D.ter = tHave ? { st: TST, n: TG, z: TZ } : null;
     // the roads: whole ways from the tiles, cut to the parts inside the region (as osm2game.py cut them to its box)
     var idx = {}, inside = function (p) { return p[0] >= X0 - 2 && p[0] <= X0 + Wr + 2 && p[1] >= Y0 - 2 && p[1] <= Y0 + Hr + 2; }, ix = function (id) { if (idx[id] == null) { idx[id] = D.pts.length; D.pts.push(sh(nodes[id])); } return idx[id]; };
     Object.keys(ways).forEach(function (id) { var w = ways[id], run = [];
