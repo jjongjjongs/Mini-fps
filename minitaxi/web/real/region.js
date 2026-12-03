@@ -96,7 +96,7 @@
     /* the sea: where the region is off the coast, the whole region is water and the land on it its islands (real.js sinks
        water wider than 30 m below the street with banks, as the Han: the sea marked to stand 3 m down). Only where some of
        the region is off the coast; a region with no coast in it is sea only if its middle is off the land */
-    D.tunnels = (RG.tunnels || []).filter(function (t) { return Math.max(t[2], t[4]) > X0 - 300 && Math.min(t[2], t[4]) < X0 + Wr + 300 && Math.max(t[3], t[5]) > Y0 - 300 && Math.min(t[3], t[5]) < Y0 + Hr + 300; }).map(function (t) { return { nm: t[0], ud: t[1], a: [t[2] - X0, t[3] - Y0], b: [t[4] - X0, t[5] - Y0], len: t[6], w: t[7], sw: t[8], h: t[9], ln: t[10], dir: t[11] }; });   /* the tunnels near the region, its metres */
+    D.tunnels = (RG.tunnels || []).filter(function (t) { var m = Math.max(300, Math.min(2000, t[6])); return Math.max(t[2], t[4]) > X0 - m && Math.min(t[2], t[4]) < X0 + Wr + m && Math.max(t[3], t[5]) > Y0 - m && Math.min(t[3], t[5]) < Y0 + Hr + m; }).map(function (t) { return { nm: t[0], ud: t[1], a: [t[2] - X0, t[3] - Y0], b: [t[4] - X0, t[5] - Y0], len: t[6], w: t[7], sw: t[8], h: t[9], ln: t[10], dir: t[11] }; });   /* the tunnels near the region, its metres */
     D.bridges = (RG.bridges || []).filter(function (t) { return Math.max(t[1], t[3]) > X0 - 300 && Math.min(t[1], t[3]) < X0 + Wr + 300 && Math.max(t[2], t[4]) > Y0 - 300 && Math.min(t[2], t[4]) < Y0 + Hr + 300; }).map(function (t) { return { nm: t[0], a: [t[1] - X0, t[2] - Y0], b: [t[3] - X0, t[4] - Y0], len: t[5], w: t[6], sw: t[7], h: t[8], ln: t[9], sep: t[10], kind: t[11], cl: t[12], dir: t[13] }; });   /* the bridges near the region (kind: korea_bridges.py's KINDS) */
     if (RG.coast) { var X1 = X0 + Wr, Y1 = Y0 + Hr, landA = 0, isl = [], ra2 = function (r) { var a = 0; for (var i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] - r[i][0]) * (r[j][1] + r[i][1]); return Math.abs(a / 2); }, mid = false;
       RG.coast.forEach(function (L) { var b = L.b; if (b[2] < X0 || b[0] > X1 || b[3] < Y0 || b[1] > Y1) return; var c = clip(L.p.map(sh)); if (c.length > 2) { landA += ra2(c); isl.push(c); } if (inRing(X0 + Wr / 2, Y0 + Hr / 2, L.p)) mid = true; });
@@ -115,7 +115,18 @@
     var idx = {}, inside = function (p) { return p[0] >= X0 - 2 && p[0] <= X0 + Wr + 2 && p[1] >= Y0 - 2 && p[1] <= Y0 + Hr + 2; }, ix = function (id) { if (idx[id] == null) { idx[id] = D.pts.length; D.pts.push(sh(nodes[id])); } return idx[id]; };
     Object.keys(ways).forEach(function (id) { var w = ways[id], run = [];
       var nn = []; for (var i2 = 0; i2 < w.n.length; i2++) nn.push(w.n[i2] == null ? null : w.n[i2]); nn.push(null);   /* the gaps (undefined) break the road as the region's edge does */
-      var i0 = 0; nn.forEach(function (r, j) { if (r != null && nodes[r] && inside(nodes[r])) { if (!run.length) i0 = j; run.push(r); return; } if (run.length > 1) D.roads.push({ id: w.id, k: w.k, l: w.l, o: w.o, n: run.map(ix), nm: w.nm, br: w.br, tn: w.tn, ly: w.ly || 0, c0: i0 > 0 ? 1 : 0, c1: j < w.n.length ? 1 : 0 }); run = []; }); });   /* c0, c1: the road goes on past this end, out of the region (or a gap): its real end is not here */
+      /* each piece of the way clipped to the region's box, a node put in where it crosses the edge: a long piece with its
+         ends either side of the edge (a tunnel's or a bridge's, often only its two ends in the map) is kept up to the edge,
+         not lost for having one node inside */
+      var bx0 = X0 - 2, bx1 = X0 + Wr + 2, by0 = Y0 - 2, by1 = Y0 + Hr + 2, c0 = 0, flush = function (c1) { if (run.length > 1) D.roads.push({ id: w.id, k: w.k, l: w.l, o: w.o, n: run.map(ix), nm: w.nm, br: w.br, tn: w.tn, ly: w.ly || 0, c0: c0, c1: c1 }); run = []; };
+      var edgeN = function (A, B, t) { var x = A[0] + (B[0] - A[0]) * t, y = A[1] + (B[1] - A[1]) * t, k = 'e' + x.toFixed(2) + ',' + y.toFixed(2); if (!nodes[k]) nodes[k] = [x, y]; return k; };
+      for (var j = 0; j < w.n.length - 1; j++) { var a = w.n[j], b = w.n[j + 1], A = a != null && nodes[a], B = b != null && nodes[b]; if (!A || !B) { flush(1); continue; }
+        var t0 = 0, t1 = 1, dx = B[0] - A[0], dy = B[1] - A[1], ok = [[-dx, A[0] - bx0], [dx, bx1 - A[0]], [-dy, A[1] - by0], [dy, by1 - A[1]]].every(function (pq) { var p = pq[0], q = pq[1]; if (Math.abs(p) < 1e-12) return q >= 0; var r = q / p; if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; } return true; });   /* (Liang-Barsky) */
+        if (!ok || t1 - t0 < 1e-9) { flush(1); continue; }
+        var s0 = t0 > 1e-9 ? edgeN(A, B, t0) : a, s1 = t1 < 1 - 1e-9 ? edgeN(A, B, t1) : b;
+        if (!run.length || run[run.length - 1] !== s0) { flush(1); run = [s0]; c0 = j > 0 || t0 > 1e-9 ? 1 : 0; }
+        run.push(s1); if (t1 < 1 - 1e-9) flush(1); }
+      flush(0); });   /* c0, c1: the road goes on past this end, out of the region (or a gap): its real end is not here */
     /* the railways, cut to the parts inside the region */
     Object.keys(rails).forEach(function (id) { var r = rails[id], run = []; r.p.concat([null]).forEach(function (p) { if (p && inside(p)) { run.push(sh(p)); return; } if (run.length > 1) D.rails.push({ k: r.k, br: r.br, sv: r.sv, p: run }); run = []; }); });
     Object.keys(sigs).forEach(function (s) { if (idx[s] != null) D.sig.push(idx[s]); });

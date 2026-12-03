@@ -181,14 +181,17 @@ window.RR = window.RR || {};
   /* somebody on the footway beside the kerb lane of an ordinary street (not a motorway, a slip road, a tunnel or a bridge), 80-350 m away */
   var taxiOK = function (x, y) { return !window.REGION || !REGION.taxiOK || REGION.taxiOK(x, y); };
   function spawnFare() { var t = RR.taxi;
-    for (var tries = 0; tries < 40; tries++) { var a = Math.random() * 6.283, r = 80 + Math.random() * 270, q = nearLane(t.x + Math.cos(a) * r, t.y + Math.sin(a) * r, null, null, 40); if (!q) continue; var L = q.L, k = L.seg.r.k;
+    for (var tries = 0; tries < 40; tries++) { var a = Math.random() * 6.283, r = 80 + Math.random() * 270, q = nearLane(t.x + Math.cos(a) * r, t.y + Math.sin(a) * r, null, null, 40); if (!q || q.x < 60 || q.y < 60 || q.x > RR.D.w - 60 || q.y > RR.D.h - 60) continue; var L = q.L, k = L.seg.r.k;
       if (L.i !== L.n - 1 || /motorway|trunk|_link/.test(k) || L.seg.r.tn || L.seg.r.ban || q.z - (RR.TH ? RR.TH(q.x, q.y) : 0) > .3 || (RR.riverAt && RR.riverAt(q.x, q.y))) continue; if (q.s < 15 || q.s > L.len - 15) continue;
       var e = RR.LW / 2 + 1.1, x = q.x - q.hy * e, y = q.y + q.hx * e; if (RR.ground(x, y) !== 255 || !taxiOK(x, y)) continue; if (fares.some(function (o) { return Math.hypot(o.x - x, o.y - y) < 60; })) continue;
       var f = { x: x, y: y, fx: q.hy, fy: -q.hx, L: L, s: q.s, t: 0 }; person(f); fares.push(f); return; } }
+  /* (not within 60 m of the region's edge: a road there may run only out of it, or come in from beyond with no way to it from inside) */
+  /* a lane some way leads into (a kerb lane a road's turn-in does not reach - 세종대로20길's - has no route to it) */
+  var enterable = function (L) { if (RR._inL !== RR.lanes) { RR._inL = RR.lanes; RR._inSet = new Set(); RR.lanes.forEach(function (M) { (M.links || []).forEach(function (K) { RR._inSet.add(K.to); }); }); } return RR._inSet.has(L); };
   function pickDest(from) { var D = RR.D, c = (D.pois || []).filter(function (p) { if (!p.nm) return false; var d = Math.hypot(p.x - from.x, p.y - from.y); return d > 500 && d < 1700; });
     for (var tries = 0; tries < 30; tries++) { var nm = null, x, y; if (c.length && Math.random() < .8) { var p = c[Math.floor(Math.random() * c.length)]; x = p.x; y = p.y; nm = p.nm; } else { var a = Math.random() * 6.283, r = 500 + Math.random() * 1100; x = from.x + Math.cos(a) * r; y = from.y + Math.sin(a) * r; }
       var up = RR.namsan && RR.mode !== 'drive' && Math.hypot(x - RR.namsan[0], y - RR.namsan[1]) < 450, q = up ? entrance(x, y) : nearLane(x, y, null, null, 45); if (up && q) { nm = 'N서울타워'; return { x: q.x - q.hy * (RR.LW / 2 + 1.1), y: q.y + q.hx * (RR.LW / 2 + 1.1), lx: q.x, ly: q.y, nm: nm, q: q, gate: true }; }   /* the top of 남산: its roads are closed, so the barrier */
-      if (!q || q.L.i !== q.L.n - 1 || /motorway|_link/.test(q.L.seg.r.k) || q.L.seg.r.tn || q.z - (RR.TH ? RR.TH(q.x, q.y) : 0) > .3 || !taxiOK(q.x, q.y)) continue; var rd = q.L.seg.r.nm;
+      if (!q || q.x < 60 || q.y < 60 || q.x > D.w - 60 || q.y > D.h - 60 || !enterable(q.L) || q.L.i !== q.L.n - 1 || /motorway|_link/.test(q.L.seg.r.k) || q.L.seg.r.tn || q.z - (RR.TH ? RR.TH(q.x, q.y) : 0) > .3 || !taxiOK(q.x, q.y)) continue; var rd = q.L.seg.r.nm;
       var gate = null; if (q.L.seg.r.ban && RR.mode !== 'drive') { gate = entrance(q.x, q.y); if (!gate) continue; nm = RR.namsan && Math.hypot(x - RR.namsan[0], y - RR.namsan[1]) < 450 ? 'N서울타워' : nm; q = gate; }   /* up 남산: let off at the barrier */
       var e = RR.LW / 2 + 1.1; return { x: q.x - q.hy * e, y: q.y + q.hx * e, lx: q.x, ly: q.y, nm: nm || (rd ? rd + ' 근처' : '저기 길가'), q: q, gate: !!gate }; } return null; }
   /* where a passenger for the top of 남산 gets out: on the open road just short of the barrier nearest the place */
@@ -196,7 +199,7 @@ window.RR = window.RR || {};
     for (var d = 14; d < 60; d += 6) { var q = nearLane(G.x - G.hx * d, G.y - G.hy * d, null, null, 12); if (q && !q.L.seg.r.ban && q.L.seg.r.k !== 'service') return q; } return null; }
   function setDest(d) { dest = d; destMark(d); rerouteT = 0; }
   /* a destination the taxi can reach without leaving the region (a one-way street fed only from outside it is not one) */
-  function reachableDest(t) { var a = nearLane(t.x, t.y, Math.sin(t.a), -Math.cos(t.a), 30, t.z || 0), d = null; for (var i = 0; i < 12; i++) { d = pickDest(t); if (!d || !a) return d; if (findRoute(a, d.q)) return d; } return d; }
+  function reachableDest(t) { var a = nearLane(t.x, t.y, Math.sin(t.a), -Math.cos(t.a), 30, t.z || 0) || nearLane(t.x, t.y, Math.sin(t.a), -Math.cos(t.a), 30), d = null;   /* (its height not yet settled: the lane under it whatever its height) */ for (var i = 0; i < 12; i++) { d = pickDest(t); if (!d || !a) return d; if (findRoute(a, d.q)) return d; } return d; }
   function board(f) { var t = RR.taxi, d = reachableDest(t); if (!d) return; fares.splice(fares.indexOf(f), 1); RR.scene().remove(f.o);
     occ = { E: 0, fare: Math.round(FARE.base * (1 + night(clock()))), steps: 0, t: 0, nm: d.nm, dest: d, k0: t.knocks || 0, harsh: 0 }; setDest(d); RR.sound && RR.sound('door');
     toast('손님: "' + d.nm + (d.nm.slice(-2) === '근처' ? '로' : '(으)로') + ' 가 주세요"' + (d.gate ? ' · 남산은 일반 차량 통행제한이라 입구에서 내려 드려요' : ''), d.gate ? 6 : 4); }

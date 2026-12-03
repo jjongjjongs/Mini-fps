@@ -170,6 +170,13 @@ function* worldGen(bg) {
     var usedT = new Set(byT.keys()); byT.forEach(function (rs, t) { var ws = rs.filter(function (r) { return r.o; }); if (ws.length < 2) return; var twin = TR.filter(function (u) { return u !== t && !usedT.has(u) && base(u.nm) === base(t.nm); })[0]; if (!twin) return; usedT.add(twin);
       var d0 = ws[0].n, ux = P[d0[d0.length - 1]][0] - P[d0[0]][0], uy = P[d0[d0.length - 1]][1] - P[d0[0]][1]; ws.forEach(function (r) { var dn = r.n, vx = P[dn[dn.length - 1]][0] - P[dn[0]][0], vy = P[dn[dn.length - 1]][1] - P[dn[0]][1]; if (ux * vx + uy * vy < 0) r[key] = twin; }); });   /* the bore running the other way */ }
   matchRecs(D.tunnels || [], function (r) { return r.tn; }, 'tw', function (r, t) { return r.k === 'service' ? Math.min(40, .3 * t.len) : 15; }, 35);
+  /* a tunnel whose entry is placed away from it (수리터널: the table's point is at 산본IC, 900 m off its east portal):
+     a tunnel road no entry took, whole in the region, that is as long as an entry no road took (within 5%) and within
+     the entry's length (at least 1 km) of it - the nearest in length first, so a pair of bores each gets its own */
+  (function () { var TR = D.tunnels || []; if (!TR.length) return; var taken = new Set(); D.roads.forEach(function (r) { if (r.tw) taken.add(r.tw); });
+    var cand = []; D.roads.forEach(function (r) { if (!r.tn || r.tw) return; var cut = r.c0 || r.c1;   /* (one going on out of the region: no longer than the entry) */ var pts = r.n.map(function (n) { return P[n]; }); if (pts.some(function (p) { return !p; })) return; var L = 0; for (var i = 0; i < pts.length - 1; i++) L += len2(pts[i], pts[i + 1]); if (L < 100) return;
+      TR.forEach(function (t) { if (taken.has(t) || (cut ? L > t.len + Math.max(15, .05 * t.len) || L < .3 * t.len : Math.abs(L - t.len) > Math.max(15, .05 * t.len))) return; var d = 1e9; for (var i = 0; i < pts.length - 1; i++) d = Math.min(d, dSegG(t.a, pts[i], pts[i + 1]), dSegG(t.b, pts[i], pts[i + 1])); if (d > Math.max(1000, t.len)) return; cand.push([(cut ? 50 : Math.abs(L - t.len)) + d / 100, r, t]); }); });
+    cand.sort(function (x, y) { return x[0] - y[0]; }).forEach(function (c) { if (c[1].tw || taken.has(c[2])) return; c[1].tw = c[2]; taken.add(c[2]); }); })();
   D.roads.forEach(function (r) { if (r.tw) r.td = 1; });
   RR.tunnelsMatched = D.roads.filter(function (r) { return r.tw; }).map(function (r) { return r.tw.nm; });
   /* each bridge road likewise to its entry in 국토교통부's table of road bridges (D.bridges): its real width, footways,
@@ -193,6 +200,10 @@ function* worldGen(bg) {
       Object.keys(inner).forEach(function (n) { if (W1[n]) BASE[n] = H1[n] / W1[n]; }); return inner; };
     BRI = run(function (r) { return r.br && !r.tn; });
     TNI = run(function (r) { return !!r.td; });   /* a tunnel: likewise a straight run from portal to portal (under a mountain, its own line through it) */
+    /* a bridge on land with no dip under it (a short one over a culvert or a subway - 난계로's, or one the table gave a
+       road with no stream in the land's heights): its straight line would leave the land standing up through it in the
+       middle, so where the land is not below that line it keeps to the land, as the road on either side does */
+    Object.keys(BRI).forEach(function (n) { if (TNI[n] || !P[n]) return; var g = TH(P[n][0], P[n][1]); if (g >= BASE[n] - .3) { BASE[n] = g; delete BRI[n]; } });
     Object.keys(TNI).forEach(function (n) { BRI[n] = 1; });
   })();
   /* a bridge over a river or the sea at its real height (국토교통부's table, bw.h: its deck that far over the water): the
@@ -231,7 +242,7 @@ function* worldGen(bg) {
        one joins them - a slip road landing on a street), or a street's signal */
     var tgt = {}, nA = 0, anc = {}; R.forEach(function (r, ri) { if (acc[ri]) { nA++; var hR = r.bw && !r.bwW && r.bw.h >= CLR0 && r.bw.h <= 40 ? r.bw.h : 0; r.n.forEach(function (n) { var t0 = Math.max(LVH * lvl(ri), lvl(ri) > 1 ? hR : Math.min(hR, 25)) - Math.max(0, (BASE[n] || 0) - TH(P[n][0], P[n][1])); tgt[n] = Math.max(tgt[n] || 0, t0, 0); }); } });   /* (less what its own line already stands over the land: a bridge already up over the water) */   /* (a viaduct the table gives a height for: that high over the land, 국토교통부 교량높이) */
     RR.elevWays = nA; if (!nA) return;
-    Object.keys(adj).forEach(function (k) { var ng = 0, na = 0; adj[k].forEach(function (e) { if (acc[e.r]) na++; else if (R[e.r].k !== 'service') ng++; }); if (ng >= 3 || (ng >= 2 && na >= 1) || (ng >= 1 && sigSet.has(+k))) anc[k] = 1; });
+    Object.keys(adj).forEach(function (k) { var ng = 0, na = 0, ns = 0; adj[k].forEach(function (e) { if (acc[e.r]) na++; else if (R[e.r].k !== 'service') ng++; else ns++; }); if (ng >= 3 || (ng >= 2 && (na >= 1 || ns >= 1)) || (ng >= 1 && sigSet.has(+k))) anc[k] = 1; });   /* (and where a service way joins a street: a car park's ramp is down by then - it lifted 난계로 with it) */
     /* a small heap for the two searches over the road graph */
     var heap = function () { var h = []; return { push: function (v, n) { h.push([v, n]); var i = h.length - 1; while (i) { var j = (i - 1) >> 1; if (h[j][0] >= h[i][0]) break; var t = h[i]; h[i] = h[j]; h[j] = t; i = j; } },
       pop: function () { var top = h[0], last = h.pop(); if (h.length) { h[0] = last; var i = 0; for (;;) { var l = 2 * i + 1, r2 = l + 1, m = i; if (l < h.length && h[l][0] > h[m][0]) m = l; if (r2 < h.length && h[r2][0] > h[m][0]) m = r2; if (m === i) break; var t = h[i]; h[i] = h[m]; h[m] = t; i = m; } } return top; }, get n() { return h.length; } }; };
@@ -863,7 +874,7 @@ var gates = []; segs.forEach(function (s) { if (!s.r.ban) return; [[s.A, false],
   var room = function (c, o) { return (lenOf(c) + lenOf(o)) / 2 + GAP0; };
   function posOn(pc, s) { var c = pc.cum, i = 1; s = Math.max(0, Math.min(pc.len, s)); while (i < c.length - 1 && c[i] < s) i++; var a = pc.pts[i - 1], b = pc.pts[i], t = (s - c[i - 1]) / ((c[i] - c[i - 1]) || 1), dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return { x: a[0] + dx * t, y: a[1] + dy * t, hx: dx / l, hy: dy / l, z: pathZ(pc, s) }; }
   /* how high a lane or a move through a junction is at a distance along it (a raised road's; 0 on the street) */
-  function laneZ(L, d) { if (!L.seg) return 0; if (L._hp !== L.pts) { L._hp = L.pts; L.hz = L.pts.map(function (p) { return hSeg(L.seg, p[0], p[1]); }); } var c = L.cum, i = 1; d = Math.max(0, Math.min(L.len, d)); while (i < c.length - 1 && c[i] < d) i++; var t = (d - c[i - 1]) / ((c[i] - c[i - 1]) || 1); return L.hz[i - 1] + (L.hz[i] - L.hz[i - 1]) * t; }
+  function laneZ(L, d) { if (!L.seg) return 0; if (L._hp !== L.pts) { L._hp = L.pts; L.hz = L.pts.map(function (p) { return hSeg(L.seg, p[0], p[1]); }); } var c = L.cum, i = 1; d = Math.max(0, Math.min(L.len, d)); while (i < c.length - 1 && c[i] < d) i++; var t = (d - c[i - 1]) / ((c[i] - c[i - 1]) || 1), a = L.pts[i - 1], b = L.pts[i]; if ((c[i] - c[i - 1]) > 6) return hSeg(L.seg, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t); return L.hz[i - 1] + (L.hz[i] - L.hz[i - 1]) * t; }   /* (along a long straight piece the land's own height there: the land is not straight between a lane's points) */
   function pathZ(pc, d) { if (pc.kind === 'link') { var a = laneZ(pc.from, pc.from.len), b = laneZ(pc.to, 0); return a === b ? a : a + (b - a) * Math.max(0, Math.min(1, d / (pc.len || 1))); } return pc.seg ? laneZ(pc, d) : 0; }
   var zOff = function (a, b) { return Math.abs((a || 0) - (b || 0)) > 3; };   /* one on a deck, the other under it: not in each other's way */
   function pickNext(L) { if (!L.links.length) return null; var w = L.links.map(function (k) { return (k.to.seg.r.ban && !L.seg.r.ban ? .0001 : 1) * (k.turn === 0 ? 3 : k.turn === 2 ? .15 : 1); }), tot = w.reduce(function (a, b) { return a + b; }, 0), r = Math.random() * tot; for (var i = 0; i < w.length; i++) { r -= w[i]; if (r <= 0) return L.links[i]; } return L.links[0]; }
