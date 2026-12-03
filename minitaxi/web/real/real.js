@@ -882,12 +882,14 @@ var gates = []; segs.forEach(function (s) { if (!s.r.ban) return; [[s.A, false],
   function rgb(h) { var c = new THR.Color(h); return [c.r, c.g, c.b]; }
   function GB() { this.p = []; this.c = []; this.n = []; this.u = []; }
   /* L: the height under each corner (the land's for the ground, a road's own for a road) - a big triangle is first cut
-     along its longest side until none is over 9 m, so it lies on the slope rather than through it; GBLIFT: one height
+     along its longest side where the land bends under it, so it lies on the slope rather than through it; GBLIFT: one height
      for all of a building (the lowest land under it) */
   var GBLIFT = 0;
   GB.prototype.tri = function (a, b, c, col, n, uv, dd) { var f = this.L;
     if (f) { var ab = (a[0] - b[0]) * (a[0] - b[0]) + (a[2] - b[2]) * (a[2] - b[2]), bc = (b[0] - c[0]) * (b[0] - c[0]) + (b[2] - c[2]) * (b[2] - c[2]), ca = (c[0] - a[0]) * (c[0] - a[0]) + (c[2] - a[2]) * (c[2] - a[2]), mx = Math.max(ab, bc, ca);
-      if (mx > 81 && (dd || 0) < 14) { var mid = function (p, q) { return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2]; }, uvm = function (i, j) { return uv ? [(uv[i] + uv[j]) / 2, (uv[i + 1] + uv[j + 1]) / 2] : null; }, d2 = (dd || 0) + 1;
+      var need = false; if (mx > 16 && (dd || 0) < 14) { var fa = f(a[0], a[2]), fb = f(b[0], b[2]), fc = f(c[0], c[2]), P1 = mx === ab ? [a, b, fa, fb] : mx === bc ? [b, c, fb, fc] : [c, a, fc, fa];
+        need = Math.abs(f((P1[0][0] + P1[1][0]) / 2, (P1[0][2] + P1[1][2]) / 2) - (P1[2] + P1[3]) / 2) > .04 || Math.abs(f((a[0] + b[0] + c[0]) / 3, (a[2] + b[2] + c[2]) / 3) - (fa + fb + fc) / 3) > .04; }   /* cut only where the land bends under it (more than 4 cm off the straight): on the level, none */
+      if (need) { var mid = function (p, q) { return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2]; }, uvm = function (i, j) { return uv ? [(uv[i] + uv[j]) / 2, (uv[i + 1] + uv[j + 1]) / 2] : null; }, d2 = (dd || 0) + 1;
         if (mx === ab) { var m = mid(a, b), um = uvm(0, 2); this.tri(a, m, c, col, n, uv && [uv[0], uv[1], um[0], um[1], uv[4], uv[5]], d2); this.tri(m, b, c, col, n, uv && [um[0], um[1], uv[2], uv[3], uv[4], uv[5]], d2); }
         else if (mx === bc) { var m2 = mid(b, c), um2 = uvm(2, 4); this.tri(a, b, m2, col, n, uv && [uv[0], uv[1], uv[2], uv[3], um2[0], um2[1]], d2); this.tri(a, m2, c, col, n, uv && [uv[0], uv[1], um2[0], um2[1], uv[4], uv[5]], d2); }
         else { var m3 = mid(c, a), um3 = uvm(4, 0); this.tri(a, b, m3, col, n, uv && [uv[0], uv[1], uv[2], uv[3], um3[0], um3[1]], d2); this.tri(m3, b, c, col, n, uv && [um3[0], um3[1], uv[2], uv[3], uv[4], uv[5]], d2); }
