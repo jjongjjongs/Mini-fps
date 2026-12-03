@@ -50,6 +50,26 @@
         .then(function () { tl.forEach(function (t) { ['water', 'islands'].forEach(function (k) { (t[k] || []).forEach(function (it) { if (it.f) it.p = big[it.id]; }); t[k] = (t[k] || []).filter(function (it) { return !it.f || it.p; }); }); }); return tl; }); }); }
   RG.load(st);
   /* the tiles put together into the one block of data real.js reads, in the region's own metres (its corner at X0, Y0) */
+  /* a divided road whose two one-way halves OSM drew too close together (난계로 by 신설동: two 3-lane carriageways 4.5 m
+     apart, where Seoul's painted lines have the yellow centre line midway and the lanes either side, 30 m kerb to kerb):
+     their lanes overlapped, there was no centre line and cars met head on. Each one-way way's nodes are moved off the other,
+     to its right (Korea drives on the right: the other half is on the left), so the two meet at the line midway between
+     them, each as wide as its lanes (3.2 m each, a little room at the middle). Only where the other half runs within that
+     width, going the other way, beside the node */
+  var CLS = { motorway: 1, trunk: 1, primary: 1, secondary: 1, tertiary: 1, motorway_link: 1, trunk_link: 1, primary_link: 1, secondary_link: 1, tertiary_link: 1, unclassified: 1, residential: 1 };
+  function apart(D) { var P = D.pts, one = D.roads.filter(function (r) { return r.o && CLS[r.k] && r.n.length > 1; }); if (one.length < 2) return;
+    var G = {}, put = function (r, i) { var a = P[r.n[i]], b = P[r.n[i + 1]], x0 = Math.floor(Math.min(a[0], b[0]) / 30), x1 = Math.floor(Math.max(a[0], b[0]) / 30), y0 = Math.floor(Math.min(a[1], b[1]) / 30), y1 = Math.floor(Math.max(a[1], b[1]) / 30); for (var x = x0; x <= x1; x++) for (var y = y0; y <= y1; y++) (G[x + ',' + y] = G[x + ',' + y] || []).push([r, i]); };
+    one.forEach(function (r) { for (var i = 0; i + 1 < r.n.length; i++) put(r, i); });
+    var lanes = function (r) { return Math.max(1, r.l || 1); }, mv = {};
+    one.forEach(function (r) { for (var i = 0; i < r.n.length; i++) { var a = P[r.n[Math.max(0, i - 1)]], b = P[r.n[Math.min(r.n.length - 1, i + 1)]], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy); if (l < .5) continue; dx /= l; dy /= l;
+        var p = P[r.n[i]], rx = -dy, ry = dx, best = null, cx = Math.floor(p[0] / 30), cy = Math.floor(p[1] / 30);   /* (rx, ry): to the right of the way */
+        for (var u = -1; u <= 1; u++) for (var v = -1; v <= 1; v++) (G[(cx + u) + ',' + (cy + v)] || []).forEach(function (e) { var o = e[0]; if (o === r) return; var A = P[o.n[e[1]]], B = P[o.n[e[1] + 1]], ex = B[0] - A[0], ey = B[1] - A[1], el = Math.hypot(ex, ey); if (el < .5) return; ex /= el; ey /= el; if (ex * dx + ey * dy > -.9) return;   /* the other half: running back the other way */
+          var t = Math.max(0, Math.min(el, (p[0] - A[0]) * ex + (p[1] - A[1]) * ey)), qx = A[0] + ex * t, qy = A[1] + ey * t, side = (qx - p[0]) * rx + (qy - p[1]) * ry, along = (qx - p[0]) * dx + (qy - p[1]) * dy; if (Math.abs(along) > 3) return;
+          var need = (lanes(r) + lanes(o)) * 3.2 / 2 + .4; if (side > 0 || -side >= need) return; if (!best || -side < -best.side) best = { side: side, need: need }; });
+        if (best) { var k = r.n[i], m = (best.need + best.side) / 2, w = mv[k] || (mv[k] = [0, 0, 0]); w[0] += rx * m; w[1] += ry * m; w[2]++; } } });
+    var ks = Object.keys(mv); if (!ks.length) return;
+    ks.forEach(function (k) { var w = mv[k], p = P[k]; P[k] = [Math.round((p[0] + w[0] / w[2]) * 10) / 10, Math.round((p[1] + w[1] / w[2]) * 10) / 10]; });
+    D.apart = ks.length; }
   var GPK = { h: 'house', a: 'apartments', r: 'retail', o: 'office', s: 'school', i: 'industrial', w: 'warehouse', c: 'church', f: 'farm_auxiliary', y: 'yes' };   /* korea_bld.py's use letters, as OSM's building kinds */
   function build(tl, IX, X0, Y0) {
     var Wr = RG.n * RG.T, Hr = RG.n * RG.T, sh = function (p) { return [Math.round((p[0] - X0) * 10) / 10, Math.round((p[1] - Y0) * 10) / 10]; };
@@ -87,6 +107,7 @@
     Object.keys(rails).forEach(function (id) { var r = rails[id], run = []; r.p.concat([null]).forEach(function (p) { if (p && inside(p)) { run.push(sh(p)); return; } if (run.length > 1) D.rails.push({ k: r.k, br: r.br, sv: r.sv, p: run }); run = []; }); });
     Object.keys(sigs).forEach(function (s) { if (idx[s] != null) D.sig.push(idx[s]); });
     Object.keys(restr).forEach(function (k) { var r = restr[k]; if (idx[r.v] != null) D.restr.push({ t: r.t, f: r.f, v: idx[r.v], to: r.to }); });
+    apart(D);
     (window.TM = window.TM || []).push(['tiles fetched+merged', performance.now()]); return { D: D, arrows: arrows, lines: Object.keys(lines).map(function (k) { return lines[k]; }) }; }
   /* carrying the taxi over: called by real.js when the taxi nears the edge of the region and Seoul goes on that way */
   /* carrying the taxi over: the next region is built on this page (no reload), the chip shown meanwhile */
