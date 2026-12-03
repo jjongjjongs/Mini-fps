@@ -48,6 +48,47 @@ function* worldGen(bg) {
 
   // node-level edges, each way's consecutive pairs
   /* roads in tunnels (Gwanghwamun's underpass) run under the junctions above: left out, so they make no false crossings */
+  /* how near a road keeps to an entry of 국토교통부's tables (a tunnel's or a bridge's ends): a score, or null for not it.
+     (an entry's line curves away by up to a quarter of its length; an entry with one point for both ends is its middle; a
+     road longer than the entry - two of them and the gap between as one way - has both its ends on it) */
+  function dSegG(p, a, b) { var dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1e-9, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)); return Math.hypot(a[0] + dx * t - p[0], a[1] + dy * t - p[1]); }
+  function recScore(t, r, pts, L, tol0, minLv) { var tl = len2(t.a, t.b) || 1, tol = tol0 + .25 * Math.max(t.len, tl); if (L < minLv) return null; var A = pts[0], B = pts[pts.length - 1], ux = B[0] - A[0], uy = B[1] - A[1], ul = Math.hypot(ux, uy) || 1;   /* (a tunnel curves away from its portal-to-portal line by up to a quarter of its length; a short piece of one is still it, but not a short service way - a passage through a building) */
+        var sc;
+        if (tl < .3 * t.len) {   /* an entry with one point for both ends (the table has some): the tunnel's middle - the road passing near it */
+          var dp = 1e9; for (var i = 0; i < pts.length - 1; i++) dp = Math.min(dp, dSegG(t.a, pts[i], pts[i + 1])); if (dp > tol0 * 1.7 + .1 * t.len) return null;
+          var far = 0; for (var i = 0; i < pts.length; i++) far = Math.max(far, len2(pts[i], t.a)); sc = dp + (far > t.len / 2 + tol ? 30 : 0); }
+        else { var worst = 0; for (var i = 0; i < pts.length; i++) worst = Math.max(worst, dSegG(pts[i], t.a, t.b));
+          if (worst <= tol && !(L > t.len * 1.5 + 80)) { if (ul > 20 && tl > 20 && Math.abs((ux * (t.b[0] - t.a[0]) + uy * (t.b[1] - t.a[1])) / ul / tl) < .6) return null; sc = worst; }
+          else { var da = 1e9, db = 1e9; for (var i = 0; i < pts.length - 1; i++) { da = Math.min(da, dSegG(t.a, pts[i], pts[i + 1])); db = Math.min(db, dSegG(t.b, pts[i], pts[i + 1])); }   /* a road longer than the tunnel (two tunnels and the gap between them as one way in the map): both its portals on it */
+            if (da > tol0 + 5 + .05 * t.len || db > tol0 + 5 + .05 * t.len) return null; sc = Math.max(da, db) + 50; } }
+        sc += t.dir && r.o && ux * (t.b[0] - t.a[0]) + uy * (t.b[1] - t.a[1]) < 0 ? 100 : 0;   /* of a pair of bores (상행, 하행), the one its traffic runs along */
+    return sc; }
+  /* bridges the map's roads do not mark (a small one over a stream is often just the road in OSM): a bridge in
+     국토교통부's table with no bridge road near it, where an ordinary road runs through both its ends (within 15 m and 5%
+     of its length) - or, an entry with one point, passes within 25 m of it - is cut out of that road and made a bridge,
+     with the entry's size, kind and name. A road may carry several such bridges one after another */
+  (function () { var TR = D.bridges || []; if (!TR.length) return; var R = D.roads, CS = 100, GR = {}, KB = /^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)(_link)?$/;
+    R.forEach(function (r, ri) { for (var i = 0; i < r.n.length; i++) { var p = P[r.n[i]], q = P[r.n[Math.min(i + 1, r.n.length - 1)]]; if (!p || !q) continue; var l = len2(p, q), k = Math.max(1, Math.ceil(l / 50)); for (var j = 0; j <= k; j++) { var key = Math.floor((p[0] + (q[0] - p[0]) * j / k) / CS) + ',' + Math.floor((p[1] + (q[1] - p[1]) * j / k) / CS), c = GR[key] = GR[key] || []; if (c[c.length - 1] !== ri) c.push(ri); } } });
+    var near = function (ps) { var o = new Set(); ps.forEach(function (p) { for (var i = -1; i <= 1; i++) for (var j = -1; j <= 1; j++) (GR[(Math.floor(p[0] / CS) + i) + ',' + (Math.floor(p[1] / CS) + j)] || []).forEach(function (ri) { o.add(ri); }); }); return o; };
+    var info = {}, inf = function (ri) { if (info[ri]) return info[ri]; var r = R[ri], pts = r.n.map(function (n) { return P[n]; }); if (pts.some(function (p) { return !p; })) return info[ri] = null; var L = 0; for (var i = 0; i < pts.length - 1; i++) L += len2(pts[i], pts[i + 1]); return info[ri] = { pts: pts, L: L }; };
+    var proj = function (pts, q) { var bd = 1e18, bs = 0, run = 0; for (var i = 0; i < pts.length - 1; i++) { var a = pts[i], b = pts[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1e-9, t = Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / (l * l))), d = Math.hypot(a[0] + dx * t - q[0], a[1] + dy * t - q[1]); if (d < bd) { bd = d; bs = run + t * l; } run += l; } return [bd, bs, run]; };
+    var cuts = {}, nV = 0;
+    TR.forEach(function (t) { var one = len2(t.a, t.b) < .3 * t.len, mid = [(t.a[0] + t.b[0]) / 2, (t.a[1] + t.b[1]) / 2], C = near(one ? [t.a] : [t.a, t.b, mid]), tagged = false, best = null;
+      C.forEach(function (ri) { var r = R[ri]; if (tagged || !r.br || r.tn) return; var I = inf(ri); if (I && recScore(t, r, I.pts, I.L, 20, 4) != null) tagged = true; }); if (tagged) return;   /* (a bridge road the table's entry is matched to below) */
+      C.forEach(function (ri) { var r = R[ri]; if (r.br || r.tn || !KB.test(r.k || '')) return; var I = inf(ri); if (!I || I.pts.length < 2) return; var s0, s1, sc;
+        if (one) { var m = proj(I.pts, t.a); if (m[0] > 25) return; var hl = Math.max(3, t.len / 2); s0 = Math.max(0, m[1] - hl); s1 = Math.min(m[2], m[1] + hl); sc = m[0]; }
+        else { var pa = proj(I.pts, t.a), pb = proj(I.pts, t.b), tp = 15 + .05 * t.len; if (pa[0] > tp || pb[0] > tp) return; s0 = Math.min(pa[1], pb[1]); s1 = Math.max(pa[1], pb[1]); if (s1 - s0 < .5 * t.len - 10 || s1 - s0 > 1.5 * t.len + 30) return; sc = pa[0] + pb[0];
+          if (t.dir && r.o) { var A = I.pts[0], B = I.pts[I.pts.length - 1]; if ((B[0] - A[0]) * (t.b[0] - t.a[0]) + (B[1] - A[1]) * (t.b[1] - t.a[1]) < 0) sc += 100; } }
+        if (s1 - s0 < 2) return; if (!best || sc < best.sc) best = { ri: ri, s0: s0, s1: s1, sc: sc }; });
+      if (best) { (cuts[best.ri] = cuts[best.ri] || []).push([best.s0, best.s1, t]); nV++; } });
+    Object.keys(cuts).forEach(function (ri) { var r = R[ri], cs = cuts[ri].sort(function (x, y) { return x[0] - y[0]; }), keep = []; cs.forEach(function (c) { var l = keep[keep.length - 1]; if (l && c[0] < l[1]) { if (c[1] > l[1]) l[1] = c[1]; } else keep.push(c.slice()); });   /* (overlapping ones: one bridge) */
+      var at = function (s) { var run = 0; for (var i = 0; i < r.n.length - 1; i++) { var a = P[r.n[i]], b = P[r.n[i + 1]], l = len2(a, b); if (run + l >= s - 1e-6) { var f = (s - run) / (l || 1); if (f * l < 1) return; if ((1 - f) * l < 1) return; P.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]); r.n.splice(i + 1, 0, P.length - 1); return; } run += l; } };
+      keep.forEach(function (c) { at(c[0]); at(c[1]); });
+      var cum = [0]; for (var i = 1; i < r.n.length; i++) cum.push(cum[i - 1] + len2(P[r.n[i - 1]], P[r.n[i]])); var idx = function (s) { var bi = 0; for (var i = 0; i < cum.length; i++) if (Math.abs(cum[i] - s) < Math.abs(cum[bi] - s)) bi = i; return bi; };
+      var mk = function (n, t) { var o = {}; for (var k in r) o[k] = r[k]; o.n = n; o.c0 = o.c1 = 0; if (t) { o.br = 1; o.bw = t; o.vb = 1; } return o; }, parts = [], last = 0;
+      keep.forEach(function (c) { var i0 = idx(c[0]), i1 = idx(c[1]); if (i1 <= i0 || i0 < last) return; if (i0 > last) parts.push(mk(r.n.slice(last, i0 + 1), null)); parts.push(mk(r.n.slice(i0, i1 + 1), c[2])); last = i1; });
+      if (!parts.length) return; if (last < r.n.length - 1) parts.push(mk(r.n.slice(last), null)); parts[0].c0 = r.c0; parts[parts.length - 1].c1 = r.c1; R[ri] = parts[0]; for (var k = 1; k < parts.length; k++) R.push(parts[k]); });
+    RR.bridgesAdded = nV; })();
   /* a bridge's road given a node every 20 m or so (the map often has none between its two ends): its deck can then rise
      and fall along it - up from its abutments to its real height over the water (below) - and not only run straight */
   D.roads.forEach(function (r) { if (!r.br || r.tn) return; for (var i = r.n.length - 2; i >= 0; i--) { var a = P[r.n[i]], b = P[r.n[i + 1]]; if (!a || !b) continue; var l = len2(a, b), k = Math.ceil(l / 20); if (l < 30) continue; var add = []; for (var j = 1; j < k; j++) { P.push([a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k]); add.push(P.length - 1); } Array.prototype.splice.apply(r.n, [i + 1, 0].concat(add)); } });
@@ -59,8 +100,8 @@ function* worldGen(bg) {
     var dSeg = function (p, a, b) { var dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1e-9, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)); return Math.hypot(a[0] + dx * t - p[0], a[1] + dy * t - p[1]); };
     var proj = function (pts, q) { var bd = 1e18, bs = 0, run = 0; for (var i = 0; i < pts.length - 1; i++) { var a = pts[i], b = pts[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1e-9, t = Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / (l * l))), d = Math.hypot(a[0] + dx * t - q[0], a[1] + dy * t - q[1]); if (d < bd) { bd = d; bs = run + t * l; } run += l; } return [bd, bs, run]; };
     var add = [];
-    TR.forEach(function (t) { var one = len2(t.a, t.b) < .3 * t.len, best = null;
-      R.forEach(function (r, ri) { if (r.tn || used[ri] || !MAINK.test(r.k) || r.n.length < 2) return; var pts = r.n.map(function (n) { return P[n]; }); if (pts.some(function (p) { return !p; })) return; var s0, s1, sc;
+    TR.forEach(function (t) { var one = len2(t.a, t.b) < .3 * t.len, best = null; if (R.some(function (r) { if (!r.tn) return false; var pts = r.n.map(function (n) { return P[n]; }); if (pts.some(function (p) { return !p; })) return false; var L = 0; for (var i = 0; i < pts.length - 1; i++) L += len2(pts[i], pts[i + 1]); return recScore(t, r, pts, L, 35, 15) != null; })) return;   /* a tunnel road the entry is matched to below */
+      R.forEach(function (r, ri) { if (r.tn || r.br || used[ri] || !MAINK.test(r.k) || r.n.length < 2) return;   /* (not a bridge's road) */ var pts = r.n.map(function (n) { return P[n]; }); if (pts.some(function (p) { return !p; })) return; var s0, s1, sc;
         if (one) { var m = proj(pts, t.a); if (m[0] > 30) return; s0 = Math.max(0, m[1] - t.len / 2); s1 = Math.min(m[2], m[1] + t.len / 2); sc = m[0]; if (s1 - s0 < Math.min(t.len, 40) * .5) return; }
         else { var pa = proj(pts, t.a), pb = proj(pts, t.b), L = pa[2], inA = pa[0] < 30, inB = pb[0] < 30;
           if (inA && inB) { s0 = Math.min(pa[1], pb[1]); s1 = Math.max(pa[1], pb[1]); if (s1 - s0 < .5 * t.len || s1 - s0 > 1.5 * t.len + 60) return; sc = pa[0] + pb[0]; }
@@ -120,18 +161,9 @@ function* worldGen(bg) {
     var dSeg = function (p, a, b) { var dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1e-9, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)); return Math.hypot(a[0] + dx * t - p[0], a[1] + dy * t - p[1]); };
     D.roads.forEach(function (r) { if (!isIt(r)) return; var pts = r.n.map(function (n) { return P[n]; }).filter(Boolean); if (pts.length < 2) return; var L = 0; for (var i = 0; i < pts.length - 1; i++) L += len2(pts[i], pts[i + 1]);
       var A = pts[0], B = pts[pts.length - 1], ux = B[0] - A[0], uy = B[1] - A[1], ul = Math.hypot(ux, uy) || 1, best = null, bs = 1e9;
-      TR.forEach(function (t) { var tl = len2(t.a, t.b) || 1, tol = tol0 + .25 * Math.max(t.len, tl); if (L < minL(r, t)) return;   /* (a tunnel curves away from its portal-to-portal line by up to a quarter of its length; a short piece of one is still it, but not a short service way - a passage through a building) */
-        var sc;
-        if (tl < .3 * t.len) {   /* an entry with one point for both ends (the table has some): the tunnel's middle - the road passing near it */
-          var dp = 1e9; for (var i = 0; i < pts.length - 1; i++) dp = Math.min(dp, dSeg(t.a, pts[i], pts[i + 1])); if (dp > tol0 * 1.7 + .1 * t.len) return;
-          var far = 0; for (var i = 0; i < pts.length; i++) far = Math.max(far, len2(pts[i], t.a)); sc = dp + (far > t.len / 2 + tol ? 30 : 0); }
-        else { var worst = 0; for (var i = 0; i < pts.length; i++) worst = Math.max(worst, dSeg(pts[i], t.a, t.b));
-          if (worst <= tol && !(L > t.len * 1.5 + 80)) { if (ul > 20 && tl > 20 && Math.abs((ux * (t.b[0] - t.a[0]) + uy * (t.b[1] - t.a[1])) / ul / tl) < .6) return; sc = worst; }
-          else { var da = 1e9, db = 1e9; for (var i = 0; i < pts.length - 1; i++) { da = Math.min(da, dSeg(t.a, pts[i], pts[i + 1])); db = Math.min(db, dSeg(t.b, pts[i], pts[i + 1])); }   /* a road longer than the tunnel (two tunnels and the gap between them as one way in the map): both its portals on it */
-            if (da > tol0 + 5 + .05 * t.len || db > tol0 + 5 + .05 * t.len) return; sc = Math.max(da, db) + 50; } }
-        sc += t.dir && r.o && ux * (t.b[0] - t.a[0]) + uy * (t.b[1] - t.a[1]) < 0 ? 100 : 0;   /* of a pair of bores (상행, 하행), the one its traffic runs along */
+      TR.forEach(function (t) { var sc = recScore(t, r, pts, L, tol0, minL(r, t)); if (sc == null) return;
         if (sc < bs) { bs = sc; best = t; } });
-      if (best && !r.vt) r[key] = best; });   /* (a road cut into a tunnel above keeps the entry it was cut for) */
+      if (best && !r.vt && !r.vb) r[key] = best; });   /* (a road cut into a tunnel above keeps the entry it was cut for) */
     /* a pair of bores both nearest the same entry (the table gives some pairs one point each): the other bore's entry to one of them */
     var base = function (n) { return n.replace(/\(.*?\)\s*$/, '').trim(); }, byT = new Map();
     D.roads.forEach(function (r) { if (r[key]) { if (!byT.has(r[key])) byT.set(r[key], []); byT.get(r[key]).push(r); } });
@@ -143,7 +175,12 @@ function* worldGen(bg) {
   /* each bridge road likewise to its entry in 국토교통부's table of road bridges (D.bridges): its real width, footways,
      height, its kind of structure (girders, a box girder, an arch, cable-stayed, a suspension bridge ...) and its name */
   matchRecs(D.bridges || [], function (r) { return r.br && !r.tn; }, 'bw', function () { return 4; }, 20);
-  RR.bridgesMatched = D.roads.filter(function (r) { return r.bw; }).length;
+  /* and an entry no bridge road took (one road may carry several of the table's bridges one after another): to the
+     bridge road it lies along best, each of that road's pieces then the entry nearest it */
+  (function () { var TR = D.bridges || []; if (!TR.length) return; var taken = new Set(); D.roads.forEach(function (r) { if (r.bw) taken.add(r.bw); }); var BR = D.roads.filter(function (r) { return r.br && !r.tn; }).map(function (r) { var pts = r.n.map(function (n) { return P[n]; }).filter(Boolean), L = 0; for (var i = 0; i < pts.length - 1; i++) L += len2(pts[i], pts[i + 1]); var xs = pts.map(function (p) { return p[0]; }), ys = pts.map(function (p) { return p[1]; }); return { r: r, pts: pts, L: L, bb: [Math.min.apply(null, xs) - 80, Math.min.apply(null, ys) - 80, Math.max.apply(null, xs) + 80, Math.max.apply(null, ys) + 80] }; });
+    TR.forEach(function (t) { if (taken.has(t)) return; var best = null, bs = 1e9; BR.forEach(function (I) { if (I.pts.length < 2 || Math.max(t.a[0], t.b[0]) < I.bb[0] || Math.min(t.a[0], t.b[0]) > I.bb[2] || Math.max(t.a[1], t.b[1]) < I.bb[1] || Math.min(t.a[1], t.b[1]) > I.bb[3]) return; var sc = recScore(t, I.r, I.pts, I.L, 20, 4); if (sc != null && sc < bs) { bs = sc; best = I.r; } });
+      if (best) { if (!best.bw) best.bw = t; else (best.bws = best.bws || []).push(t); } }); })();
+  RR.bridgesMatched = D.roads.filter(function (r) { return r.bw; }).length; RR.recScore = recScore;
   (function () { var R = D.roads; Object.keys(adj).forEach(function (k) { BASE[k] = TH(P[k][0], P[k][1]); });
     var run = function (isIt) { var onX = {}, inner = {}; R.forEach(function (r) { if (isIt(r)) r.n.forEach(function (n) { onX[n] = 1; }); });
       Object.keys(adj).forEach(function (k) { if (onX[k] && adj[k].every(function (e) { return isIt(R[e.r]); }) && adj[k].length > 1) inner[k] = 1; });
@@ -271,7 +308,9 @@ function* worldGen(bg) {
   var BK = [[30, 0], [15, 0], [30, 0], [12, 0], [50, 1], [35, 1], [60, 0], [15, 0], [20, 0], [35, 1], [18, 0], [30, 0], [35, 1], [40, 1], [60, 1], [22, 0], [60, 0], [50, 1], [60, 1]];
   var bkSpan = function (bw) { return bw ? BK[bw.kind || 0][0] : 0; }, bkDepth = function (bw) { var sp = bkSpan(bw), k = bw.kind; return Math.max(.6, Math.min(3.5, k === 3 || k === 8 || k === 10 || k === 15 || k === 1 ? sp / 25 : sp / 18)); }, bkSteel = function (bw) { return bw && BK[bw.kind || 0][1]; };
   var bwWide = function (bw, r) { return bw && bw.w && (!r.o || bw.sep || bw.dir) ? bw.w / 2 : 0; };   /* a bridge's own half width: its deck for this road alone (a road both ways, or one of two separate decks) */
-  var BRE = {}; D.roads.forEach(function (r) { if (r.bw) for (var i = 0; i < r.n.length - 1; i++) BRE[Math.min(r.n[i], r.n[i + 1]) + ',' + Math.max(r.n[i], r.n[i + 1])] = r; });
+  var BRE = {}; D.roads.forEach(function (r) { if (!r.bw) return; var all = r.bws ? [r.bw].concat(r.bws) : null;
+    for (var i = 0; i < r.n.length - 1; i++) { var o = r; if (all) { var a = P[r.n[i]], b = P[r.n[i + 1]], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], bt = r.bw, bd = 1e9; all.forEach(function (t) { var d = len2(t.a, t.b) < .3 * t.len ? Math.max(0, len2(m, t.a) - t.len / 2) : dSegG(m, t.a, t.b); if (d < bd) { bd = d; bt = t; } }); if (bt !== r.bw) o = { bw: bt, o: r.o, br: 1, n: r.n }; }   /* (this piece's own entry, where the road carries several) */
+      BRE[Math.min(r.n[i], r.n[i + 1]) + ',' + Math.max(r.n[i], r.n[i + 1])] = o; } });
   var brRoadAt = function (s, x, y) { var bd = 1e18, bi = -1; for (var i = 0; i < s.pts.length - 1; i++) { var a = s.pts[i], b = s.pts[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1e-9, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2)), ex = a[0] + dx * t - x, ey = a[1] + dy * t - y; if (ex * ex + ey * ey < bd) { bd = ex * ex + ey * ey; bi = i; } } return bi < 0 ? null : BRE[Math.min(s.n[bi], s.n[bi + 1]) + ',' + Math.max(s.n[bi], s.n[bi + 1])] || null; };   /* the bridge road under a place on a stretch */
   var TNE = {}, tunPieceAt = function () { return null; }; D.roads.forEach(function (r) { if (r.td) for (var i = 0; i < r.n.length - 1; i++) TNE[Math.min(r.n[i], r.n[i + 1]) + ',' + Math.max(r.n[i], r.n[i + 1])] = r; });   /* (the tunnel's road, for its size and name) */
   /* the height of a road along it, from its nodes' (segments keep their nodes, in order, as their points) */
