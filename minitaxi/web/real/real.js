@@ -1031,6 +1031,29 @@ var gates = []; segs.forEach(function (s) { if (!s.r.ban) return; [[s.A, false],
             var dpt = Math.min(5.5, Math.max(2.5, hv * .5)), Rc = { cx: (A.x + B.x) / 2 + nx * dpt / 2, cy: (A.y + B.y) / 2 + ny * dpt / 2, ux: ux, uy: uy };
             rbox(trad, Rc, -L / 2, L / 2, -dpt / 2 - .3, dpt / 2 + .3, 0, .6, rgb('#c3bcae')); hall(trad, Rc, L / 2 - .2, dpt / 2 - .2, .6, 3.4, { eave: 1.2, pitch: .7 }); } return; }
         if (GATE) {   /* the granite base with its arches (광화문 three; 숭례문 and 흥인지문 one, 홍예), then two storeys of gate tower: 숭례문 a two-storey hipped (우진각) pavilion of 5 x 2 bays (정면 5칸 측면 2칸; Encyclopedia of Korean Culture) */
+          /* 흥인지문: OSM draws its granite base (육축) and its half-ring outer wall (옹성, the one gate of Seoul's walls that
+             has it, open to the south) as one outline. The two are told apart: the base is the strip along the outline's
+             longest side, within 18 m of it (here about 52 x 15 m); the rest is the 옹성, a C of wall about 6 m thick, 23 m
+             out. The base stands 6.5 m, as 숭례문's (6.4-6.7 m above today's ground, 12 m thick: 문화일보, 2010 복원
+             보도); the 옹성 a little lower, with its crenellated parapet (여장) on the outer edge. The arch (홍예) runs
+             through the base at the 옹성's middle, and the two-storey 5 x 2 bay pavilion stands over it - about 22 x 9 m,
+             bays of some 4.4 m (the bays' lengths in metres were not found; the base's thickness sets the depth) */
+          if (nm === '흥인지문' && c.length > 20) { var LP = c.map(function (v) { return [v.x, v.y]; }), lk = 0, lb = 0; for (var e1 = 0; e1 < LP.length; e1++) { var q1 = LP[e1], q2 = LP[(e1 + 1) % LP.length], l1 = Math.hypot(q2[0] - q1[0], q2[1] - q1[1]); if (l1 > lb) { lb = l1; lk = e1; } }
+            var E0 = LP[lk], E1 = LP[(lk + 1) % LP.length], eux = (E1[0] - E0[0]) / lb, euy = (E1[1] - E0[1]) / lb, dOf = function (p) { return Math.abs(-(p[0] - E0[0]) * euy + (p[1] - E0[1]) * eux); };
+            var inB = LP.map(function (p) { return dOf(p) <= 18; }), baseP = LP.filter(function (p, i) { return inB[i]; }), ringP = [];
+            for (var s0 = 0; s0 < LP.length; s0++) if (inB[s0] && !inB[(s0 + 1) % LP.length]) { var k1 = s0; ringP.push(LP[k1]); do { k1 = (k1 + 1) % LP.length; ringP.push(LP[k1]); } while (!inB[k1] && ringP.length <= LP.length); break; }
+            var RB = rect(baseP.map(function (p) { return new THR.Vector2(p[0], p[1]); })), stone = rgb('#c9c2b4'), cap = rgb('#b5ad9e'), dark = rgb('#1d1f22'), BH = 6.5, OH = 5.6;
+            rbox(trad, RB, -RB.hu, RB.hu, -RB.hv, RB.hv, 0, BH, stone); rbox(trad, RB, -RB.hu - .2, RB.hu + .2, -RB.hv - .2, RB.hv + .2, BH - .5, BH, cap);
+            var rc = [0, 0]; ringP.forEach(function (p) { rc[0] += p[0] / ringP.length; rc[1] += p[1] / ringP.length; }); var u0 = Math.max(-RB.hu + 12, Math.min(RB.hu - 12, (rc[0] - RB.cx) * RB.ux + (rc[1] - RB.cy) * RB.uy));
+            var sv0 = ((rc[0] - RB.cx) * -RB.uy + (rc[1] - RB.cy) * RB.ux) > 0 ? 1 : -1, cc = [RB.cx + RB.ux * u0 - RB.uy * sv0 * RB.hv, RB.cy + RB.uy * u0 + RB.ux * sv0 * RB.hv], dC = function (p) { return Math.hypot(p[0] - cc[0], p[1] - cc[1]); }, maxD = Math.max.apply(null, ringP.map(dC));   /* cc: where the 옹성 meets the base, opposite the arch */
+            if (ringP.length > 4) { poly(trad, ringP, OH, cap); for (var r1 = 0; r1 < ringP.length - 1; r1++) { var pa = ringP[r1], pb = ringP[r1 + 1], ln = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]); if (ln < .05) continue; var nn = [(pb[1] - pa[1]) / ln, 0, -(pb[0] - pa[0]) / ln];
+                trad.quad([pa[0], 0, pa[1]], [pb[0], 0, pb[1]], [pb[0], OH, pb[1]], [pa[0], OH, pa[1]], stone, nn); trad.quad([pa[0], OH, pa[1]], [pb[0], OH, pb[1]], [pb[0], 0, pb[1]], [pa[0], 0, pa[1]], stone, [-nn[0], 0, -nn[2]]);
+                var far = dC(pa) > maxD * .84 && dC(pb) > maxD * .84;   /* the outer edge: the parapet's merlons, 1 m on and 0.5 m off */
+                if (far && ln > .5) for (var m1 = 0; m1 < ln - .3; m1 += 1.5) { var t1 = m1 / ln, t2 = Math.min(1, (m1 + 1) / ln), mx1 = pa[0] + (pb[0] - pa[0]) * (t1 + t2) / 2, my1 = pa[1] + (pb[1] - pa[1]) * (t1 + t2) / 2, Rm = { cx: mx1, cy: my1, ux: (pb[0] - pa[0]) / ln, uy: (pb[1] - pa[1]) / ln }, sg = ((cc[0] - mx1) * -Rm.uy + (cc[1] - my1) * Rm.ux) > 0 ? 1 : -1;
+                  rbox(trad, Rm, -(t2 - t1) * ln / 2, (t2 - t1) * ln / 2, sg > 0 ? 0 : -.6, sg > 0 ? .6 : 0, OH, OH + 1.2, stone); } } }
+            var aw = 2.4; [-RB.hv - .05, RB.hv + .05].forEach(function (v) { rbox(trad, RB, u0 - aw, u0 + aw, v - .06, v + .06, 0, 5.4 - aw * .6, dark); for (var s4 = 0; s4 < 5; s4++) { var w4 = aw * Math.cos(s4 / 5 * Math.PI / 2); rbox(trad, RB, u0 - w4, u0 + w4, v - .06, v + .06, 5.4 - aw * .6, 5.4 - aw * .6 + (s4 + 1) * aw * .12, dark); } });
+            var RP = { cx: RB.cx + RB.ux * u0, cy: RB.cy + RB.uy * u0, ux: RB.ux, uy: RB.uy }, hd = Math.min(4.6, RB.hv * .62);
+            var y4 = hall(trad, RP, 11, hd, BH, 4.4, { eave: 1.7, pitch: .32 }); hall(trad, RP, 9.6, hd * .85, y4 - 1.7, 3.6, { eave: 2 }); b.H = 20; return; }
           if (nm !== '광화문') { var bh2 = 6.2, aw = Math.min(2.6, hv * .35); rbox(trad, R, -hu, hu, -hv, hv, 0, bh2, rgb('#c9c2b4')); rbox(trad, R, -hu - .2, hu + .2, -hv - .2, hv + .2, bh2 - .5, bh2, rgb('#b5ad9e'));
             [-hv - .05, hv + .05].forEach(function (v) { rbox(trad, R, -aw, aw, v - .06, v + .06, 0, 5.2 - aw * .6, rgb('#1d1f22')); for (var s3 = 0; s3 < 5; s3++) { var w3 = aw * Math.cos(s3 / 5 * Math.PI / 2); rbox(trad, R, -w3, w3, v - .06, v + .06, 5.2 - aw * .6, 5.2 - aw * .6 + (s3 + 1) * aw * .12, rgb('#1d1f22')); } });
             var y3 = hall(trad, R, hu * .7, hv * .62, bh2, 4.4, { eave: 1.7, pitch: .32 }); hall(trad, R, hu * .62, hv * .52, y3 - 1.7, 3.6, { eave: 2 }); return; }
