@@ -940,9 +940,9 @@ var gates = []; segs.forEach(function (s) { if (!s.r.ban) return; [[s.A, false],
     side(-hu, -hv, hu, -hv, -ri, ri); side(hu, hv, -hu, hv, ri, -ri); side(hu, -hv, hu, hv, ri, ri); side(-hu, hv, -hu, -hv, -ri, -ri);
     rbox(g, R, -ri - .3, ri + .3, -.35, .35, Y - .1, Y + .55, ridgeCol); [-1, 1].forEach(function (sg) { rbox(g, R, sg * (ri + .3) - .35, sg * (ri + .3) + .35, -.3, .3, Y, Y + 1.1, ridgeCol); }); return Y; }
   // a timber hall: red columns round pale lattice walls, the painted band, then its roof
-  function hall(g, R, hu, hv, y0, wh, opts) { opts = opts || {}; var red = rgb('#8e2b22'), wall = rgb('#e3d5b8'), band = rgb('#3c8f7c'), roofC = rgb(opts.roof || '#43484e'), ridge = rgb('#2c3034');
+  function hall(g, R, hu, hv, y0, wh, opts) { opts = opts || {}; var red = rgb('#8e2b22'), wall = rgb(opts.wall || '#e3d5b8'), band = rgb('#3c8f7c'), roofC = rgb(opts.roof || '#43484e'), ridge = rgb('#2c3034');
     if (!opts.open) rbox(g, R, -hu + .3, hu - .3, -hv + .3, hv - .3, y0, y0 + wh, wall);
-    var nu = Math.max(1, Math.round(hu * 2 / 3.2)), nv = Math.max(1, Math.round(hv * 2 / 3.2));
+    var nu = opts.bays ? opts.bays[0] : Math.max(1, Math.round(hu * 2 / 3.2)), nv = opts.bays ? opts.bays[1] : Math.max(1, Math.round(hv * 2 / 3.2));   /* bays: [front, side] where the count is known */
     for (var i = 0; i <= nu; i++) { var u = -hu + i * 2 * hu / nu; [-hv, hv].forEach(function (v) { rbox(g, R, u - .28, u + .28, v - .28, v + .28, y0, y0 + wh, red); }); }
     for (var j = 1; j < nv; j++) { var v2 = -hv + j * 2 * hv / nv; [-hu, hu].forEach(function (u2) { rbox(g, R, u2 - .28, u2 + .28, v2 - .28, v2 + .28, y0, y0 + wh, red); }); }
     rbox(g, R, -hu - .1, hu + .1, -hv - .1, hv + .1, y0 + wh, y0 + wh + .9, band);
@@ -1040,26 +1040,38 @@ var gates = []; segs.forEach(function (s) { if (!s.r.ban) return; [[s.A, false],
           /* 흥인지문: OSM draws its granite base (육축) and its half-ring outer wall (옹성, the one gate of Seoul's walls that
              has it, open to the south) as one outline. The two are told apart: the base is the strip along the outline's
              longest side, within 18 m of it (here about 52 x 15 m); the rest is the 옹성, a C of wall about 6 m thick, 23 m
-             out. The base stands 6.5 m, as 숭례문's (6.4-6.7 m above today's ground, 12 m thick: 문화일보, 2010 복원
-             보도); the 옹성 a little lower, with its crenellated parapet (여장) on the outer edge. The arch (홍예) runs
-             through the base at the 옹성's middle, and the two-storey 5 x 2 bay pavilion stands over it - about 22 x 9 m,
-             bays of some 4.4 m (the bays' lengths in metres were not found; the base's thickness sets the depth) */
-          if (nm === '흥인지문' && c.length > 20) { var LP = c.map(function (v) { return [v.x, v.y]; }), lk = 0, lb = 0; for (var e1 = 0; e1 < LP.length; e1++) { var q1 = LP[e1], q2 = LP[(e1 + 1) % LP.length], l1 = Math.hypot(q2[0] - q1[0], q2[1] - q1[1]); if (l1 > lb) { lb = l1; lk = e1; } }
-            var E0 = LP[lk], E1 = LP[(lk + 1) % LP.length], eux = (E1[0] - E0[0]) / lb, euy = (E1[1] - E0[1]) / lb, dOf = function (p) { return Math.abs(-(p[0] - E0[0]) * euy + (p[1] - E0[1]) * eux); };
+             out. The arch (홍예) runs through the base at the 옹성's middle, the two-storey 5 x 2 bay pavilion over it */
+          if (nm === '흥인지문' && c.length > 20) { var LP = c.map(function (v) { return [v.x, v.y]; }), NL = LP.length, lb = 0, E0 = null, E1 = null;
+            /* the base's face: the longest nearly straight run of the outline (its edges turning under 10 degrees) */
+            for (var e1 = 0; e1 < NL; e1++) { var a1 = LP[e1], k2 = e1, L2 = 0; while (k2 - e1 < NL - 1) { var p1 = LP[k2 % NL], p2 = LP[(k2 + 1) % NL], d1x = p2[0] - p1[0], d1y = p2[1] - p1[1], l1 = Math.hypot(d1x, d1y), dx0 = p2[0] - a1[0], dy0 = p2[1] - a1[1], l0 = Math.hypot(dx0, dy0); if (l0 > 1 && L2 > 0 && (d1x * dx0 + d1y * dy0) / (l1 * l0 || 1) < .985) break; L2 += l1; k2++; } if (L2 > lb) { lb = L2; E0 = a1; E1 = LP[k2 % NL]; } }
+            var eux = (E1[0] - E0[0]) / (Math.hypot(E1[0] - E0[0], E1[1] - E0[1]) || 1), euy = (E1[1] - E0[1]) / (Math.hypot(E1[0] - E0[0], E1[1] - E0[1]) || 1), dOf = function (p) { return Math.abs(-(p[0] - E0[0]) * euy + (p[1] - E0[1]) * eux); };
             var inB = LP.map(function (p) { return dOf(p) <= 18; }), baseP = LP.filter(function (p, i) { return inB[i]; }), ringP = [];
-            for (var s0 = 0; s0 < LP.length; s0++) if (inB[s0] && !inB[(s0 + 1) % LP.length]) { var k1 = s0; ringP.push(LP[k1]); do { k1 = (k1 + 1) % LP.length; ringP.push(LP[k1]); } while (!inB[k1] && ringP.length <= LP.length); break; }
-            var RB = rect(baseP.map(function (p) { return new THR.Vector2(p[0], p[1]); })), stone = rgb('#c9c2b4'), cap = rgb('#b5ad9e'), dark = rgb('#1d1f22'), BH = 6.5, OH = 5.6;
-            rbox(trad, RB, -RB.hu, RB.hu, -RB.hv, RB.hv, 0, BH, stone); rbox(trad, RB, -RB.hu - .2, RB.hu + .2, -RB.hv - .2, RB.hv + .2, BH - .5, BH, cap);
-            var rc = [0, 0]; ringP.forEach(function (p) { rc[0] += p[0] / ringP.length; rc[1] += p[1] / ringP.length; }); var u0 = Math.max(-RB.hu + 12, Math.min(RB.hu - 12, (rc[0] - RB.cx) * RB.ux + (rc[1] - RB.cy) * RB.uy));
-            var sv0 = ((rc[0] - RB.cx) * -RB.uy + (rc[1] - RB.cy) * RB.ux) > 0 ? 1 : -1, cc = [RB.cx + RB.ux * u0 - RB.uy * sv0 * RB.hv, RB.cy + RB.uy * u0 + RB.ux * sv0 * RB.hv], dC = function (p) { return Math.hypot(p[0] - cc[0], p[1] - cc[1]); }, maxD = Math.max.apply(null, ringP.map(dC));   /* cc: where the 옹성 meets the base, opposite the arch */
-            if (ringP.length > 4) { poly(trad, ringP, OH, cap); for (var r1 = 0; r1 < ringP.length - 1; r1++) { var pa = ringP[r1], pb = ringP[r1 + 1], ln = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]); if (ln < .05) continue; var nn = [(pb[1] - pa[1]) / ln, 0, -(pb[0] - pa[0]) / ln];
+            for (var s0 = 0; s0 < LP.length; s0++) if (inB[s0] && !inB[(s0 + 1) % LP.length]) { var k1 = s0, run1 = [LP[k1]]; do { k1 = (k1 + 1) % LP.length; run1.push(LP[k1]); } while (!inB[k1] && run1.length <= LP.length); if (run1.length > ringP.length) ringP = run1; }   /* the longest stretch off the base */
+            var RB = rect(baseP.map(function (p) { return new THR.Vector2(p[0], p[1]); })), stone = rgb('#ada596'), cap = rgb('#999284'), dark = rgb('#1d1f22'), brick = rgb('#8e8c86'), brickC = rgb('#6f6d68'), earth = rgb('#c7b28c');
+            var rc = [0, 0]; ringP.forEach(function (p) { rc[0] += p[0] / ringP.length; rc[1] += p[1] / ringP.length; }); var u0 = Math.max(-RB.hu + 16, Math.min(RB.hu - 16, (rc[0] - RB.cx) * RB.ux + (rc[1] - RB.cy) * RB.uy));
+            var sv0 = ((rc[0] - RB.cx) * -RB.uy + (rc[1] - RB.cy) * RB.ux) > 0 ? 1 : -1, cc = [RB.cx + RB.ux * u0 - RB.uy * sv0 * RB.hv, RB.cy + RB.uy * u0 + RB.ux * sv0 * RB.hv], dC = function (p) { return Math.hypot(p[0] - cc[0], p[1] - cc[1]); }, maxD = Math.max.apply(null, ringP.map(dC));
+            /* as the photographs show it (Wikimedia Commons: 'Heunginjimun, Seoul', 'Dongdaemun View', 'Heunginjimun Gate,
+               side view', scaled by the people beside it): the base about 6 m high and 20 m along its top - shorter than the
+               pavilion's lower eaves (about 23 m), which overhang its ends - its two ends stepped down as stairs on the
+               city side to about 31 m along the ground; a grey brick wall (about 1.1 m) round its top; the arch about 4.5 m
+               high and 3.4 m wide; the ridge about 15 m up. OSM's outline (52 m) takes in the low wall left on either side,
+               drawn so. The 옹성: granite about 4.6 m high, a brick parapet with gun slits (여장, about 1.5 m) on its outer
+               edge, a low one on the inner; bare earth inside */
+            var BH = 6, TOP = 10, BOT = 15.5, RBc = { cx: RB.cx + RB.ux * u0, cy: RB.cy + RB.uy * u0, ux: RB.ux, uy: RB.uy }, hv = RB.hv;
+            rbox(trad, RBc, -TOP, TOP, -hv, hv, 0, BH, stone); rbox(trad, RBc, -TOP - .15, TOP + .15, -hv - .15, hv + .15, BH - .35, BH, cap);
+            [-1, 1].forEach(function (sg) { var N = 12; for (var k = 0; k < N; k++) { var ua = TOP + (BOT - TOP) * k / N, ub = TOP + (BOT - TOP) * (k + 1) / N, yh = BH * (1 - (k + .5) / N);   /* the stairs down each end */
+                rbox(trad, RBc, sg > 0 ? ua : -ub, sg > 0 ? ub : -ua, -hv, hv, 0, Math.max(.3, yh), stone); }
+              rbox(trad, RBc, sg > 0 ? BOT : -RB.hu, sg > 0 ? RB.hu : -BOT, -1.6, 1.6, 0, 2.2, stone); rbox(trad, RBc, sg > 0 ? BOT : -RB.hu, sg > 0 ? RB.hu : -BOT, -1.6, 1.6, 2.2, 2.9, brick); });   /* the low wall beyond */
+            [[-TOP, TOP, -hv, -hv + .45], [-TOP, TOP, hv - .45, hv], [-TOP, -TOP + .45, -hv, hv], [TOP - .45, TOP, -hv, hv]].forEach(function (w) { rbox(trad, RBc, w[0], w[1], w[2], w[3], BH, BH + 1, brick); rbox(trad, RBc, w[0] - .05, w[1] + .05, w[2] - .05, w[3] + .05, BH + 1, BH + 1.15, brickC); });   /* the brick wall round the top */
+            if (ringP.length > 4) { var OH = 4.6; poly(trad, ringP, OH, cap); for (var r1 = 0; r1 < ringP.length - 1; r1++) { var pa = ringP[r1], pb = ringP[r1 + 1], ln = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]); if (ln < .05) continue; var nn = [(pb[1] - pa[1]) / ln, 0, -(pb[0] - pa[0]) / ln];
                 trad.quad([pa[0], 0, pa[1]], [pb[0], 0, pb[1]], [pb[0], OH, pb[1]], [pa[0], OH, pa[1]], stone, nn); trad.quad([pa[0], OH, pa[1]], [pb[0], OH, pb[1]], [pb[0], 0, pb[1]], [pa[0], 0, pa[1]], stone, [-nn[0], 0, -nn[2]]);
-                var far = dC(pa) > maxD * .84 && dC(pb) > maxD * .84;   /* the outer edge: the parapet's merlons, 1 m on and 0.5 m off */
-                if (far && ln > .5) for (var m1 = 0; m1 < ln - .3; m1 += 1.5) { var t1 = m1 / ln, t2 = Math.min(1, (m1 + 1) / ln), mx1 = pa[0] + (pb[0] - pa[0]) * (t1 + t2) / 2, my1 = pa[1] + (pb[1] - pa[1]) * (t1 + t2) / 2, Rm = { cx: mx1, cy: my1, ux: (pb[0] - pa[0]) / ln, uy: (pb[1] - pa[1]) / ln }, sg = ((cc[0] - mx1) * -Rm.uy + (cc[1] - my1) * Rm.ux) > 0 ? 1 : -1;
-                  rbox(trad, Rm, -(t2 - t1) * ln / 2, (t2 - t1) * ln / 2, sg > 0 ? 0 : -.6, sg > 0 ? .6 : 0, OH, OH + 1.2, stone); } } }
-            var aw = 2.4; [-RB.hv - .05, RB.hv + .05].forEach(function (v) { rbox(trad, RB, u0 - aw, u0 + aw, v - .06, v + .06, 0, 5.4 - aw * .6, dark); for (var s4 = 0; s4 < 5; s4++) { var w4 = aw * Math.cos(s4 / 5 * Math.PI / 2); rbox(trad, RB, u0 - w4, u0 + w4, v - .06, v + .06, 5.4 - aw * .6, 5.4 - aw * .6 + (s4 + 1) * aw * .12, dark); } });
-            var RP = { cx: RB.cx + RB.ux * u0, cy: RB.cy + RB.uy * u0, ux: RB.ux, uy: RB.uy }, hd = Math.min(4.6, RB.hv * .62);
-            var y4 = hall(trad, RP, 11, hd, BH, 4.4, { eave: 1.7, pitch: .32 }); hall(trad, RP, 9.6, hd * .85, y4 - 1.7, 3.6, { eave: 2 }); b.H = 20; return; }
+                var far = dC(pa) > maxD * .84 && dC(pb) > maxD * .84, ends = dOf(pa) <= 19 || dOf(pb) <= 19; if (ln < .5 || ends) continue;
+                var Rw = { cx: (pa[0] + pb[0]) / 2, cy: (pa[1] + pb[1]) / 2, ux: (pb[0] - pa[0]) / ln, uy: (pb[1] - pa[1]) / ln }, sg = ((cc[0] - Rw.cx) * -Rw.uy + (cc[1] - Rw.cy) * Rw.ux) > 0 ? 1 : -1, v0 = sg > 0 ? 0 : -.6, v1 = sg > 0 ? .6 : 0;
+                if (far) { rbox(trad, Rw, -ln / 2 - .02, ln / 2 + .02, v0, v1, OH, OH + .9, brick); for (var m1 = .2; m1 < ln - .5; m1 += 1.4) rbox(trad, Rw, -ln / 2 + m1, -ln / 2 + m1 + .9, v0, v1, OH + .9, OH + 1.5, brick); rbox(trad, Rw, -ln / 2, ln / 2, v0 - .03, v1 + .03, OH + 1.5, OH + 1.6, brickC); }   /* 여장: merlons 0.9 m, gaps 0.5 m */
+                else rbox(trad, Rw, -ln / 2 - .02, ln / 2 + .02, v0, v1, OH, OH + .7, brick); } }   /* the inner edge's low wall */
+            var aw = 1.7, ah = 4.5; [-hv - .05, hv + .05].forEach(function (v) { rbox(trad, RBc, -aw, aw, v - .06, v + .06, 0, ah - aw, dark); for (var s4 = 0; s4 < 6; s4++) { var w4 = aw * Math.cos(s4 / 6 * Math.PI / 2); rbox(trad, RBc, -w4, w4, v - .06, v + .06, ah - aw, ah - aw + (s4 + 1) * aw / 6, dark); } });
+            /* the pavilion: 5 x 2 bays, its columns about 19.6 x 8 m, the lower eaves 2.5 m out (about 25 m, past the base's top at both ends as in the photographs), the upper storey a little smaller */
+            var y4 = hall(trad, RBc, 9.8, Math.min(4.2, hv * .56), BH, 3.4, { eave: 2.5, pitch: .3, wall: '#5e2a22', bays: [5, 2], roof: '#4a4744' }); hall(trad, RBc, 9.0, Math.min(3.6, hv * .48), y4 - 1.7, 3.2, { eave: 2.6, wall: '#6a3a2c', bays: [5, 2], roof: '#4a4744' });   /* dark red woodwork between the columns (the photographs), not plastered walls */ b.H = 16; return; }
           if (nm !== '광화문') { var bh2 = 6.2, aw = Math.min(2.6, hv * .35); rbox(trad, R, -hu, hu, -hv, hv, 0, bh2, rgb('#c9c2b4')); rbox(trad, R, -hu - .2, hu + .2, -hv - .2, hv + .2, bh2 - .5, bh2, rgb('#b5ad9e'));
             [-hv - .05, hv + .05].forEach(function (v) { rbox(trad, R, -aw, aw, v - .06, v + .06, 0, 5.2 - aw * .6, rgb('#1d1f22')); for (var s3 = 0; s3 < 5; s3++) { var w3 = aw * Math.cos(s3 / 5 * Math.PI / 2); rbox(trad, R, -w3, w3, v - .06, v + .06, 5.2 - aw * .6, 5.2 - aw * .6 + (s3 + 1) * aw * .12, rgb('#1d1f22')); } });
             var y3 = hall(trad, R, hu * .7, hv * .62, bh2, 4.4, { eave: 1.7, pitch: .32 }); hall(trad, R, hu * .62, hv * .52, y3 - 1.7, 3.6, { eave: 2 }); return; }
