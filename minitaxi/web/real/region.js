@@ -44,8 +44,10 @@
   /* the country's road tunnels and 지하차도 with their real sizes (tools/korea_tunnels.py, tunnels.json: 국토교통부
      전국도로터널정보표준데이터), matched in real.js to the map's tunnel roads */
   var TUNP = null; function tunnels() { if (!TUNP) TUNP = getJ('seoul/tunnels.json').then(function (t) { RG.tunnels = JSON.parse(t); }).catch(function () { RG.tunnels = []; }); return TUNP; }
+  /* and the road bridges (tools/korea_bridges.py, bridges.json: 국토교통부 전국교량표준데이터) */
+  var BRIP = null; function bridges() { if (!BRIP) BRIP = getJ('seoul/bridges.json').then(function (t) { RG.bridges = JSON.parse(t); }).catch(function () { RG.bridges = []; }); return BRIP; }
   function tilesOf(ra) {
-    return Promise.all(ra.want.map(function (t) { return getTile(t[0], t[1]); }).concat([coast(), tunnels()])).then(function (tl) { tl = tl.slice(0, ra.want.length); tl.forEach(function (t, i) { if (t) t.__t = ra.want[i]; }); tl = tl.filter(Boolean);   /* (each tile knows where it is: its heights go into the region's grid) */ if (!tl.length) throw new Error('구역 데이터 없음');
+    return Promise.all(ra.want.map(function (t) { return getTile(t[0], t[1]); }).concat([coast(), tunnels(), bridges()])).then(function (tl) { tl = tl.slice(0, ra.want.length); tl.forEach(function (t, i) { if (t) t.__t = ra.want[i]; }); tl = tl.filter(Boolean);   /* (each tile knows where it is: its heights go into the region's grid) */ if (!tl.length) throw new Error('구역 데이터 없음');
       /* a big river is kept once, in w/<id>.json.gz; fetch each the region's tiles name */
       var ids = {}; tl.forEach(function (t) { ['water', 'islands'].forEach(function (k) { (t[k] || []).forEach(function (it) { if (it.f) ids[it.id] = 1; }); }); });
       (window.TM = window.TM || []).push(['tiles got', performance.now()]); var ks = Object.keys(ids), big = {};
@@ -95,6 +97,7 @@
        water wider than 30 m below the street with banks, as the Han: the sea marked to stand 3 m down). Only where some of
        the region is off the coast; a region with no coast in it is sea only if its middle is off the land */
     D.tunnels = (RG.tunnels || []).filter(function (t) { return Math.max(t[2], t[4]) > X0 - 300 && Math.min(t[2], t[4]) < X0 + Wr + 300 && Math.max(t[3], t[5]) > Y0 - 300 && Math.min(t[3], t[5]) < Y0 + Hr + 300; }).map(function (t) { return { nm: t[0], ud: t[1], a: [t[2] - X0, t[3] - Y0], b: [t[4] - X0, t[5] - Y0], len: t[6], w: t[7], sw: t[8], h: t[9], ln: t[10], dir: t[11] }; });   /* the tunnels near the region, its metres */
+    D.bridges = (RG.bridges || []).filter(function (t) { return Math.max(t[1], t[3]) > X0 - 300 && Math.min(t[1], t[3]) < X0 + Wr + 300 && Math.max(t[2], t[4]) > Y0 - 300 && Math.min(t[2], t[4]) < Y0 + Hr + 300; }).map(function (t) { return { nm: t[0], a: [t[1] - X0, t[2] - Y0], b: [t[3] - X0, t[4] - Y0], len: t[5], w: t[6], sw: t[7], h: t[8], ln: t[9], sep: t[10], kind: t[11], cl: t[12], dir: t[13] }; });   /* the bridges near the region (kind: korea_bridges.py's KINDS) */
     if (RG.coast) { var X1 = X0 + Wr, Y1 = Y0 + Hr, landA = 0, isl = [], ra2 = function (r) { var a = 0; for (var i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] - r[i][0]) * (r[j][1] + r[i][1]); return Math.abs(a / 2); }, mid = false;
       RG.coast.forEach(function (L) { var b = L.b; if (b[2] < X0 || b[0] > X1 || b[3] < Y0 || b[1] > Y1) return; var c = clip(L.p.map(sh)); if (c.length > 2) { landA += ra2(c); isl.push(c); } if (inRing(X0 + Wr / 2, Y0 + Hr / 2, L.p)) mid = true; });
       if (landA < Wr * Hr * .995 && (isl.length || !mid)) { var sea = [], k5; for (k5 = 0; k5 < 8; k5++) sea.push([Wr * k5 / 8, 0]); for (k5 = 0; k5 < 8; k5++) sea.push([Wr, Hr * k5 / 8]); for (k5 = 8; k5 > 0; k5--) sea.push([Wr * k5 / 8, Hr]); for (k5 = 8; k5 > 0; k5--) sea.push([0, Hr * k5 / 8]); sea.sea = 1;   /* the region's edge, in steps (real.js takes a ring of under 6 corners for a pond) */ D.water.push(sea); isl.forEach(function (c) { c.coast = 1; D.islands.push(c); }); D.sea = 1;
