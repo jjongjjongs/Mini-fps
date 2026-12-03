@@ -65,17 +65,17 @@ function* worldGen(bg) {
      4.5 m (도로의 구조·시설 기준에 관한 규칙 제18조, 차도의 시설한계), and the deck about 1.5-2 m deep. The road climbs to it
      at 7 percent, a ramp's steepest (같은 규칙 제24조: 연결로 최대 종단경사 5-8%), starting from the junction where it
      leaves the street; a road joining the deck up there climbs with it */
-  var NH = {}, LVH = 6.5, GRD = .07;
+  var NH = {}, LVH = 6.5, GRD = .07, RAILN = [];   /* RAILN: [x, y, height] where a railway viaduct must pass over a raised road (drawn with the railways, below) */
   (function () { var R = D.roads, cand = R.map(function (r) { return !r.tn && (!!r.br || (r.ly || 0) > 0); }), lvl = function (ri) { return cand[ri] ? Math.max(1, R[ri].ly || 0) : 0; };
     var G = {}, CS = 40, put = function (a, b, tag) { for (var gx = Math.floor(Math.min(a[0], b[0]) / CS); gx <= Math.floor(Math.max(a[0], b[0]) / CS); gx++) for (var gy = Math.floor(Math.min(a[1], b[1]) / CS); gy <= Math.floor(Math.max(a[1], b[1]) / CS); gy++) (G[gx + ',' + gy] = G[gx + ',' + gy] || []).push([a, b, tag]); };
     R.forEach(function (r, ri) { if (r.tn) return; for (var i = 0; i < r.n.length - 1; i++) put(P[r.n[i]], P[r.n[i + 1]], { ri: ri, a: r.n[i], b: r.n[i + 1] }); });
-    (D.rails || []).forEach(function (r) { if (r.br) return; for (var i = 0; i < r.p.length - 1; i++) put(r.p[i], r.p[i + 1], { rail: 1 }); });
-    var X = function (p, q, a, b) { var d1x = q[0] - p[0], d1y = q[1] - p[1], d2x = b[0] - a[0], d2y = b[1] - a[1], den = d1x * d2y - d1y * d2x; if (Math.abs(den) < 1e-9) return false; var t = ((a[0] - p[0]) * d2y - (a[1] - p[1]) * d2x) / den, u = ((a[0] - p[0]) * d1y - (a[1] - p[1]) * d1x) / den; return t > .02 && t < .98 && u > .02 && u < .98; };
+    (D.rails || []).forEach(function (r) { for (var i = 0; i < r.p.length - 1; i++) put(r.p[i], r.p[i + 1], { rail: 1, br: !!r.br }); });
+    var X = function (p, q, a, b) { var d1x = q[0] - p[0], d1y = q[1] - p[1], d2x = b[0] - a[0], d2y = b[1] - a[1], den = d1x * d2y - d1y * d2x; if (Math.abs(den) < 1e-9) return false; var t = ((a[0] - p[0]) * d2y - (a[1] - p[1]) * d2x) / den, u = ((a[0] - p[0]) * d1y - (a[1] - p[1]) * d1x) / den; return t >= 0 && t <= 1 && u > .02 && u < .98; };   /* (the bridge's own node may stand right over the road below) */
     var acc = R.map(function () { return false; });
     R.forEach(function (r, ri) { if (!cand[ri]) return; var L = 0, me = lvl(ri);
       for (var i = 0; i < r.n.length - 1 && !acc[ri]; i++) { var p = P[r.n[i]], q = P[r.n[i + 1]]; L += len2(p, q); var seen2 = new Set();
         for (var gx = Math.floor(Math.min(p[0], q[0]) / CS); gx <= Math.floor(Math.max(p[0], q[0]) / CS) && !acc[ri]; gx++) for (var gy = Math.floor(Math.min(p[1], q[1]) / CS); gy <= Math.floor(Math.max(p[1], q[1]) / CS) && !acc[ri]; gy++) (G[gx + ',' + gy] || []).forEach(function (e) { if (acc[ri] || seen2.has(e)) return; seen2.add(e); var t = e[2];
-          if (t.rail ? true : (t.ri !== ri && lvl(t.ri) < me && t.a !== r.n[i] && t.a !== r.n[i + 1] && t.b !== r.n[i] && t.b !== r.n[i + 1])) { if (X(p, q, e[0], e[1])) acc[ri] = true; } }); }
+          if (t.rail ? !t.br : (t.ri !== ri && lvl(t.ri) < me && t.a !== r.n[i] && t.a !== r.n[i + 1] && t.b !== r.n[i] && t.b !== r.n[i + 1])) { if (X(p, q, e[0], e[1])) acc[ri] = true; } }); }
       if (L > 150) acc[ri] = true; });
     /* the rest of a deck: candidates joined to a raised one, end to end */
     var wOf = {}; R.forEach(function (r, ri) { if (cand[ri]) r.n.forEach(function (n) { (wOf[n] = wOf[n] || []).push(ri); }); });
@@ -103,19 +103,25 @@ function* worldGen(bg) {
        must; the road below is kept where it is */
     var I2 = function (p, q, a, b) { var d1x = q[0] - p[0], d1y = q[1] - p[1], d2x = b[0] - a[0], d2y = b[1] - a[1], den = d1x * d2y - d1y * d2x; if (Math.abs(den) < 1e-9) return null; var t = ((a[0] - p[0]) * d2y - (a[1] - p[1]) * d2x) / den, u = ((a[0] - p[0]) * d1y - (a[1] - p[1]) * d1x) / den; return t >= -1e-6 && t <= 1 + 1e-6 && u >= -1e-6 && u <= 1 + 1e-6 ? [Math.max(0, Math.min(1, t)), Math.max(0, Math.min(1, u))] : null; };   /* a crossing at a node counts too */
     var nh = function (n) { return NH[n] || 0; }, CLR = 5.9, GR2 = .1, raised = 0;
-    for (var pass = 0; pass < 3; pass++) { var need = [], keep = {}, upW = R.map(function (r) { return !r.tn && r.n.some(function (n) { return nh(n) > .3; }); });   /* every road off the ground now: decks and their ramps */
+    var railN = {}; for (var pass = 0; pass < 6; pass++) { var need = [], keep = {}; railN = {}; var upW = R.map(function (r, ri) { return !r.tn && (acc[ri] || r.n.some(function (n) { return nh(n) > .3; })); });   /* every road off the ground now: decks and their ramps */
     R.forEach(function (r, ri) { if (!upW[ri]) return; for (var i = 0; i < r.n.length - 1; i++) { var a = r.n[i], b = r.n[i + 1], p = P[a], q = P[b], seen3 = new Set();
-      for (var gx = Math.floor(Math.min(p[0], q[0]) / CS); gx <= Math.floor(Math.max(p[0], q[0]) / CS); gx++) for (var gy = Math.floor(Math.min(p[1], q[1]) / CS); gy <= Math.floor(Math.max(p[1], q[1]) / CS); gy++) (G[gx + ',' + gy] || []).forEach(function (e) { var t = e[2]; if (t.rail || seen3.has(e) || t.ri === ri || (upW[t.ri] && t.ri < ri)) return; seen3.add(e); if (t.a === a || t.a === b || t.b === a || t.b === b) return;
+      for (var gx = Math.floor(Math.min(p[0], q[0]) / CS); gx <= Math.floor(Math.max(p[0], q[0]) / CS); gx++) for (var gy = Math.floor(Math.min(p[1], q[1]) / CS); gy <= Math.floor(Math.max(p[1], q[1]) / CS); gy++) (G[gx + ',' + gy] || []).forEach(function (e) { var t = e[2]; if (seen3.has(e)) return;
+          if (t.rail) { seen3.add(e); var xr = I2(p, q, e[0], e[1]); if (!xr) return; var hr0 = nh(a) + (nh(b) - nh(a)) * xr[0], hrl = t.br ? 9 : .3, cR = [p[0] + (q[0] - p[0]) * xr[0], p[1] + (q[1] - p[1]) * xr[0]]; if (!t.br && !cand[ri] && hr0 < 1.5) return;   /* a ramp's foot over track on the ground: a level crossing */
+            /* a railway: on the ground, the road goes over it; a viaduct (9 m) goes over a road of the first layer, under one higher */
+            if (!t.br || (cand[ri] && lvl(ri) >= 2) || hr0 >= 12) { if (hr0 - hrl < CLR) [a, b].forEach(function (n) { need.push([hrl + CLR + .05, n]); }); }
+            else if (hrl - hr0 < CLR) railN[Math.round(cR[0]) + ',' + Math.round(cR[1])] = [cR[0], cR[1], hr0 + CLR + .1];
+            return; }
+          if (t.ri === ri || (upW[t.ri] && t.ri < ri)) return; seen3.add(e); if (t.a === a || t.a === b || t.b === a || t.b === b) return;
         var x = I2(p, q, e[0], e[1]); if (!x) return; var h1 = nh(a) + (nh(b) - nh(a)) * x[0], h2 = nh(t.a) + (nh(t.b) - nh(t.a)) * x[1]; if (Math.abs(h1 - h2) >= CLR) return;
-        /* which goes over: the higher layer; on one layer, the one already higher; a service road (a works track on the deck) never over a road */
-        var l1 = lvl(ri), l2 = lvl(t.ri), s1 = r.k === 'service', s2 = R[t.ri].k === 'service', mine = s1 !== s2 ? s2 : l1 !== l2 ? l1 > l2 : h1 >= h2;
+        /* which goes over: the higher layer (a ramp OSM gives no layer: as high as it already is); on one layer, the one already higher; a service road (a works track on the deck) never over a road */
+        var l1 = cand[ri] ? lvl(ri) : Math.round(h1 / LVH), l2 = cand[t.ri] ? lvl(t.ri) : Math.round(h2 / LVH), s1 = r.k === 'service', s2 = R[t.ri].k === 'service', mine = s1 !== s2 && upW[t.ri] ? s2 : l1 !== l2 ? l1 > l2 : h1 >= h2;   /* (a service road's own bridge - a park's, a link between buildings - does go over a street) */
         if (!mine && !upW[t.ri]) return;   /* a street over a deck: not so (a layer read wrongly); left */
         var c = [p[0] + (q[0] - p[0]) * x[0], p[1] + (q[1] - p[1]) * x[0]], U = mine ? [a, b] : [t.a, t.b], L2 = mine ? [t.a, t.b] : [a, b], hl = mine ? h2 : h1;
-        keep[L2[0]] = keep[L2[1]] = 1; U.forEach(function (n) { need.push([hl + CLR + GR2 * len2(c, P[n]), n]); }); }); } });
+        var lw = R[mine ? t.ri : ri].n, uw = R[mine ? ri : t.ri].n; lw.forEach(function (n) { if (uw.indexOf(n) < 0) keep[n] = 1; }); keep[L2[0]] = keep[L2[1]] = 1;   /* the road below stays down all along (not drawn up after the one raised over it) */ U.forEach(function (n) { need.push([hl + CLR + .05, n]); });   /* both ends of the piece over it at that height, the road falling away beyond at 10 percent */ }); } });
     if (!need.length) break; raised += need.length / 2;
-    var H3 = heap(), up3 = {}; need.forEach(function (q) { if (keep[q[1]]) return; if (!(up3[q[1]] >= q[0])) { up3[q[1]] = q[0]; H3.push(q[0], q[1]); } });
+    var H3 = heap(), up3 = {}; need.forEach(function (q) { if (!(up3[q[1]] >= q[0]))   /* (a node both over one road and under another goes up; the next round sees to the other) */ { up3[q[1]] = q[0]; H3.push(q[0], q[1]); } });
     while (H3.n) { var it3 = H3.pop(), v3 = it3[0], n3 = it3[1]; if (v3 < up3[n3]) continue; if (v3 > nh(n3)) NH[n3] = v3; (adj[n3] || []).forEach(function (e) { if (keep[e.to]) return; var v4 = v3 - GR2 * len2(P[n3], P[e.to]); if (v4 > .05 && !(up3[e.to] >= v4)) { up3[e.to] = v4; H3.push(v4, e.to); } }); } }
-    RR.elevRaised = raised;
+    RR.elevRaised = raised; Object.keys(railN).forEach(function (k) { RAILN.push(railN[k]); });
     RR._elev = { anc: anc, up: up, dist: dist, acc: acc };   /* (for tests) */
   })();
   /* the height of a road along it, from its nodes' (segments keep their nodes, in order, as their points) */
@@ -1545,6 +1551,10 @@ var gates = []; segs.forEach(function (s) { if (!s.r.ban) return; [[s.A, false],
         runs.push({ r: r, S: S }); [S[0], S[S.length - 1]].forEach(function (q, i2) { var k3 = ek(i2 ? r.p[r.p.length - 1] : r.p[0]); endH[k3] = Math.max(endH[k3] || 0, q.h); }); });
       runs.forEach(function (R) { var S = R.S; if (R.r.br) return; var k0 = ek(R.r.p[0]), k1 = ek(R.r.p[R.r.p.length - 1]); S[0].h = Math.max(S[0].h, endH[k0] || 0); S[S.length - 1].h = Math.max(S[S.length - 1].h, endH[k1] || 0);
         for (var i = 1; i < S.length; i++) S[i].h = Math.max(S[i].h, S[i - 1].h - (S[i].d - S[i - 1].d) * .035); for (var j = S.length - 2; j >= 0; j--) S[j].h = Math.max(S[j].h, S[j + 1].h - (S[j + 1].d - S[j].d) * .035); });
+      /* where a viaduct crosses a raised road of the first layer it passes over it, 5.9 m clear (RAILN, worked out with
+         the roads' heights), climbing to it at 3.5 percent as the track does elsewhere */
+      if (RAILN.length) runs.forEach(function (R) { var S = R.S, hit = false; S.forEach(function (q) { RAILN.forEach(function (n) { if (Math.hypot(q.p[0] - n[0], q.p[1] - n[1]) < 8 && q.h < n[2]) { q.h = n[2]; hit = true; } }); });
+        if (hit) { for (var i = 1; i < S.length; i++) S[i].h = Math.max(S[i].h, S[i - 1].h - (S[i].d - S[i - 1].d) * .035); for (var j = S.length - 2; j >= 0; j--) S[j].h = Math.max(S[j].h, S[j + 1].h - (S[j + 1].d - S[j].d) * .035); } });
       var sleeperU = 0; runs.forEach(function (R) { var S = R.S, nextPier = 12, nextMast = 25;
         for (var i = 1; i < S.length; i++) { var a = S[i - 1], b = S[i], l = len2(a.p, b.p); if (l < .05) continue; var ux = (b.p[0] - a.p[0]) / l, uy = (b.p[1] - a.p[1]) / l, nx = -uy, ny = ux, P = function (q, e, y) { return [q.p[0] + nx * e, y, q.p[1] + ny * e]; };
           // the ballast's top, its sleepers drawn on it (the texture: one sleeper every 0.6 m)
