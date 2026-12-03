@@ -96,6 +96,27 @@ function* worldGen(bg) {
     Object.keys(up).forEach(function (k) { if (!anc[k]) (adj[k] || []).forEach(function (e) { if (anc[e.to] && !(e.to in dist)) { dist[e.to] = 0; H2.push(0, e.to); } }); });
     while (H2.n) { var it2 = H2.pop(), d0 = -it2[0], n2 = it2[1]; if (d0 > dist[n2]) continue; (adj[n2] || []).forEach(function (e) { var d2 = d0 + len2(P[n2], P[e.to]); if (d2 < MAXD && (!(e.to in dist) || d2 < dist[e.to])) { dist[e.to] = d2; H2.push(-d2, e.to); } }); }
     Object.keys(up).forEach(function (k) { var h = Math.min(up[k], k in dist ? dist[k] * GRD : 1e9); if (h > .05) NH[k] = h; });
+    /* and the clearance kept wherever a raised road passes over another: at least 5.9 m between them there (4.5 m of
+       headroom - 같은 규칙 제18조 - under a deck 1.4 m deep). Where OSM's bridge begins too near a junction of streets
+       for the 7 percent climb to give that (a short overpass whose approach is on fill, or a street below in a dip the
+       game has no ground for), the climb is begun further back, as steep as 10 percent, raising that junction too if it
+       must; the road below is kept where it is */
+    var I2 = function (p, q, a, b) { var d1x = q[0] - p[0], d1y = q[1] - p[1], d2x = b[0] - a[0], d2y = b[1] - a[1], den = d1x * d2y - d1y * d2x; if (Math.abs(den) < 1e-9) return null; var t = ((a[0] - p[0]) * d2y - (a[1] - p[1]) * d2x) / den, u = ((a[0] - p[0]) * d1y - (a[1] - p[1]) * d1x) / den; return t >= -1e-6 && t <= 1 + 1e-6 && u >= -1e-6 && u <= 1 + 1e-6 ? [Math.max(0, Math.min(1, t)), Math.max(0, Math.min(1, u))] : null; };   /* a crossing at a node counts too */
+    var nh = function (n) { return NH[n] || 0; }, CLR = 5.9, GR2 = .1, raised = 0;
+    for (var pass = 0; pass < 3; pass++) { var need = [], keep = {}, upW = R.map(function (r) { return !r.tn && r.n.some(function (n) { return nh(n) > .3; }); });   /* every road off the ground now: decks and their ramps */
+    R.forEach(function (r, ri) { if (!upW[ri]) return; for (var i = 0; i < r.n.length - 1; i++) { var a = r.n[i], b = r.n[i + 1], p = P[a], q = P[b], seen3 = new Set();
+      for (var gx = Math.floor(Math.min(p[0], q[0]) / CS); gx <= Math.floor(Math.max(p[0], q[0]) / CS); gx++) for (var gy = Math.floor(Math.min(p[1], q[1]) / CS); gy <= Math.floor(Math.max(p[1], q[1]) / CS); gy++) (G[gx + ',' + gy] || []).forEach(function (e) { var t = e[2]; if (t.rail || seen3.has(e) || t.ri === ri || (upW[t.ri] && t.ri < ri)) return; seen3.add(e); if (t.a === a || t.a === b || t.b === a || t.b === b) return;
+        var x = I2(p, q, e[0], e[1]); if (!x) return; var h1 = nh(a) + (nh(b) - nh(a)) * x[0], h2 = nh(t.a) + (nh(t.b) - nh(t.a)) * x[1]; if (Math.abs(h1 - h2) >= CLR) return;
+        /* which goes over: the higher layer; on one layer, the one already higher; a service road (a works track on the deck) never over a road */
+        var l1 = lvl(ri), l2 = lvl(t.ri), s1 = r.k === 'service', s2 = R[t.ri].k === 'service', mine = s1 !== s2 ? s2 : l1 !== l2 ? l1 > l2 : h1 >= h2;
+        if (!mine && !upW[t.ri]) return;   /* a street over a deck: not so (a layer read wrongly); left */
+        var c = [p[0] + (q[0] - p[0]) * x[0], p[1] + (q[1] - p[1]) * x[0]], U = mine ? [a, b] : [t.a, t.b], L2 = mine ? [t.a, t.b] : [a, b], hl = mine ? h2 : h1;
+        keep[L2[0]] = keep[L2[1]] = 1; U.forEach(function (n) { need.push([hl + CLR + GR2 * len2(c, P[n]), n]); }); }); } });
+    if (!need.length) break; raised += need.length / 2;
+    var H3 = heap(), up3 = {}; need.forEach(function (q) { if (keep[q[1]]) return; if (!(up3[q[1]] >= q[0])) { up3[q[1]] = q[0]; H3.push(q[0], q[1]); } });
+    while (H3.n) { var it3 = H3.pop(), v3 = it3[0], n3 = it3[1]; if (v3 < up3[n3]) continue; if (v3 > nh(n3)) NH[n3] = v3; (adj[n3] || []).forEach(function (e) { if (keep[e.to]) return; var v4 = v3 - GR2 * len2(P[n3], P[e.to]); if (v4 > .05 && !(up3[e.to] >= v4)) { up3[e.to] = v4; H3.push(v4, e.to); } }); } }
+    RR.elevRaised = raised;
+    RR._elev = { anc: anc, up: up, dist: dist, acc: acc };   /* (for tests) */
   })();
   /* the height of a road along it, from its nodes' (segments keep their nodes, in order, as their points) */
   for (var _fE = 0; _fE < segs.length; _fE++) { var sE = segs[_fE], hzE = sE.n.map(function (n) { return NH[n] || 0; }); sE.hz = hzE; sE.hmax = Math.max.apply(null, hzE); }
