@@ -251,7 +251,7 @@ window.RR = window.RR || {};
     if (RR.mode === 'drive' && RR.drive) { if (RR.drive.active() && RR.drive.arrived()) { RR.drive.clear(); toast('목적지에 도착했어요', 3); } driveT -= dt; if (RR.drive.active() && RR.drive.off() > 250 && driveT <= 0) { driveT = 10; RR.drive.reroute(); } }   /* the drive's way: arrived, or gone off it - found again */
     var goal = RR.mode === 'drive' ? (RR.drive ? RR.drive.goal() : null) : occ && dest ? dest : null; if (!goal && fares.length && RR.mode !== 'drive') { var nf = null; fares.forEach(function (f) { if (!nf || Math.hypot(f.x - t.x, f.y - t.y) < Math.hypot(nf.x - t.x, nf.y - t.y)) nf = f; }); goal = nf; }
     rerouteT -= dt; if (goal && rerouteT <= 0) { rerouteT = 1.5; var off = !route || route.goal !== goal || offRoute(t);
-      if (off) { var hx = Math.sin(t.a), hy = -Math.cos(t.a), a = nearLane(t.x, t.y, hx, hy, 30, t.z || 0), b = goal.q || nearLane(goal.lx != null ? goal.lx : goal.x, goal.ly != null ? goal.ly : goal.y, null, null, 30) || null;
+      if (off) { var hx = Math.sin(t.a), hy = -Math.cos(t.a), a = nearLane(t.x, t.y, hx, hy, 30, t.z || 0) || nearLane(t.x, t.y, hx, hy, 30), b = goal.q || nearLane(goal.lx != null ? goal.lx : goal.x, goal.ly != null ? goal.ly : goal.y, null, null, 30) || null;
         if (goal.L && !goal.q) b = { L: goal.L, s: goal.s }; route = a && b ? findRoute(a, b) : null; if (route) route.goal = goal; drawRoute(); } }
     if (!goal && route) clearRoute();
     // the guide: how far, and the next turn
