@@ -78,6 +78,11 @@ function* worldGen(bg) {
      straight line) */
   var BASE = {}, BRI = {};   /* BRI: nodes inside a bridge (off the land) */
   var TNI = {};   /* TNI: nodes inside a tunnel */
+  /* td: a real tunnel - through a hill, or an underpass (지하차도). The data's tunnel flag also covers a way through a
+     building (tunnel=building_passage) and a roofed-over lane (covered=yes): short, and on the level, they stay on the
+     ground. A tunnel is one named as one (…터널, …지하차도, …굴), or any but a service road at least 60 m long */
+  D.roads.forEach(function (r) { if (!r.tn) return; var L = 0; for (var i = 0; i < r.n.length - 1; i++) if (P[r.n[i]] && P[r.n[i + 1]]) L += len2(P[r.n[i]], P[r.n[i + 1]]);
+    r.td = /터널|지하차도|지하보차도|굴$|tunnel|underpass/i.test(r.nm || '') || (r.k !== 'service' && L >= 60) ? 1 : 0; });
   (function () { var R = D.roads; Object.keys(adj).forEach(function (k) { BASE[k] = TH(P[k][0], P[k][1]); });
     var run = function (isIt) { var onX = {}, inner = {}; R.forEach(function (r) { if (isIt(r)) r.n.forEach(function (n) { onX[n] = 1; }); });
       Object.keys(adj).forEach(function (k) { if (onX[k] && adj[k].every(function (e) { return isIt(R[e.r]); }) && adj[k].length > 1) inner[k] = 1; });
@@ -86,7 +91,7 @@ function* worldGen(bg) {
         Object.keys(d).forEach(function (n) { if (!inner[n]) return; var w = 1 / Math.max(.5, d[n]); W1[n] = (W1[n] || 0) + w; H1[n] = (H1[n] || 0) + w * BASE[e0]; }); });
       Object.keys(inner).forEach(function (n) { if (W1[n]) BASE[n] = H1[n] / W1[n]; }); return inner; };
     BRI = run(function (r) { return r.br && !r.tn; });
-    TNI = run(function (r) { return !!r.tn; });   /* a tunnel: likewise a straight run from portal to portal (under a mountain, its own line through it) */
+    TNI = run(function (r) { return !!r.td; });   /* a tunnel: likewise a straight run from portal to portal (under a mountain, its own line through it) */
     Object.keys(TNI).forEach(function (n) { BRI[n] = 1; });
   })();
   var NH = {}, LVH = 6.5, GRD = .07, RAILN = [];   /* RAILN: [x, y, height] where a railway viaduct must pass over a raised road (drawn with the railways, below) */
@@ -164,11 +169,11 @@ function* worldGen(bg) {
        with a little earth over it, 6.5 m in all - so each portal is sunk by that, less however much the land over the
        tunnel's first 60 m rises above the portal (the hill already giving that cover) */
     var PORT = 6.5;
-    R.forEach(function (r) { if (!r.tn || r.n.length < 2) return; [0, 1].forEach(function (e) { var ns = e ? r.n.slice().reverse() : r.n, n0 = ns[0]; if (TNI[n0] || !P[n0]) return;
+    R.forEach(function (r) { if (!r.td || r.n.length < 2) return; [0, 1].forEach(function (e) { var ns = e ? r.n.slice().reverse() : r.n, n0 = ns[0]; if (TNI[n0] || !P[n0]) return;
       var g0 = TH(P[n0][0], P[n0][1]), rise = 0, L = 0; for (var i = 0; i < ns.length - 1 && L < 60; i++) { var p = P[ns[i]], q = P[ns[i + 1]], l = len2(p, q); for (var t = 5; t <= l && L + t <= 60; t += 5) rise = Math.max(rise, TH(p[0] + (q[0] - p[0]) * t / l, p[1] + (q[1] - p[1]) * t / l) - g0); L += l; }
       var d = Math.max(0, PORT - rise); if (d > .05) want[n0] = Math.max(want[n0] || 0, d); }); });
     if (!Object.keys(want).length) return;
-    Object.keys(adj).forEach(function (k) { var ng = 0, nt = 0; adj[k].forEach(function (e) { if (R[e.r].tn) nt++; else if (R[e.r].k !== 'service') ng++; }); if (!TNI[k] && (ng >= 3 || (ng >= 2 && nt >= 1) || (ng >= 1 && sigSet.has(+k)))) anc2[k] = 1; });
+    Object.keys(adj).forEach(function (k) { var ng = 0, nt = 0; adj[k].forEach(function (e) { if (R[e.r].td) nt++; else if (R[e.r].k !== 'service') ng++; }); if (!TNI[k] && (ng >= 3 || (ng >= 2 && nt >= 1) || (ng >= 1 && sigSet.has(+k)))) anc2[k] = 1; });
     var hp = function () { var h = []; return { push: function (v, n) { h.push([v, n]); h.sort(function (a, b) { return b[0] - a[0]; }); }, pop: function () { return h.shift(); }, get n() { return h.length; } }; };
     var down = {}, H1 = hp(); Object.keys(want).forEach(function (k) { down[k] = want[k]; H1.push(want[k], +k); });
     while (H1.n) { var it = H1.pop(), v = it[0], n = it[1]; if (v < down[n] || anc2[n]) continue; (adj[n] || []).forEach(function (e) { var v2 = v - GRD * len2(P[n], P[e.to]); if (v2 > .05 && v2 > (down[e.to] || 0)) { down[e.to] = v2; H1.push(v2, e.to); } }); }
@@ -176,7 +181,7 @@ function* worldGen(bg) {
     while (H2.n) { var it2 = H2.pop(), d0 = -it2[0], n2 = it2[1]; if (d0 > dist[n2]) continue; (adj[n2] || []).forEach(function (e) { var d2 = d0 + len2(P[n2], P[e.to]); if (d2 < 400 && (dist[e.to] == null || d2 < dist[e.to])) { dist[e.to] = d2; H2.push(-d2, e.to); } }); }
     Object.keys(down).forEach(function (k) { var d = Math.min(down[k], dist[k] != null ? dist[k] * GRD : 1e9); if (d > .05) NH[k] = (NH[k] || 0) - d; });
     RR.tunnelNodes = Object.keys(down).length; })();
-  var TNE = {}; D.roads.forEach(function (r) { if (r.tn) for (var i = 0; i < r.n.length - 1; i++) TNE[Math.min(r.n[i], r.n[i + 1]) + ',' + Math.max(r.n[i], r.n[i + 1])] = 1; });
+  var TNE = {}; D.roads.forEach(function (r) { if (r.td) for (var i = 0; i < r.n.length - 1; i++) TNE[Math.min(r.n[i], r.n[i + 1]) + ',' + Math.max(r.n[i], r.n[i + 1])] = 1; });
   /* the height of a road along it, from its nodes' (segments keep their nodes, in order, as their points) */
   for (var _fE = 0; _fE < segs.length; _fE++) { var sE = segs[_fE], hzE = sE.n.map(function (n) { return NH[n] || 0; }); sE.hz = hzE; sE.hmax = Math.max.apply(null, hzE); sE.hmin = Math.min.apply(null, hzE); sE.bz = sE.n.map(function (n) { return BASE[n] != null ? BASE[n] : TH(P[n][0], P[n][1]); }); sE.gn = sE.n.map(function (n) { return !BRI[n]; }); sE.tp = sE.n.slice(1).map(function (n, i) { return !!TNE[Math.min(n, sE.n[i]) + ',' + Math.max(n, sE.n[i])]; }); sE.tun = sE.tp.some(Boolean); }   /* tp: the pieces in a tunnel - a straight line from portal to portal, whatever the land over it does */   /* hz: how far up from the land the road is carried (a deck); bz: the land's height for the road there */
   /* 남산: the roads up to N서울타워 - 남산공원길 and the 남측 and 북측 순환로, and the service roads round the tower - are
