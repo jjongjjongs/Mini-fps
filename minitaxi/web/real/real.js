@@ -48,6 +48,31 @@ function* worldGen(bg) {
 
   // node-level edges, each way's consecutive pairs
   /* roads in tunnels (Gwanghwamun's underpass) run under the junctions above: left out, so they make no false crossings */
+  /* tunnels the map's roads do not mark: a tunnel in 국토교통부's table (D.tunnels) with no tunnel road along it, where
+     an ordinary road runs through both its portals (OSM has many a tunnel untagged - 문경새재터널, 김천3터널): the road is
+     cut at the portals (a node put in at each) and the part between made a tunnel, with that entry's size and name. An
+     entry with one point for both ends: the road's stretch of the tunnel's length round the nearest place to it. */
+  (function () { var TR = D.tunnels || []; if (!TR.length) return; var R = D.roads, used = {}, MAINK = /^(motorway|trunk|primary|secondary|tertiary|unclassified|residential)(_link)?$/;
+    var dSeg = function (p, a, b) { var dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1e-9, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)); return Math.hypot(a[0] + dx * t - p[0], a[1] + dy * t - p[1]); };
+    var proj = function (pts, q) { var bd = 1e18, bs = 0, run = 0; for (var i = 0; i < pts.length - 1; i++) { var a = pts[i], b = pts[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1e-9, t = Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / (l * l))), d = Math.hypot(a[0] + dx * t - q[0], a[1] + dy * t - q[1]); if (d < bd) { bd = d; bs = run + t * l; } run += l; } return [bd, bs, run]; };
+    var add = [];
+    TR.forEach(function (t) { var one = len2(t.a, t.b) < .3 * t.len, best = null;
+      R.forEach(function (r, ri) { if (r.tn || used[ri] || !MAINK.test(r.k) || r.n.length < 2) return; var pts = r.n.map(function (n) { return P[n]; }); if (pts.some(function (p) { return !p; })) return; var s0, s1, sc;
+        if (one) { var m = proj(pts, t.a); if (m[0] > 30) return; s0 = Math.max(0, m[1] - t.len / 2); s1 = Math.min(m[2], m[1] + t.len / 2); sc = m[0]; if (s1 - s0 < Math.min(t.len, 40) * .5) return; }
+        else { var pa = proj(pts, t.a), pb = proj(pts, t.b), L = pa[2], inA = pa[0] < 30, inB = pb[0] < 30;
+          if (inA && inB) { s0 = Math.min(pa[1], pb[1]); s1 = Math.max(pa[1], pb[1]); if (s1 - s0 < .5 * t.len || s1 - s0 > 1.5 * t.len + 60) return; sc = pa[0] + pb[0]; }
+          else if ((inA || inB) && (r.c0 || r.c1)) { var pin = inA ? pa : pb, out = inA ? t.b : t.a, toEnd = len2(pts[pts.length - 1], out) < len2(pts[0], out);   /* one portal in the region, the road going on out of it towards the other */
+            if (toEnd ? !r.c1 : !r.c0) return; s0 = toEnd ? pin[1] : 0; s1 = toEnd ? L : pin[1]; if (s1 - s0 < 20) return; sc = pin[0] + 40; }
+          else return;
+          if (t.dir && r.o) { var ux = pts[pts.length - 1][0] - pts[0][0], uy = pts[pts.length - 1][1] - pts[0][1]; if (ux * (t.b[0] - t.a[0]) + uy * (t.b[1] - t.a[1]) < 0) sc += 100; } }   /* of a pair of bores, the one its traffic runs along */
+        if (!best || sc < best.sc) best = { ri: ri, s0: s0, s1: s1, sc: sc }; });
+      if (best && best.sc < 100 + 60) { used[best.ri] = 1; add.push([best, t]); } });
+    var cutAt = function (r, s) { var run = 0; for (var i = 0; i < r.n.length - 1; i++) { var a = P[r.n[i]], b = P[r.n[i + 1]], l = len2(a, b); if (run + l >= s - 1e-6) { var f = (s - run) / (l || 1); if (f * l < 3) return i; if ((1 - f) * l < 3) return i + 1; P.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]); r.n.splice(i + 1, 0, P.length - 1); return i + 1; } run += l; } return r.n.length - 1; };
+    var made = 0; add.forEach(function (it) { var b = it[0], t = it[1], r = R[b.ri], i1 = cutAt(r, b.s1), i0 = cutAt(r, b.s0); i1 = cutAt(r, b.s1); if (i1 - i0 < 1) return;
+      var mk = function (n, tun) { var o = {}; for (var k in r) o[k] = r[k]; o.n = n; if (tun) { o.tn = 1; o.tw = t; o.vt = 1; } return o; };
+      var parts = []; if (i0 > 0) parts.push(mk(r.n.slice(0, i0 + 1), 0)); parts.push(mk(r.n.slice(i0, i1 + 1), 1)); if (i1 < r.n.length - 1) parts.push(mk(r.n.slice(i1), 0));
+      parts.forEach(function (p, k) { p.c0 = k === 0 ? r.c0 : 0; p.c1 = k === parts.length - 1 ? r.c1 : 0; }); R[b.ri] = parts[0]; for (var k = 1; k < parts.length; k++) R.push(parts[k]); made++; });
+    RR.tunnelsAdded = made; })();
   var adj = {}; D.roads.forEach(function (r, ri) { for (var i = 0; i < r.n.length - 1; i++) { var a = r.n[i], b = r.n[i + 1]; if (a === b) continue; (adj[a] = adj[a] || []).push({ to: b, r: ri, fw: 1 }); (adj[b] = adj[b] || []).push({ to: a, r: ri, fw: 0 }); } });
   var sigSet = new Set(D.sig);
   var key = function (n) { var e = adj[n]; if (!e || e.length !== 2) return true; var r0 = D.roads[e[0].r], r1 = D.roads[e[1].r]; return r0.k !== r1.k || r0.l !== r1.l || r0.o !== r1.o || (r0.o && e[0].fw === e[1].fw) || sigSet.has(n); };
@@ -82,25 +107,32 @@ function* worldGen(bg) {
      building (tunnel=building_passage) and a roofed-over lane (covered=yes): short, and on the level, they stay on the
      ground. A tunnel is one named as one (…터널, …지하차도, …굴), or any but a service road at least 60 m long */
   D.roads.forEach(function (r) { if (!r.tn) return; var L = 0; for (var i = 0; i < r.n.length - 1; i++) if (P[r.n[i]] && P[r.n[i + 1]]) L += len2(P[r.n[i]], P[r.n[i + 1]]);
-    r.td = /터널|지하차도|지하보차도|굴$|tunnel|underpass/i.test(r.nm || '') || (r.k !== 'service' && L >= 60) ? 1 : 0; });
+    r.td = r.tw || /터널|지하차도|지하보차도|굴$|tunnel|underpass/i.test(r.nm || '') || (r.k !== 'service' && L >= 60) ? 1 : 0; });
   /* each tunnel road matched to its entry in 국토교통부's table of road tunnels (D.tunnels, region.js): the one whose
-     portal-to-portal line the road keeps nearest to (within 35 m and 12% of its length - a long tunnel curves away from
+     portal-to-portal line the road keeps nearest to (within 35 m and a quarter of its length - a long tunnel curves away from
      that line), running the same way, and not much shorter or longer. It gives the tunnel its real width, footways
      and height (tw), and its name; a road matched is a tunnel whatever its length */
   (function () { var TR = D.tunnels || []; if (!TR.length) return;
     var dSeg = function (p, a, b) { var dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1e-9, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)); return Math.hypot(a[0] + dx * t - p[0], a[1] + dy * t - p[1]); };
     D.roads.forEach(function (r) { if (!r.tn) return; var pts = r.n.map(function (n) { return P[n]; }).filter(Boolean); if (pts.length < 2) return; var L = 0; for (var i = 0; i < pts.length - 1; i++) L += len2(pts[i], pts[i + 1]);
       var A = pts[0], B = pts[pts.length - 1], ux = B[0] - A[0], uy = B[1] - A[1], ul = Math.hypot(ux, uy) || 1, best = null, bs = 1e9;
-      TR.forEach(function (t) { var tl = len2(t.a, t.b) || 1, tol = 35 + .12 * Math.max(t.len, tl); if (L > t.len * 1.5 + 80 || L < Math.min(40, .3 * t.len)) return;
-        if (tl < .3 * t.len) {   /* an entry with one point for both ends (the table has some): the tunnel's middle - every point of the road within half the tunnel's length of it, the road's own middle nearest */
-          var far = 0, mid = null, run = 0; for (var i = 0; i < pts.length; i++) far = Math.max(far, len2(pts[i], t.a)); if (far > t.len / 2 + tol + 300) return;
-          for (var i = 0; i < pts.length - 1 && !mid; i++) { var l = len2(pts[i], pts[i + 1]); if (run + l >= L / 2) { var f = (L / 2 - run) / (l || 1); mid = [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f]; } run += l; }
-          var dm = mid ? len2(mid, t.a) : far; if (dm < bs) { bs = dm; best = t; } return; }
-        var worst = 0; for (var i = 0; i < pts.length && worst <= tol; i++) worst = Math.max(worst, dSeg(pts[i], t.a, t.b)); if (worst > tol) return;
-        if (ul > 20 && tl > 20 && Math.abs((ux * (t.b[0] - t.a[0]) + uy * (t.b[1] - t.a[1])) / ul / tl) < .6) return;
-        var sc = worst + (t.dir && r.o && ux * (t.b[0] - t.a[0]) + uy * (t.b[1] - t.a[1]) < 0 ? 100 : 0);   /* of a pair of bores (상행, 하행), the one its traffic runs along */
+      TR.forEach(function (t) { var tl = len2(t.a, t.b) || 1, tol = 35 + .25 * Math.max(t.len, tl); if (L < (r.k === 'service' ? Math.min(40, .3 * t.len) : 15)) return;   /* (a tunnel curves away from its portal-to-portal line by up to a quarter of its length; a short piece of one is still it, but not a short service way - a passage through a building) */
+        var sc;
+        if (tl < .3 * t.len) {   /* an entry with one point for both ends (the table has some): the tunnel's middle - the road passing near it */
+          var dp = 1e9; for (var i = 0; i < pts.length - 1; i++) dp = Math.min(dp, dSeg(t.a, pts[i], pts[i + 1])); if (dp > 60 + .1 * t.len) return;
+          var far = 0; for (var i = 0; i < pts.length; i++) far = Math.max(far, len2(pts[i], t.a)); sc = dp + (far > t.len / 2 + tol ? 30 : 0); }
+        else { var worst = 0; for (var i = 0; i < pts.length; i++) worst = Math.max(worst, dSeg(pts[i], t.a, t.b));
+          if (worst <= tol && !(L > t.len * 1.5 + 80)) { if (ul > 20 && tl > 20 && Math.abs((ux * (t.b[0] - t.a[0]) + uy * (t.b[1] - t.a[1])) / ul / tl) < .6) return; sc = worst; }
+          else { var da = 1e9, db = 1e9; for (var i = 0; i < pts.length - 1; i++) { da = Math.min(da, dSeg(t.a, pts[i], pts[i + 1])); db = Math.min(db, dSeg(t.b, pts[i], pts[i + 1])); }   /* a road longer than the tunnel (two tunnels and the gap between them as one way in the map): both its portals on it */
+            if (da > 40 + .05 * t.len || db > 40 + .05 * t.len) return; sc = Math.max(da, db) + 50; } }
+        sc += t.dir && r.o && ux * (t.b[0] - t.a[0]) + uy * (t.b[1] - t.a[1]) < 0 ? 100 : 0;   /* of a pair of bores (상행, 하행), the one its traffic runs along */
         if (sc < bs) { bs = sc; best = t; } });
-      if (best) { r.tw = best; r.td = 1; } });
+      if (best && !r.vt) { r.tw = best; r.td = 1; } });   /* (a road cut into a tunnel above keeps the entry it was cut for) */
+    /* a pair of bores both nearest the same entry (the table gives some pairs one point each): the other bore's entry to one of them */
+    var base = function (n) { return n.replace(/\(.*?\)\s*$/, '').trim(); }, byT = new Map();
+    D.roads.forEach(function (r) { if (r.tw) { if (!byT.has(r.tw)) byT.set(r.tw, []); byT.get(r.tw).push(r); } });
+    var usedT = new Set(byT.keys()); byT.forEach(function (rs, t) { var ws = rs.filter(function (r) { return r.o; }); if (ws.length < 2) return; var twin = TR.filter(function (u) { return u !== t && !usedT.has(u) && base(u.nm) === base(t.nm); })[0]; if (!twin) return; usedT.add(twin);
+      var d0 = ws[0].n, ux = P[d0[d0.length - 1]][0] - P[d0[0]][0], uy = P[d0[d0.length - 1]][1] - P[d0[0]][1]; ws.forEach(function (r) { var dn = r.n, vx = P[dn[dn.length - 1]][0] - P[dn[0]][0], vy = P[dn[dn.length - 1]][1] - P[dn[0]][1]; if (ux * vx + uy * vy < 0) r.tw = twin; }); });   /* the bore running the other way */
     RR.tunnelsMatched = D.roads.filter(function (r) { return r.tw; }).map(function (r) { return r.tw.nm; }); })();
   (function () { var R = D.roads; Object.keys(adj).forEach(function (k) { BASE[k] = TH(P[k][0], P[k][1]); });
     var run = function (isIt) { var onX = {}, inner = {}; R.forEach(function (r) { if (isIt(r)) r.n.forEach(function (n) { onX[n] = 1; }); });
