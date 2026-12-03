@@ -52,7 +52,7 @@ function* worldGen(bg) {
      (an entry's line curves away by up to a quarter of its length; an entry with one point for both ends is its middle; a
      road longer than the entry - two of them and the gap between as one way - has both its ends on it) */
   function dSegG(p, a, b) { var dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1e-9, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)); return Math.hypot(a[0] + dx * t - p[0], a[1] + dy * t - p[1]); }
-  function recScore(t, r, pts, L, tol0, minLv) { var tl = len2(t.a, t.b) || 1, tol = tol0 + .25 * Math.max(t.len, tl); if (L < minLv) return null; var A = pts[0], B = pts[pts.length - 1], ux = B[0] - A[0], uy = B[1] - A[1], ul = Math.hypot(ux, uy) || 1;   /* (a tunnel curves away from its portal-to-portal line by up to a quarter of its length; a short piece of one is still it, but not a short service way - a passage through a building) */
+  function recScore(t, r, pts, L, tol0, minLv) { var tl = len2(t.a, t.b) || 1, tol = tol0 + .25 * Math.min(Math.max(t.len, tl), Math.max(L, 40));   /* (the allowance for a long entry's curve only as long as the road itself is: a short road by a long viaduct's line is not it - 정릉천고가도로 took the streets crossing the stream) */ if (L < minLv) return null; var A = pts[0], B = pts[pts.length - 1], ux = B[0] - A[0], uy = B[1] - A[1], ul = Math.hypot(ux, uy) || 1;   /* (a tunnel curves away from its portal-to-portal line by up to a quarter of its length; a short piece of one is still it, but not a short service way - a passage through a building) */
         var sc;
         if (tl < .3 * t.len) {   /* an entry with one point for both ends (the table has some): the tunnel's middle - the road passing near it */
           var dp = 1e9; for (var i = 0; i < pts.length - 1; i++) dp = Math.min(dp, dSegG(t.a, pts[i], pts[i + 1])); if (dp > tol0 * 1.7 + .1 * t.len) return null;
@@ -87,13 +87,21 @@ function* worldGen(bg) {
           var hl = Math.max(3, t.len / 2), s0 = Math.max(0, m[1] - hl), s1 = Math.min(m[2], m[1] + hl); if (s1 - s0 < Math.min(t.len, 20) * .5) return; if (!alt || m[0] < alt.sc) alt = { ri: ri, s0: s0, s1: s1, sc: m[0] }; });
         best = alt; }
       if (best) { (cuts[best.ri] = cuts[best.ri] || []).push([best.s0, best.s1, t]); nV++; } });
+    /* a divided road's other carriageway the map left off a viaduct (내부순환로 by 정릉천: one way's road a bridge, the
+       other way's beside it on the ground): an untagged one-way road of the same kind and name, running the other way
+       within 40 m of a one-way bridge's road at least 100 m long, is a bridge for as far as it runs beside it */
+    R.forEach(function (B, bi) { if (!B.br || B.tn || !B.o || !KB.test(B.k || '') || /service/.test(B.k)) return; var IB = inf(bi); if (!IB || IB.L < 100) return; var bA = IB.pts[0], bB = IB.pts[IB.pts.length - 1], bl = len2(bA, bB) || 1, bu = [(bB[0] - bA[0]) / bl, (bB[1] - bA[1]) / bl];
+      var C = new Set(); for (var i = 0; i < IB.pts.length; i += Math.max(1, IB.pts.length >> 3)) near([IB.pts[i]]).forEach(function (ri) { C.add(ri); });
+      C.forEach(function (ri) { var r = R[ri]; if (ri === bi || r.br || r.tn || !r.o || r.k !== B.k || (r.nm || '') !== (B.nm || '')) return; var I = inf(ri); if (!I || I.pts.length < 2) return; var A = I.pts[0], Z = I.pts[I.pts.length - 1], l = len2(A, Z) || 1; if (((Z[0] - A[0]) * bu[0] + (Z[1] - A[1]) * bu[1]) / l > -.8) return;
+        var run = 0, s0 = null, s1 = null; for (var i = 0; i < I.pts.length - 1; i++) { var a = I.pts[i], b = I.pts[i + 1], l2 = len2(a, b); for (var d = 0; d <= l2; d += 4) { var q = [a[0] + (b[0] - a[0]) * d / (l2 || 1), a[1] + (b[1] - a[1]) * d / (l2 || 1)], dd = 1e9; for (var j = 0; j < IB.pts.length - 1; j++) dd = Math.min(dd, dSegG(q, IB.pts[j], IB.pts[j + 1])); if (dd <= 40) { if (s0 == null) s0 = run + d; s1 = run + d; } } run += l2; }
+        if (s0 != null && s1 - s0 >= 60 && !(cuts[ri] || []).some(function (c) { return c[0] < s1 && c[1] > s0; })) { (cuts[ri] = cuts[ri] || []).push([s0, s1, null]); nV++; } }); });
     Object.keys(cuts).forEach(function (ri) { var r = R[ri], cs = cuts[ri].sort(function (x, y) { return x[0] - y[0]; }), keep = []; cs.forEach(function (c) { var l = keep[keep.length - 1]; if (l && c[0] < l[1]) { if (c[1] > l[1]) l[1] = c[1]; } else keep.push(c.slice()); });   /* (overlapping ones: one bridge) */
       var at = function (s) { var run = 0; for (var i = 0; i < r.n.length - 1; i++) { var a = P[r.n[i]], b = P[r.n[i + 1]], l = len2(a, b); if (run + l >= s - 1e-6) { var f = (s - run) / (l || 1); if (f * l < 1) return; if ((1 - f) * l < 1) return; P.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]); r.n.splice(i + 1, 0, P.length - 1); return; } run += l; } };
       keep.forEach(function (c) { at(c[0]); at(c[1]); });
       var cum = [0]; for (var i = 1; i < r.n.length; i++) cum.push(cum[i - 1] + len2(P[r.n[i - 1]], P[r.n[i]])); var idx = function (s) { var bi = 0; for (var i = 0; i < cum.length; i++) if (Math.abs(cum[i] - s) < Math.abs(cum[bi] - s)) bi = i; return bi; };
-      var mk = function (n, t) { var o = {}; for (var k in r) o[k] = r[k]; o.n = n; o.c0 = o.c1 = 0; if (t) { o.br = 1; o.bw = t; o.vb = 1; } return o; }, parts = [], last = 0;
-      keep.forEach(function (c) { var i0 = idx(c[0]), i1 = idx(c[1]); if (i1 <= i0 || i0 < last) return; if (i0 > last) parts.push(mk(r.n.slice(last, i0 + 1), null)); parts.push(mk(r.n.slice(i0, i1 + 1), c[2])); last = i1; });
-      if (!parts.length) return; if (last < r.n.length - 1) parts.push(mk(r.n.slice(last), null)); parts[0].c0 = r.c0; parts[parts.length - 1].c1 = r.c1; R[ri] = parts[0]; for (var k = 1; k < parts.length; k++) R.push(parts[k]); });
+      var mk = function (n, t, isB) { var o = {}; for (var k in r) o[k] = r[k]; o.n = n; o.c0 = o.c1 = 0; if (isB) { o.br = 1; o.vb = 1; if (t) o.bw = t; } return o; }, parts = [], last = 0;
+      keep.forEach(function (c) { var i0 = idx(c[0]), i1 = idx(c[1]); if (i1 <= i0 || i0 < last) return; if (i0 > last) parts.push(mk(r.n.slice(last, i0 + 1), null, false)); parts.push(mk(r.n.slice(i0, i1 + 1), c[2], true)); last = i1; });
+      if (!parts.length) return; if (last < r.n.length - 1) parts.push(mk(r.n.slice(last), null, false)); parts[0].c0 = r.c0; parts[parts.length - 1].c1 = r.c1; R[ri] = parts[0]; for (var k = 1; k < parts.length; k++) R.push(parts[k]); });
     RR.bridgesAdded = nV; })();
   /* a bridge's road given a node every 20 m or so (the map often has none between its two ends): its deck can then rise
      and fall along it - up from its abutments to its real height over the water (below) - and not only run straight */
@@ -172,6 +180,20 @@ function* worldGen(bg) {
      the other - its abutments, where the bridge meets the road on the ground - however deep the valley or the river under
      it (each node of a bridge takes its ends' heights weighted by how near each is along the bridge: between two ends, the
      straight line) */
+  /* the bridges' structure by kind (bw.kind: tools/korea_bridges.py KINDS): the span between piers and the girders'
+     depth. Spans as such bridges are usually built: a slab or a rigid frame (라멘) under about 20 m, PSC I girders 25-35 m
+     (koreascience JAKO201721241152565, JAKO200930265651736), steel and PSC box girders 50 m and more; girders about a
+     span/18 deep, slabs about span/25. Steel ones painted (a grey-blue), concrete ones the concrete's grey */
+  var BK = [[30, 0], [15, 0], [30, 0], [12, 0], [50, 1], [35, 1], [60, 0], [15, 0], [20, 0], [35, 1], [18, 0], [30, 0], [35, 1], [40, 1], [60, 1], [22, 0], [60, 0], [50, 1], [60, 1]];
+  var bkSpan = function (bw) { return bw ? BK[bw.kind || 0][0] : 0; }, bkDepth = function (bw) { var sp = bkSpan(bw), k = bw.kind; return Math.max(.6, Math.min(3.5, k === 3 || k === 8 || k === 10 || k === 15 || k === 1 ? sp / 25 : sp / 18)); }, bkSteel = function (bw) { return bw && BK[bw.kind || 0][1]; };
+  var bwWide = function (bw, r) { return bw && bw.w && (!r.o || bw.sep || bw.dir) ? bw.w / 2 : 0; };   /* a bridge's own half width: its deck for this road alone (a road both ways, or one of two separate decks) */
+  /* a viaduct's deck over the land, from 국토교통부's table: '교량높이' is defined as from the lowest underside of the span
+     to the top of the deck (data.go.kr 15081953's column notes), and the agencies fill it in two ways - the deck's height
+     over the ground or water (한강's bridges 18-20 m, 내부순환로's 홍제천고가교 22 m) or only the structure's own depth
+     (고가차도 2-5 m). A value from 7.5 m up is taken as the deck's height; a smaller one, as the girders' depth over the
+     height the road under it is signed for (하부통과제한높이; none given, the 4.7 m a 고가차도 is built for: 도로의 구조·시설
+     기준에 관한 규칙 제18조 4.5 m plus room for resurfacing) */
+  function deckH(bw) { if (!bw) return 0; var h = bw.h || 0; if (h >= 7.5) return Math.min(h, 40); var dep = h >= 1 && h <= 4 ? h : bkDepth(bw), cl = bw.cl >= 3 ? bw.cl : 4.7; return cl + dep; }
   var CAPW = {};   /* a bridge's deck over the water: no higher than its real height (the clearances raise it only over the land) */
   var BASE = {}, BRI = {};   /* BRI: nodes inside a bridge (off the land) */
   var TNI = {};   /* TNI: nodes inside a tunnel */
@@ -215,7 +237,17 @@ function* worldGen(bg) {
      bridge road it lies along best, each of that road's pieces then the entry nearest it */
   (function () { var TR = D.bridges || []; if (!TR.length) return; var taken = new Set(); D.roads.forEach(function (r) { if (r.bw) taken.add(r.bw); }); var BR = D.roads.filter(function (r) { return r.br && !r.tn; }).map(function (r) { var pts = r.n.map(function (n) { return P[n]; }).filter(Boolean), L = 0; for (var i = 0; i < pts.length - 1; i++) L += len2(pts[i], pts[i + 1]); var xs = pts.map(function (p) { return p[0]; }), ys = pts.map(function (p) { return p[1]; }); return { r: r, pts: pts, L: L, bb: [Math.min.apply(null, xs) - 80, Math.min.apply(null, ys) - 80, Math.max.apply(null, xs) + 80, Math.max.apply(null, ys) + 80] }; });
     TR.forEach(function (t) { if (taken.has(t)) return; var best = null, bs = 1e9; BR.forEach(function (I) { if (I.pts.length < 2 || Math.max(t.a[0], t.b[0]) < I.bb[0] || Math.min(t.a[0], t.b[0]) > I.bb[2] || Math.max(t.a[1], t.b[1]) < I.bb[1] || Math.min(t.a[1], t.b[1]) > I.bb[3]) return; var sc = recScore(t, I.r, I.pts, I.L, 20, 4); if (sc != null && sc < bs) { bs = sc; best = I.r; } });
-      if (best) { if (!best.bw) best.bw = t; else (best.bws = best.bws || []).push(t); } }); })();
+      if (best) { if (!best.bw) best.bw = t; else (best.bws = best.bws || []).push(t); taken.add(t); } });
+    /* a long viaduct the map bends far off its two ends' straight line (내부순환로 round 정릉천: 600-700 m off it), in
+       pieces: the bridge road nearest its middle running its way, and the bridge roads joined on to it end to end, up to
+       the viaduct's length */
+    var endsOf = {}; BR.forEach(function (I) { var r = I.r; [r.n[0], r.n[r.n.length - 1]].forEach(function (n) { (endsOf[n] = endsOf[n] || []).push(I); }); });
+    TR.forEach(function (t) { if (taken.has(t) || t.len < 200) return; var tl = len2(t.a, t.b), one = tl < .3 * t.len, m = [(t.a[0] + t.b[0]) / 2, (t.a[1] + t.b[1]) / 2], ux = one ? 0 : (t.b[0] - t.a[0]) / tl, uy = one ? 0 : (t.b[1] - t.a[1]) / tl, reach = Math.max(60, .45 * t.len), seed = null, sd = 1e9;
+      BR.forEach(function (I) { if (I.pts.length < 2 || I.r.bw || I.L < Math.min(100, .2 * t.len) || /service|_link/.test(I.r.k)) return; var A = I.pts[0], B = I.pts[I.pts.length - 1], l = len2(A, B) || 1; if (!one && Math.abs(((B[0] - A[0]) * ux + (B[1] - A[1]) * uy) / l) < .5) return; var d = 1e9; for (var i = 0; i < I.pts.length - 1; i++) d = Math.min(d, dSegG(m, I.pts[i], I.pts[i + 1])); if (d <= reach && d < sd) { sd = d; seed = I; } });
+      if (!seed) return; var got = [seed], seen = new Set([seed]), tot = seed.L, Q = [seed]; while (Q.length && tot < 1.2 * t.len) { var I = Q.shift(); [I.r.n[0], I.r.n[I.r.n.length - 1]].forEach(function (n) { (endsOf[n] || []).forEach(function (J) { if (seen.has(J) || J.r.bw || tot >= 1.2 * t.len) return; seen.add(J); if (J.r.o !== seed.r.o) return; got.push(J); tot += J.L; Q.push(J); }); }); }
+      if (tot < Math.min(.3 * t.len, 250)) return;
+      BR.forEach(function (J) { if (seen.has(J) || J.r.bw || !J.r.o || J.r.k !== seed.r.k || J.pts.length < 2) return; var mJ = J.pts[J.pts.length >> 1]; if (got.some(function (I) { for (var i = 0; i < I.pts.length - 1; i++) if (dSegG(mJ, I.pts[i], I.pts[i + 1]) <= 40) return true; return false; })) got.push(J); });   /* (the other way's deck beside it) */
+      got.forEach(function (I) { I.r.bw = t; }); taken.add(t); }); })();
   RR.bridgesMatched = D.roads.filter(function (r) { return r.bw; }).length; RR.recScore = recScore;
   (function () { var R = D.roads; Object.keys(adj).forEach(function (k) { BASE[k] = TH(P[k][0], P[k][1]); });
     var run = function (isIt) { var onX = {}, inner = {}; R.forEach(function (r) { if (isIt(r)) r.n.forEach(function (n) { onX[n] = 1; }); });
@@ -264,12 +296,15 @@ function* worldGen(bg) {
       /* a bridge whose straight run from end to end already clears the land under it by the headroom (over a valley, a
          river, a dip) is not raised further: its own ends set its height */
       if (acc[ri] && TER) { var lo = 1e9; for (var i2 = 0; i2 < r.n.length - 1; i2++) for (var t3 = .25; t3 < 1; t3 += .25) { var pa = P[r.n[i2]], pb = P[r.n[i2 + 1]], hx2 = (BASE[r.n[i2]] || 0) * (1 - t3) + (BASE[r.n[i2 + 1]] || 0) * t3; lo = Math.min(lo, hx2 - TH(pa[0] + (pb[0] - pa[0]) * t3, pa[1] + (pb[1] - pa[1]) * t3)); } if (lo >= CLR0) { acc[ri] = false; clearW[ri] = 1; } } });
+    /* a viaduct the table gives a real height for (from 7.5 m: 내부순환로's 정릉천고가도로 over the stream, 21 m) stands up
+       there whether or not a road passes under it */
+    R.forEach(function (r, ri) { if (cand[ri] && !acc[ri] && r.bw && !r.bwW && r.bw.h >= 7.5) { acc[ri] = true; clearW[ri] = 0; } });
     /* the rest of a deck: candidates joined to a raised one, end to end */
     var wOf = {}; R.forEach(function (r, ri) { if (cand[ri]) r.n.forEach(function (n) { (wOf[n] = wOf[n] || []).push(ri); }); });
     var st = []; acc.forEach(function (v, ri) { if (v) st.push(ri); }); while (st.length) { var ri = st.pop(); R[ri].n.forEach(function (n) { (wOf[n] || []).forEach(function (rj) { if (!acc[rj] && !clearW[rj]) { acc[rj] = true; st.push(rj); } }); }); }
     /* where a ramp must be back on the street: a junction of streets (three ways that are not raised, or two where a raised
        one joins them - a slip road landing on a street), or a street's signal */
-    var tgt = {}, nA = 0, anc = {}; R.forEach(function (r, ri) { if (acc[ri]) { nA++; var hR = r.bw && !r.bwW && r.bw.h >= CLR0 && r.bw.h <= 40 ? r.bw.h : 0; r.n.forEach(function (n) { var t0 = Math.max(LVH * lvl(ri), lvl(ri) > 1 ? hR : Math.min(hR, 25)) - Math.max(0, (BASE[n] || 0) - TH(P[n][0], P[n][1])); tgt[n] = Math.max(tgt[n] || 0, t0, 0); }); } });   /* (less what its own line already stands over the land: a bridge already up over the water) */   /* (a viaduct the table gives a height for: that high over the land, 국토교통부 교량높이) */
+    var tgt = {}, nA = 0, anc = {}; R.forEach(function (r, ri) { if (acc[ri]) { nA++; var hR = r.bw && !r.bwW ? deckH(r.bw) : 0; r.n.forEach(function (n) { var t0 = Math.max(LVH * lvl(ri), lvl(ri) > 1 ? hR : Math.min(hR, 25)) - Math.max(0, (BASE[n] || 0) - TH(P[n][0], P[n][1])); tgt[n] = Math.max(tgt[n] || 0, t0, 0); }); } });   /* (less what its own line already stands over the land: a bridge already up over the water) */   /* (a viaduct the table gives a height for: that high over the land, 국토교통부 교량높이) */
     RR.elevWays = nA; if (!nA) return;
     Object.keys(adj).forEach(function (k) { var ng = 0, na = 0, ns = 0; adj[k].forEach(function (e) { if (acc[e.r]) na++; else if (R[e.r].k !== 'service') ng++; else ns++; }); if (ng >= 3 || (ng >= 2 && (na >= 1 || ns >= 1)) || (ng >= 1 && sigSet.has(+k))) anc[k] = 1; });   /* (and where a service way joins a street: a car park's ramp is down by then - it lifted 난계로 with it) */
     /* a small heap for the two searches over the road graph */
@@ -341,13 +376,6 @@ function* worldGen(bg) {
     while (H2.n) { var it2 = H2.pop(), d0 = -it2[0], n2 = it2[1]; if (d0 > dist[n2]) continue; (adj[n2] || []).forEach(function (e) { var d2 = d0 + len2(P[n2], P[e.to]); if (d2 < 400 && (dist[e.to] == null || d2 < dist[e.to])) { dist[e.to] = d2; H2.push(-d2, e.to); } }); }
     Object.keys(down).forEach(function (k) { var d = Math.min(down[k], dist[k] != null ? dist[k] * GRD : 1e9); if (d > .05) NH[k] = (NH[k] || 0) - d; });
     RR.tunnelNodes = Object.keys(down).length; })();
-  /* the bridges' structure by kind (bw.kind: tools/korea_bridges.py KINDS): the span between piers and the girders'
-     depth. Spans as such bridges are usually built: a slab or a rigid frame (라멘) under about 20 m, PSC I girders 25-35 m
-     (koreascience JAKO201721241152565, JAKO200930265651736), steel and PSC box girders 50 m and more; girders about a
-     span/18 deep, slabs about span/25. Steel ones painted (a grey-blue), concrete ones the concrete's grey */
-  var BK = [[30, 0], [15, 0], [30, 0], [12, 0], [50, 1], [35, 1], [60, 0], [15, 0], [20, 0], [35, 1], [18, 0], [30, 0], [35, 1], [40, 1], [60, 1], [22, 0], [60, 0], [50, 1], [60, 1]];
-  var bkSpan = function (bw) { return bw ? BK[bw.kind || 0][0] : 0; }, bkDepth = function (bw) { var sp = bkSpan(bw), k = bw.kind; return Math.max(.6, Math.min(3.5, k === 3 || k === 8 || k === 10 || k === 15 || k === 1 ? sp / 25 : sp / 18)); }, bkSteel = function (bw) { return bw && BK[bw.kind || 0][1]; };
-  var bwWide = function (bw, r) { return bw && bw.w && (!r.o || bw.sep || bw.dir) ? bw.w / 2 : 0; };   /* a bridge's own half width: its deck for this road alone (a road both ways, or one of two separate decks) */
   var BRE = {}; D.roads.forEach(function (r) { if (!r.bw) return; var all = r.bws ? [r.bw].concat(r.bws) : null;
     for (var i = 0; i < r.n.length - 1; i++) { var o = r; if (all) { var a = P[r.n[i]], b = P[r.n[i + 1]], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], bt = r.bw, bd = 1e9; all.forEach(function (t) { var d = len2(t.a, t.b) < .3 * t.len ? Math.max(0, len2(m, t.a) - t.len / 2) : dSegG(m, t.a, t.b); if (d < bd) { bd = d; bt = t; } }); if (bt !== r.bw) o = { bw: bt, o: r.o, br: 1, n: r.n }; }   /* (this piece's own entry, where the road carries several) */
       BRE[Math.min(r.n[i], r.n[i + 1]) + ',' + Math.max(r.n[i], r.n[i + 1])] = o; } });
