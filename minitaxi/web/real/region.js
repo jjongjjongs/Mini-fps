@@ -165,7 +165,7 @@
   /* the made world takes over: where the taxi and camera are now, in the new region's metres; the passenger and the day's
      takings handed over as at an edge (biz.js reads REGION.start.keep) */
   function swap(j) { var t0 = performance.now(), t = RR.taxi, cam = RR.camera ? RR.camera() : null, dX = j.X0 - RG.X0, dY = j.Y0 - RG.Y0, keep = RR.keepState ? RR.keepState() : null;
-    var S = j.bg.start; S.x = t.x - dX; S.y = t.y - dY; S.a = t.a; S.v = t.v; S.keep = keep; S.exact = true; S.cam = cam ? [cam.position.x - dX, cam.position.y, cam.position.z - dY] : null;
+    var S = j.bg.start; S.x = t.x - dX; S.y = t.y - dY; S.a = t.a; S.v = t.v; S.z = t.z || 0; S.keep = keep; S.exact = true; S.cam = cam ? [cam.position.x - dX, cam.position.y, cam.position.z - dY] : null;
     RG.cameFrom = [-Math.sign(dX), -Math.sign(dY)]; RG.X0 = j.X0; RG.Y0 = j.Y0; RG.tx0 = j.tx0; RG.ty0 = j.ty0; RG.start = S; job = null;
     window.TM = [['swap begin', t0]]; j.bg.go = true; j.bg.dead = Infinity; while (!j.it.next().done) {}
     RG.lastJob = { work: Math.round(j.work), steps: j.steps, maxStep: Math.round(j.maxStep), wait: Math.round(t0 - (j.readyAt || t0)), made: Math.round((j.readyAt || t0) - j.t0), big: j.big || [], gaps: j.bg.gaps };

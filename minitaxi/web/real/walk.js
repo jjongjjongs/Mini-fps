@@ -35,7 +35,7 @@
     requestAnimationFrame(tick); }
   /* free to stand on: not a building, the river or the sea (the ground map: 0), and inside the region */
   function free(x, y) { var Wr = REGION.n * REGION.T; return x > 4 && y > 4 && x < Wr - 4 && y < Wr - 4 && RR.ground && RR.ground(x, y) !== 0 && RR.ground(x + .3, y) !== 0 && RR.ground(x - .3, y) !== 0 && RR.ground(x, y + .3) !== 0 && RR.ground(x, y - .3) !== 0; }
-  function getOut() { var t = RR.taxi; if (!t || Math.abs(t.v) > .5) return; var hx = Math.sin(t.a), hy = -Math.cos(t.a), lx = hy, ly = -hx;   /* the left side (Korea drives on the right: the driver's door is on the left) */
+  function getOut() { var t = RR.taxi; if (!t || Math.abs(t.v) > .5) return; if ((t.z || 0) > .5) { RR.toast && RR.toast('고가도로 위에서는 내릴 수 없어요'); return; } var hx = Math.sin(t.a), hy = -Math.cos(t.a), lx = hy, ly = -hx;   /* the left side (Korea drives on the right: the driver's door is on the left) */
     var x = t.x + lx * 1.7 - hx * .3, y = t.y + ly * 1.7 - hy * .3; if (!free(x, y)) { x = t.x - lx * 1.7; y = t.y - ly * 1.7; } if (!free(x, y)) { RR.toast && RR.toast('여기서는 내릴 수 없어요'); return; }
     W = { x: x, y: y, yaw: t.a, pitch: 0, ph: 0, cam: RR._camMode || 'chase' };   /* the view one got out from (behind the car, or the driver's seat), to get back into */ RR.walking = true; RR.showTaxi = true; RR.setCam('free'); document.body.classList.add('walk'); t.gas = 0; t.brake = 1; t.v = 0; RR.sound && RR.sound('door'); }
   function getIn() { var back = W && W.cam || RR._camMode || 'chase'; W = null; RR.walking = false; RR.showTaxi = false; joy.x = joy.y = 0; document.body.classList.remove('walk'); RR.setCam(back); var t = RR.taxi; if (t) t.brake = 0; RR.sound && RR.sound('door'); }

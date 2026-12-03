@@ -21,7 +21,7 @@ const OUT = process.argv[2], SIM = +(process.argv[3] || 600);
     // 1. road and junction paving inside buildings (samples of about 2 m x 1 m)
     let road = 0, roadIn = 0, mainIn = 0;
     RR.segs.forEach(s => { const pts = s.pts; for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], c = pts[i], L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (!L) continue; const hx = (c[0] - a[0]) / L, hy = (c[1] - a[1]) / L;
-      for (let d = 0; d < L; d += 2) for (let e = -s.w / 2 + .3; e <= s.w / 2 - .3; e += 1) { const X = a[0] + hx * d - hy * e, Y = a[1] + hy * d + hx * e; road++; if (isB(X, Y)) { roadIn++; if (!/service|residential|living|unclassified/.test(s.r.k)) { mainIn++; note('mainRoadInBuilding', [X, Y]); } } } } });
+      for (let d = 0; d < L; d += 2) for (let e = -s.w / 2 + .3; e <= s.w / 2 - .3; e += 1) { const X = a[0] + hx * d - hy * e, Y = a[1] + hy * d + hx * e; road++; if (isB(X, Y) && !(RR.hSeg && RR.hSeg(s, X, Y) > 3)) {   /* (a raised road passes over buildings) */ roadIn++; if (!/service|residential|living|unclassified/.test(s.r.k)) { mainIn++; note('mainRoadInBuilding', [X, Y]); } } } } });
     R.roadInBuilding = roadIn; R.mainRoadInBuilding = mainIn; R.roadSamples = road;
     let jIn = 0; RR.junctions.forEach(J => { if (!J.hull || J.hull.length < 3 || J.ribs) return; const inP = (X, Y) => { let o = false; for (let i = 0, j = J.hull.length - 1; i < J.hull.length; j = i++) { const a = J.hull[i], c = J.hull[j]; if ((a[1] > Y) !== (c[1] > Y) && X < (c[0] - a[0]) * (Y - a[1]) / (c[1] - a[1]) + a[0]) o = !o; } return o; };
       const xs = J.hull.map(p => p[0]), ys = J.hull.map(p => p[1]); for (let X = Math.min(...xs); X < Math.max(...xs); X++) for (let Y = Math.min(...ys); Y < Math.max(...ys); Y++) if (inP(X, Y) && isB(X, Y)) { jIn++; note('junctionInBuilding', [X, Y]); } });
@@ -29,7 +29,7 @@ const OUT = process.argv[2], SIM = +(process.argv[3] || 600);
     // 2. lanes of two different roads closer than a car's width, away from junctions (cars on them cannot see each other)
     let touch = 0; const seen = new Set();
     RR.lanes.forEach(a => { for (let k = 2; k < a.pts.length - 2; k += 2) { const p = a.pts[k]; RR.lanes.forEach(o => { if (o.seg === a.seg || o.kind !== 'lane') return; const key = Math.min(a.seg.id, o.seg.id) + '-' + Math.max(a.seg.id, o.seg.id); if (seen.has(key)) return;
-      if (Math.abs(o.pts[0][0] - p[0]) > 400 || Math.abs(o.pts[0][1] - p[1]) > 400) return; if (dl(p[0], p[1], o.pts) < 2.2) { seen.add(key); touch++; note('lanesTouching', p); } }); } });
+      if (Math.abs(o.pts[0][0] - p[0]) > 400 || Math.abs(o.pts[0][1] - p[1]) > 400) return; if (dl(p[0], p[1], o.pts) < 2.2 && !(RR.hSeg && Math.abs(RR.pathZ(a, a.cum[k]) - RR.hSeg(o.seg, p[0], p[1])) > 3)) { seen.add(key);   /* (one over the other: not touching) */ touch++; note('lanesTouching', p); } }); } });
     R.roadPairsWithTouchingLanes = touch;
     // 3. lane rules: links a lane's arrows do not allow, OSM turn bans not kept
     let bad = 0; RR.lanes.forEach(L => L.links.forEach(k => { const key = k.turn === 2 ? 'U' : k.turn === 1 ? 'R' : k.turn === -1 ? 'L' : 'S'; if (L.allow && !L.allow[key] && L.n > 1) { bad++; note('linkAgainstArrows', L.pts[L.pts.length - 1]); } }));
@@ -44,7 +44,7 @@ const OUT = process.argv[2], SIM = +(process.argv[3] || 600);
     let vs = 0, vn = 0, j0 = RR.jams || 0, moves = 0; const prev = new Map(), kinds = {};
     for (let f = 0; f < 60 * SIM; f++) { RR.step(1 / 60); if (f % 6) continue;
       cars.forEach(c => { if (prev.get(c) !== c.p && c.p.kind === 'link') moves++; prev.set(c, c.p); vs += c.v; vn++; });
-      for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) { const A = cars[i], C = cars[j], a = A.q, c = C.q; if (!a || !c) continue; const dx = a.x - c.x, dy = a.y - c.y; if (dx * dx + dy * dy > 150) continue;
+      for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) { const A = cars[i], C = cars[j], a = A.q, c = C.q; if (!a || !c) continue; const dx = a.x - c.x, dy = a.y - c.y; if (dx * dx + dy * dy > 150 || Math.abs((a.z || 0) - (c.z || 0)) > 3) continue;
         if (!hit(a, c, A.len || 4.9, C.len || 4.9, A.wd || 1.86, C.wd || 1.86)) continue;   // the models' own sizes, nothing taken off const k = A.id + '-' + C.id; if (seen.has(k)) continue; seen.add(k);
         const kind = A.p === C.p ? 'samePiece' : A.p.kind === 'link' && C.p.kind === 'link' ? 'twoMoves' : A.p.kind === 'lane' && C.p.kind === 'lane' ? (A.p.seg === C.p.seg ? 'sameRoad' : 'twoRoads') : 'laneAndMove'; kinds[kind] = (kinds[kind] || 0) + 1; if (where.length < 8) where.push([kind, Math.round(a.x), Math.round(a.y)]); } }
     return { simSeconds: SIM, cars: cars.length, bodyOverlaps: seen.size, overlapKinds: kinds, overlapWhere: where, stuckRemoved: (RR.jams || 0) - j0, junctionMoves: moves, avgKmh: +(vs / vn * 3.6).toFixed(1), stillOver20s: cars.filter(c => (c.wait || 0) > 20).length }; }, SIM);
