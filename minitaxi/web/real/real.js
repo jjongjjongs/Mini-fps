@@ -69,7 +69,7 @@ function* worldGen(bg) {
      read between its points; beyond the region, its edge carried on */
   var TER = D.ter || null;
   function TH(x, y) { if (!TER) return 0; var st = TER.st, n = TER.n, z = TER.z, fx = Math.max(0, Math.min(n - 1.0001, x / st)), fy = Math.max(0, Math.min(n - 1.0001, y / st)), i = fx | 0, j = fy | 0, tx = fx - i, ty = fy - j, k = j * n + i;
-    return (z[k] * (1 - tx) + z[k + 1] * tx) * (1 - ty) + (z[k + n] * (1 - tx) + z[k + n + 1] * tx) * ty; }
+    return tx + ty <= 1 ? z[k] + (z[k + 1] - z[k]) * tx + (z[k + n] - z[k]) * ty : z[k + n + 1] + (z[k + n] - z[k + n + 1]) * (1 - tx) + (z[k + 1] - z[k + n + 1]) * (1 - ty); }   /* flat on each half of a 50 m cell (cut corner to corner), so whatever is drawn on the land, cut along the same lines, lies exactly on it */
   RR.TH = TH;
   /* each road node's height from the land under it: on the street, the land's (a road drawn on the ground follows the
      land at every point, as the ground does, so the two never part); on a bridge, a straight run from one end of the bridge to
@@ -170,7 +170,7 @@ function* worldGen(bg) {
   /* a junction's height: its nodes' mean */
   function jh(J) { if (J.h == null) { var t = 0; J.nodes.forEach(function (n) { t += (NH[n] || 0) + (BASE[n] != null ? BASE[n] : TH(P[n][0], P[n][1])); }); J.h = t / J.nodes.length; J.hr = 0; J.nodes.forEach(function (n) { J.hr += (NH[n] || 0) / J.nodes.length; }); } return J.h; }   /* h above sea level, hr carried above the land */
   function jhr(J) { jh(J); return J.hr; }
-  var jLift = function (J) { var h = jh(J); return function () { return h; }; };
+  var jLift = function (J) { var h = jh(J), r = jhr(J); return r > .4 ? function () { return h; } : function (x, z) { return TH(x, z) + r; }; };   /* a junction on the land lies on its slope; one up on a deck is level */
   var segLift = function (s) { return function (x, z) { return hSeg(s, x, z); }; };   /* every road: its own heights (the land under it, eased, and a deck's) */
   /* a divided road is two one-way ways, one down each carriageway's middle, and slip roads run beside main ones; where two
      ways run closer than their lanes need (Sejong-daero's median is narrower than ten lanes of 3.2 m) both are given
@@ -886,14 +886,15 @@ var gates = []; segs.forEach(function (s) { if (!s.r.ban) return; [[s.A, false],
      for all of a building (the lowest land under it) */
   var GBLIFT = 0;
   GB.prototype.tri = function (a, b, c, col, n, uv, dd) { var f = this.L;
-    if (f) { var ab = (a[0] - b[0]) * (a[0] - b[0]) + (a[2] - b[2]) * (a[2] - b[2]), bc = (b[0] - c[0]) * (b[0] - c[0]) + (b[2] - c[2]) * (b[2] - c[2]), ca = (c[0] - a[0]) * (c[0] - a[0]) + (c[2] - a[2]) * (c[2] - a[2]), mx = Math.max(ab, bc, ca);
-      var need = false; if (mx > 16 && (dd || 0) < 14) { var fa = f(a[0], a[2]), fb = f(b[0], b[2]), fc = f(c[0], c[2]), P1 = mx === ab ? [a, b, fa, fb] : mx === bc ? [b, c, fb, fc] : [c, a, fc, fa];
-        need = Math.abs(f((P1[0][0] + P1[1][0]) / 2, (P1[0][2] + P1[1][2]) / 2) - (P1[2] + P1[3]) / 2) > .04 || Math.abs(f((a[0] + b[0] + c[0]) / 3, (a[2] + b[2] + c[2]) / 3) - (fa + fb + fc) / 3) > .04; }   /* cut only where the land bends under it (more than 4 cm off the straight): on the level, none */
-      if (need) { var mid = function (p, q) { return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2]; }, uvm = function (i, j) { return uv ? [(uv[i] + uv[j]) / 2, (uv[i + 1] + uv[j + 1]) / 2] : null; }, d2 = (dd || 0) + 1;
-        if (mx === ab) { var m = mid(a, b), um = uvm(0, 2); this.tri(a, m, c, col, n, uv && [uv[0], uv[1], um[0], um[1], uv[4], uv[5]], d2); this.tri(m, b, c, col, n, uv && [um[0], um[1], uv[2], uv[3], uv[4], uv[5]], d2); }
-        else if (mx === bc) { var m2 = mid(b, c), um2 = uvm(2, 4); this.tri(a, b, m2, col, n, uv && [uv[0], uv[1], uv[2], uv[3], um2[0], um2[1]], d2); this.tri(a, m2, c, col, n, uv && [uv[0], uv[1], um2[0], um2[1], uv[4], uv[5]], d2); }
-        else { var m3 = mid(c, a), um3 = uvm(4, 0); this.tri(a, b, m3, col, n, uv && [uv[0], uv[1], uv[2], uv[3], um3[0], um3[1]], d2); this.tri(m3, b, c, col, n, uv && [um3[0], um3[1], uv[2], uv[3], uv[4], uv[5]], d2); }
-        return; }
+    if (f && TER) { var st = TER.st, cutL = null, minx = Math.min(a[0], b[0], c[0]), maxx = Math.max(a[0], b[0], c[0]), minz = Math.min(a[2], b[2], c[2]), maxz = Math.max(a[2], b[2], c[2]), mins = Math.min(a[0] + a[2], b[0] + b[2], c[0] + c[2]), maxs = Math.max(a[0] + a[2], b[0] + b[2], c[0] + c[2]), e = 1e-6;
+      var kx = Math.floor(minx / st) + 1, kz = Math.floor(minz / st) + 1, ks = Math.floor(mins / st) + 1;
+      if (kx * st < maxx - e && kx * st > minx + e) cutL = [1, 0, kx * st]; else if (kz * st < maxz - e && kz * st > minz + e) cutL = [0, 1, kz * st]; else if (ks * st < maxs - e && ks * st > mins + e) cutL = [1, 1, ks * st];
+      if (cutL && (dd || 0) < 400 && (maxx - minx > 6 || maxz - minz > 6)) {   /* (a piece under 6 m - a dash, a kerb's stone - is left whole: it is off the land by a couple of centimetres at most) */   /* the triangle crosses one of the land's lines (x, y or x + y a multiple of 50 m): cut along it, each side on its own */
+        var V = [[a, uv ? [uv[0], uv[1]] : null], [b, uv ? [uv[2], uv[3]] : null], [c, uv ? [uv[4], uv[5]] : null]], sd = V.map(function (v) { return v[0][0] * cutL[0] + v[0][2] * cutL[1] - cutL[2]; }), S1 = [], S2 = [];
+        for (var q = 0; q < 3; q++) { var A = V[q], B = V[(q + 1) % 3], da = sd[q], db = sd[(q + 1) % 3]; (da <= 0 ? S1 : S2).push(A); if ((da < 0 && db > 0) || (da > 0 && db < 0)) { var t = da / (da - db), P = [A[0][0] + (B[0][0] - A[0][0]) * t, A[0][1] + (B[0][1] - A[0][1]) * t, A[0][2] + (B[0][2] - A[0][2]) * t], U = uv ? [A[1][0] + (B[1][0] - A[1][0]) * t, A[1][1] + (B[1][1] - A[1][1]) * t] : null; S1.push([P, U]); S2.push([P, U]); } }
+        var self = this, fan = function (Sv) { for (var r = 1; r + 1 < Sv.length; r++) self.tri(Sv[0][0], Sv[r][0], Sv[r + 1][0], col, n, uv ? [Sv[0][1][0], Sv[0][1][1], Sv[r][1][0], Sv[r][1][1], Sv[r + 1][1][0], Sv[r + 1][1][1]] : null, (dd || 0) + 1); };
+        fan(S1); fan(S2); return; } }
+    if (f) {
       a = [a[0], a[1] + f(a[0], a[2]), a[2]]; b = [b[0], b[1] + f(b[0], b[2]), b[2]]; c = [c[0], c[1] + f(c[0], c[2]), c[2]]; }
     else if (GBLIFT) { a = [a[0], a[1] + GBLIFT, a[2]]; b = [b[0], b[1] + GBLIFT, b[2]]; c = [c[0], c[1] + GBLIFT, c[2]]; }
     this.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); var r = col[0], g = col[1], bl = col[2], x = n[0], y = n[1], z = n[2]; this.c.push(r, g, bl, r, g, bl, r, g, bl); this.n.push(x, y, z, x, y, z, x, y, z); if (uv) this.u.push(uv[0], uv[1], uv[2], uv[3], uv[4], uv[5]); else this.u.push(0, 0, 0, 0, 0, 0); };   /* one push per array: called millions of times while a region is built */
