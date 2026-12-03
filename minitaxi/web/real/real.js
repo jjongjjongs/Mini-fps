@@ -80,6 +80,12 @@ function* worldGen(bg) {
         else { var pa = proj(I.pts, t.a), pb = proj(I.pts, t.b), tp = 15 + .05 * t.len; if (pa[0] > tp || pb[0] > tp) return; s0 = Math.min(pa[1], pb[1]); s1 = Math.max(pa[1], pb[1]); if (s1 - s0 < .5 * t.len - 10 || s1 - s0 > 1.5 * t.len + 30) return; sc = pa[0] + pb[0];
           if (t.dir && r.o) { var A = I.pts[0], B = I.pts[I.pts.length - 1]; if ((B[0] - A[0]) * (t.b[0] - t.a[0]) + (B[1] - A[1]) * (t.b[1] - t.a[1]) < 0) sc += 100; } }
         if (s1 - s0 < 2) return; if (!best || sc < best.sc) best = { ri: ri, s0: s0, s1: s1, sc: sc }; });
+      if (!best) {   /* the table's place a little off the road (10-60 m - a bridge's coordinates taken at its name board, or the map's road drawn off): the nearest road running the same way past it, the bridge's length of it there */
+        var mid2 = one ? t.a : mid, ux3 = one ? 0 : (t.b[0] - t.a[0]) / len2(t.a, t.b), uy3 = one ? 0 : (t.b[1] - t.a[1]) / len2(t.a, t.b), alt = null;
+        near([mid2]).forEach(function (ri) { var r = R[ri]; if (r.br || r.tn || !KB.test(r.k || '')) return; var I = inf(ri); if (!I || I.pts.length < 2) return; var m = proj(I.pts, mid2); if (m[0] > 60) return;
+          if (!one) { var run = 0, ok = false; for (var i = 0; i < I.pts.length - 1; i++) { var a = I.pts[i], b = I.pts[i + 1], l = len2(a, b); if (run + l >= m[1]) { ok = Math.abs(((b[0] - a[0]) * ux3 + (b[1] - a[1]) * uy3) / (l || 1)) > .85; break; } run += l; } if (!ok) return; }
+          var hl = Math.max(3, t.len / 2), s0 = Math.max(0, m[1] - hl), s1 = Math.min(m[2], m[1] + hl); if (s1 - s0 < Math.min(t.len, 20) * .5) return; if (!alt || m[0] < alt.sc) alt = { ri: ri, s0: s0, s1: s1, sc: m[0] }; });
+        best = alt; }
       if (best) { (cuts[best.ri] = cuts[best.ri] || []).push([best.s0, best.s1, t]); nV++; } });
     Object.keys(cuts).forEach(function (ri) { var r = R[ri], cs = cuts[ri].sort(function (x, y) { return x[0] - y[0]; }), keep = []; cs.forEach(function (c) { var l = keep[keep.length - 1]; if (l && c[0] < l[1]) { if (c[1] > l[1]) l[1] = c[1]; } else keep.push(c.slice()); });   /* (overlapping ones: one bridge) */
       var at = function (s) { var run = 0; for (var i = 0; i < r.n.length - 1; i++) { var a = P[r.n[i]], b = P[r.n[i + 1]], l = len2(a, b); if (run + l >= s - 1e-6) { var f = (s - run) / (l || 1); if (f * l < 1) return; if ((1 - f) * l < 1) return; P.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]); r.n.splice(i + 1, 0, P.length - 1); return; } run += l; } };
