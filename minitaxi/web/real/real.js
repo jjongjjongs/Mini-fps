@@ -48,6 +48,9 @@ function* worldGen(bg) {
 
   // node-level edges, each way's consecutive pairs
   /* roads in tunnels (Gwanghwamun's underpass) run under the junctions above: left out, so they make no false crossings */
+  /* a bridge's road given a node every 20 m or so (the map often has none between its two ends): its deck can then rise
+     and fall along it - up from its abutments to its real height over the water (below) - and not only run straight */
+  D.roads.forEach(function (r) { if (!r.br || r.tn) return; for (var i = r.n.length - 2; i >= 0; i--) { var a = P[r.n[i]], b = P[r.n[i + 1]]; if (!a || !b) continue; var l = len2(a, b), k = Math.ceil(l / 20); if (l < 30) continue; var add = []; for (var j = 1; j < k; j++) { P.push([a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k]); add.push(P.length - 1); } Array.prototype.splice.apply(r.n, [i + 1, 0].concat(add)); } });
   /* tunnels the map's roads do not mark: a tunnel in 국토교통부's table (D.tunnels) with no tunnel road along it, where
      an ordinary road runs through both its portals (OSM has many a tunnel untagged - 문경새재터널, 김천3터널): the road is
      cut at the portals (a node put in at each) and the part between made a tunnel, with that entry's size and name. An
@@ -101,6 +104,7 @@ function* worldGen(bg) {
      the other - its abutments, where the bridge meets the road on the ground - however deep the valley or the river under
      it (each node of a bridge takes its ends' heights weighted by how near each is along the bridge: between two ends, the
      straight line) */
+  var CAPW = {};   /* a bridge's deck over the water: no higher than its real height (the clearances raise it only over the land) */
   var BASE = {}, BRI = {};   /* BRI: nodes inside a bridge (off the land) */
   var TNI = {};   /* TNI: nodes inside a tunnel */
   /* td: a real tunnel - through a hill, or an underpass (지하차도). The data's tunnel flag also covers a way through a
@@ -154,6 +158,20 @@ function* worldGen(bg) {
     TNI = run(function (r) { return !!r.td; });   /* a tunnel: likewise a straight run from portal to portal (under a mountain, its own line through it) */
     Object.keys(TNI).forEach(function (n) { BRI[n] = 1; });
   })();
+  /* a bridge over a river or the sea at its real height (국토교통부's table, bw.h: its deck that far over the water): the
+     deck climbs from each abutment at 4% (도로의 구조·시설 기준에 관한 규칙 제31조: 설계속도 80 km/h의 최대 종단경사 4%)
+     until it is that high, and stays so across the water; the water stands as real.js draws it (sunk below the land by
+     its depth: a big river 7 m, a smaller 4 m, the sea 3 m, its surface 1.2 m up from that) */
+  (function () { var WS = []; (D.water || []).forEach(function (w) { var per = 0; for (var i = 0; i < w.length; i++) per += len2(w[i], w[(i + 1) % w.length]); if (per < 300 && !w.sea) return; var A = Math.abs(ringArea(w)), wid = 2 * A / per; if (wid < 30) return; var xs = w.map(function (q) { return q[0]; }), ys = w.map(function (q) { return q[1]; }); WS.push({ r: w, deep: w.sea ? 3 : wid > 150 ? 7 : 4, bb: [Math.min.apply(null, xs), Math.min.apply(null, ys), Math.max.apply(null, xs), Math.max.apply(null, ys)] }); });
+    if (!WS.length) return; var wAt = function (x, y) { for (var i = 0; i < WS.length; i++) { var b = WS[i].bb; if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && inPoly(x, y, WS[i].r)) return WS[i]; } return null; };
+    var R = D.roads, tB = new Map(); R.forEach(function (r) { if (!r.bw || !(r.bw.h > 0) || r.tn) return; r.n.forEach(function (n) { if (!BRI[n]) return; var p = P[n], w = wAt(p[0], p[1]); if (!w) return; var wz = TH(p[0], p[1]) - w.deep + 1.2; tB.set(r.bw, Math.min(tB.has(r.bw) ? tB.get(r.bw) : 1e9, wz)); }); });   /* each bridge's water: its lowest surface under it */
+    if (!tB.size) return; var cap = {}, H = [], push = function (v, n) { H.push([v, n]); }, isB = function (r) { return r.br && !r.tn; };
+    Object.keys(adj).forEach(function (k) { if (BRI[k]) return; if (adj[k].some(function (e) { return isB(R[e.r]) && BRI[e.to]; })) { cap[k] = BASE[k]; push(BASE[k], +k); } });   /* the abutments */
+    while (H.length) { var bi = 0; for (var i = 1; i < H.length; i++) if (H[i][0] < H[bi][0]) bi = i; var it = H[bi]; H[bi] = H[H.length - 1]; H.pop(); var v = it[0], n = it[1]; if (v > cap[n]) continue; (adj[n] || []).forEach(function (e) { if (!isB(R[e.r]) || !BRI[e.to]) return; var v2 = v + .04 * len2(P[n], P[e.to]); if (cap[e.to] == null || v2 < cap[e.to]) { cap[e.to] = v2; push(v2, e.to); } }); }
+    var nUp = 0, up2 = []; R.forEach(function (r) { if (!tB.has(r.bw)) return; var T = tB.get(r.bw) + Math.min(r.bw.h, 90); r.bwW = 1; r.n.forEach(function (n) { if (BRI[n] && P[n] && wAt(P[n][0], P[n][1])) CAPW[n] = Math.min(CAPW[n] == null ? 1e9 : CAPW[n], T); if (!BRI[n] || TNI[n] || cap[n] == null) return; var z = Math.min(T, cap[n]); if (z > BASE[n] + .05) { BASE[n] = z; nUp++; up2.push(+n); } }); });
+    /* a ramp off the raised deck (its own bridge road, not in the table): down from the deck at 5% until it meets its own line */
+    var Q = up2.slice(); while (Q.length) { var n = Q.pop(); (adj[n] || []).forEach(function (e) { if (!isB(R[e.r]) || !BRI[e.to] || TNI[e.to]) return; var v2 = BASE[n] - .05 * len2(P[n], P[e.to]); if (v2 > BASE[e.to] + .05) { BASE[e.to] = v2; Q.push(e.to); } }); }
+    RR.bridgesRaised = nUp; })();
   var NH = {}, LVH = 6.5, GRD = .07, RAILN = [];   /* RAILN: [x, y, height] where a railway viaduct must pass over a raised road (drawn with the railways, below) */
   (function () { var R = D.roads, cand = R.map(function (r) { return !r.tn && (!!r.br || (r.ly || 0) > 0); }), lvl = function (ri) { return cand[ri] ? Math.max(1, R[ri].ly || 0) : 0; };
     var G = {}, CS = 40, put = function (a, b, tag) { for (var gx = Math.floor(Math.min(a[0], b[0]) / CS); gx <= Math.floor(Math.max(a[0], b[0]) / CS); gx++) for (var gy = Math.floor(Math.min(a[1], b[1]) / CS); gy <= Math.floor(Math.max(a[1], b[1]) / CS); gy++) (G[gx + ',' + gy] = G[gx + ',' + gy] || []).push([a, b, tag]); };
@@ -174,7 +192,7 @@ function* worldGen(bg) {
     var st = []; acc.forEach(function (v, ri) { if (v) st.push(ri); }); while (st.length) { var ri = st.pop(); R[ri].n.forEach(function (n) { (wOf[n] || []).forEach(function (rj) { if (!acc[rj] && !clearW[rj]) { acc[rj] = true; st.push(rj); } }); }); }
     /* where a ramp must be back on the street: a junction of streets (three ways that are not raised, or two where a raised
        one joins them - a slip road landing on a street), or a street's signal */
-    var tgt = {}, nA = 0, anc = {}; R.forEach(function (r, ri) { if (acc[ri]) { nA++; r.n.forEach(function (n) { tgt[n] = Math.max(tgt[n] || 0, LVH * lvl(ri)); }); } });
+    var tgt = {}, nA = 0, anc = {}; R.forEach(function (r, ri) { if (acc[ri]) { nA++; var hR = r.bw && !r.bwW && r.bw.h >= CLR0 && r.bw.h <= 40 ? r.bw.h : 0; r.n.forEach(function (n) { var t0 = Math.max(LVH * lvl(ri), lvl(ri) > 1 ? hR : Math.min(hR, 25)) - Math.max(0, (BASE[n] || 0) - TH(P[n][0], P[n][1])); tgt[n] = Math.max(tgt[n] || 0, t0, 0); }); } });   /* (less what its own line already stands over the land: a bridge already up over the water) */   /* (a viaduct the table gives a height for: that high over the land, 국토교통부 교량높이) */
     RR.elevWays = nA; if (!nA) return;
     Object.keys(adj).forEach(function (k) { var ng = 0, na = 0; adj[k].forEach(function (e) { if (acc[e.r]) na++; else if (R[e.r].k !== 'service') ng++; }); if (ng >= 3 || (ng >= 2 && na >= 1) || (ng >= 1 && sigSet.has(+k))) anc[k] = 1; });
     /* a small heap for the two searches over the road graph */
@@ -221,6 +239,11 @@ function* worldGen(bg) {
      surface (an underpass, 지하차도, under a flat street; the ends of a tunnel through a low hill). Down to it the road
      falls at 7 percent at most from the junction of streets where it leaves them, as the raised roads climb (the
      approach in its cutting, U형 옹벽 구간, before the covered part) */
+  (function () { var any = false; Object.keys(CAPW).forEach(function (n) { if (NH[n] > 0) { NH[n] = Math.min(NH[n], Math.max(0, CAPW[n] - BASE[n])); any = true; } }); if (!any) return;
+    /* and where that leaves a step down from a deck held up over the bank (over a riverside road), the deck eases down at 6% */
+    var Q = Object.keys(adj).filter(function (k) { return !CAPW[k] && adj[k].some(function (e) { return CAPW[e.to] != null; }); }).map(Number), zz = function (n) { return (BASE[n] != null ? BASE[n] : TH(P[n][0], P[n][1])) + (NH[n] || 0); };
+    while (Q.length) { var n = Q.pop(); (adj[n] || []).forEach(function (e) { if (CAPW[e.to] == null) return; var need = zz(n) - .06 * len2(P[n], P[e.to]) - BASE[e.to]; if (need > (NH[e.to] || 0) + .05) { NH[e.to] = need; Q.push(e.to); } }); }
+  })();
   var COVER = 7;
   (function () { var R = D.roads, want = {}, anc2 = {}; Object.keys(TNI).forEach(function (n) { var d = (BASE[n] || 0) - (TH(P[n][0], P[n][1]) - COVER); if (d > .05) want[n] = d; });
     /* a portal: where a tunnel leaves the open road. Under a hill the road goes in at the foot of its slope, on the land;
