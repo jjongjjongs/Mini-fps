@@ -809,6 +809,7 @@ if (late()) yield;
     var M = .8, CELL = 30, H = {}, shapes = [];   /* 0.8 m: the kerb and a strip of footway at least */
     var clipHP = function (P, nx, ny, c) { var out = []; for (var i = 0; i < P.length; i++) { var A = P[i], B = P[(i + 1) % P.length], da = A[0] * nx + A[1] * ny - c, db = B[0] * nx + B[1] * ny - c; if (da >= 0) out.push(A); if ((da >= 0) !== (db >= 0)) { var t = da / (da - db); out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); } } return out; };
     var area = function (P) { return P.length < 3 ? 0 : Math.abs(ringArea(P)); };
+    var thinW = function (P) { var d = 0; for (var i = 0; i < P.length; i++) for (var j = i + 1; j < P.length; j++) d = Math.max(d, len2(P[i], P[j])); return d ? area(P) / d : 0; };   /* about how wide it is across its length: area over its longest span (a w x L strip: nearly w) */
     /* a convex shape: its corners and, for each edge, the inward normal and offset */
     var convex = function (C) { var cx0 = 0, cy0 = 0; C.forEach(function (p) { cx0 += p[0]; cy0 += p[1]; }); cx0 /= C.length; cy0 /= C.length; var E = [], x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
       for (var i = 0; i < C.length; i++) { var A = C[i], B = C[(i + 1) % C.length], l = len2(A, B); if (l < .01) continue; var nx = -(B[1] - A[1]) / l, ny = (B[0] - A[0]) / l; if ((cx0 - A[0]) * nx + (cy0 - A[1]) * ny < 0) { nx = -nx; ny = -ny; } E.push([nx, ny, A[0] * nx + A[1] * ny]); }
@@ -826,8 +827,8 @@ if (late()) yield;
       var seen = {}, cand = []; for (var i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (var j = Math.floor(y0 / CELL); j <= Math.floor(y1 / CELL); j++) (H[i + ',' + j] || []).forEach(function (n) { if (seen[n]) return; seen[n] = 1; var c = shapes[n]; if (c.bb[0] < x1 && c.bb[2] > x0 && c.bb[1] < y1 && c.bb[3] > y0) cand.push(c); });
       var polys = [b.p.map(function (p) { return [p[0], p[1]]; })], changed = false, a0 = area(polys[0]);
       cand.forEach(function (c) { var next = []; polys.forEach(function (P) { var r = minus(P, c); if (r === null) next.push(P); else { changed = true; r.forEach(function (q) { next.push(q); }); } }); polys = next; });
-      if (!changed) { nb.push(b); return; } cut++;
-      polys = polys.filter(function (P) { return area(P) >= 4; }); if (!polys.length) { lost++; return; }
+      var hb = b.h || (parseFloat(b.lv) || 0) * 3.3; if (!changed) { if (thinW(b.p) >= (hb > 8 ? 2.5 : 1.2)) nb.push(b); else lost++; return; } cut++;   /* a footprint under 1.2 m across is no building (a sliver where two registers' outlines overlap, a wall drawn as one), nor one under 2.5 m that stands three floors and more */
+      polys = polys.filter(function (P) { return area(P) >= 4 && thinW(P) >= 2.5; }); if (!polys.length) { lost++; return; }   /* nor what the road leaves of one under 2.5 m across: a strip 1 m wide and 10-30 m tall stood at the kerb, grey across the view and a trap the taxi could not back out of (난계로17길) */
       var big = polys.reduce(function (m, P) { return area(P) > area(m) ? P : m; }, polys[0]);
       polys.forEach(function (P) { var c2 = {}; for (var k in b) c2[k] = b[k]; c2.p = P; c2.cut = 1; if (P !== big) c2.nm = ''; nb.push(c2); }); })(_a3[_f3], _f3); }
     D.blds = nb; RR.bldCut = { cut: cut, gone: lost };
@@ -1107,7 +1108,8 @@ var gates = []; segs.forEach(function (s) { if (!s.r.ban) return; [[s.A, false],
       var f0x = taxi.x + hx * TL / 2, f0y = taxi.y + hy * TL / 2, f1x = nx + hx * TL / 2, f1y = ny + hy * TL / 2, s0 = (f0x - G.x) * G.hx + (f0y - G.y) * G.hy, s1 = (f1x - G.x) * G.hx + (f1y - G.y) * G.hy, side = Math.abs(-(f1x - G.x) * G.hy + (f1y - G.y) * G.hx);
       if (s0 <= 0 && s1 > 0 && side < G.w / 2 + 1) { nx = taxi.x; ny = taxi.y; hit = true; if (!RR._gateT || performance.now() - RR._gateT > 4000) { RR._gateT = performance.now(); RR.toast('남산 순환로는 일반 차량 통행제한 구간이에요'); } } });
     var zN = surf(nx, ny); if (zN == null) { hit = true; zN = z0; if (surf(nx, taxi.y) != null) { ny = taxi.y; zN = surf(nx, ny); } else if (surf(taxi.x, ny) != null) { nx = taxi.x; zN = surf(nx, ny); } else { nx = taxi.x; ny = taxi.y; } }
-    var solid = function (x, y) { return zN - TH(x, y) < 2.5 && zN - TH(x, y) > -2.5 && corners(x, y).some(function (q) { return ground(q[0], q[1]) === 0; }); };
+    var inB = function (x, y) { if (!(zN - TH(x, y) < 2.5 && zN - TH(x, y) > -2.5)) return []; var r = []; corners(x, y).forEach(function (q, i) { if (ground(q[0], q[1]) === 0) r.push(i); }); return r; }, now0 = inB(taxi.x, taxi.y);   /* the corners in a building (0, 1, 4 the front; 2, 3 the back) */
+    var solid = function (x, y) { var r = inB(x, y); if (!r.length) return false; if (now0.length) { if (r.length < now0.length) return false; var fr = r.every(function (i) { return i === 0 || i === 1 || i === 4; }), bk = r.every(function (i) { return i === 2 || i === 3; }); if ((fr && taxi.v < 0) || (bk && taxi.v > 0)) return false; } return true; };   /* already in one (turned into it, or put down there): it may still back out the way it came, or pull away from it - before, every move stood blocked and the taxi was stuck against the wall */
     if (solid(nx, ny)) { hit = true; if (!solid(nx, taxi.y)) ny = taxi.y; else if (!solid(taxi.x, ny)) nx = taxi.x; else { nx = taxi.x; ny = taxi.y; } }
     // other cars: boxes their size, the taxi pushed out (separating axes)
     var tu = [hx, hy], tv = [-hy, hx];
