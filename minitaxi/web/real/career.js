@@ -13,16 +13,16 @@
 // The company, 미니택시 운수(주): founded once you can pay for it, with a depot for five cars and its first car and driver;
 // buy more cars (each with a hired driver) and bigger depots. Seoul's own costing (2016, cars run by two drivers a day):
 // a company taxi takes 326,900 won a day and costs 290,011 won a day to run, wages included - per ten-hour shift 163,450
-// in and 145,006 out. The game charges three quarters of the cost (COST_K, so running cars pays, as it barely does in
-// reality), scales it like the shop, and has a car work a shift every five minutes of play; each driver's rating moves
+// in and 145,006 out. The game charges three eighths of the cost (COST_K: three quarters at first, halved at the player's
+// asking, so running cars pays well, as it barely does in reality), scales it like the shop, and has a car work a shift every five minutes of play; each driver's rating moves
 // their takings. The price of founding, of a car and of a depot are the game's own (not published: Seoul buys back idle
 // licences by tender). Company cars drive about the map in the company's colours.
 'use strict';
 window.RR = window.RR || {};
 (function () {
   var $ = function (id) { return document.getElementById(id); }, PRICE_SCALE = .05;
-  var DAY_IN = 163450, DAY_COST = 145006, COST_K = .75, SHIFT_MIN = 5, CO_FOUND = 1500000, CO_CAR = 600000;
-  var DEPOTS = [{ cap: 5, price: 0, name: '솔뫼동 차고지' }, { cap: 10, price: 1000000, name: '새빛동 차고지' }, { cap: 20, price: 3000000, name: '강변 차고지' }, { cap: 40, price: 8000000, name: '남강 대형 차고지' }];   /* named for 한빛시's districts (the real map's were Seoul's 성수동, 장안동, 가양동, 송파) */
+  var DAY_IN = 163450, DAY_COST = 145006, COST_K = .375, SHIFT_MIN = 5, CO_FOUND = 1500000, CO_CAR = 600000;
+  var DEPOTS = [{ cap: 5, price: 0, name: '솔뫼동 차고지', at: [560, 1180] }, { cap: 10, price: 1000000, name: '새빛동 차고지', at: [2480, 1260] }, { cap: 20, price: 3000000, name: '강변 차고지', at: [2050, 1640] }, { cap: 40, price: 8000000, name: '남강 대형 차고지', at: [1150, 2560] }];   /* where each is in 한빛시 (its metres; biz.js finds the road at it). The first is also the taxi's own garage before there is a company */   /* named for 한빛시's districts (the real map's were Seoul's 성수동, 장안동, 가양동, 송파) */
   var NAMES = ['김민수', '이영호', '박정훈', '최성민', '정재원', '강동현', '조현우', '윤상철', '장미경', '임수진', '한지훈', '오세영', '서태윤', '신동욱', '권혁준', '황보람', '안재석', '송민호', '전경희', '홍길수', '문지영', '배성호', '유하늘', '노승재', '하은비', '곽도윤', '석민재', '변지수', '남궁혁', '표서연'];
   var ITEMS = [
     // parts
@@ -73,7 +73,19 @@ window.RR = window.RR || {};
   function perMin(c) { var shift = (DAY_IN - DAY_COST * COST_K) * PRICE_SCALE; return shift / SHIFT_MIN * (.8 + (c.rate - 3.6) * .2); }
   function coPerMin() { return S.co ? S.co.fleet.reduce(function (a, c) { return a + perMin(c); }, 0) : 0; }
   var coAcc = 0, coT = 0, fleetT = 0;
-  function coTick(dt) { if (!S.co) return; var m = coPerMin() * dt / 60; coAcc += m; S.co.fleet.forEach(function (c) { c.earned += perMin(c) * dt / 60; }); coT += dt;
+  /* what each company car is doing, for the company screen: looking for a fare (40-120 s), carrying one to a place in
+     the city (1-6 km, at an apparent 45 km/h - the company's day runs faster than yours, a ten-hour shift in five
+     minutes of play), now and then a break. Its trips and kilometres are counted; the money still comes by the minute */
+  function placeName() { var P = (RR.D && RR.D.pois || []).filter(function (q) { return q.nm && !/station/.test(q.k); }); return P.length ? P[Math.floor(Math.random() * P.length)].nm : '한빛시청'; }
+  function carTick(c, dt) { if (!c.st) { c.st = 'wait'; c.tm = 20 + Math.random() * 60; c.trips = c.trips || 0; c.km = c.km || 0; }
+    c.tm -= dt; if (c.st === 'ride') c.left = Math.max(0, (c.left || 0) - 12.5 * dt);
+    if (c.tm > 0) return;
+    if (c.st === 'ride') { c.trips++; c.km += c.dkm || 0; c.last = c.to; }
+    if (c.st !== 'rest' && Math.random() < .08) { c.st = 'rest'; c.tm = 60 + Math.random() * 60; return; }
+    if (c.st === 'wait') { var d = 1200 + Math.random() * 4800; c.st = 'ride'; c.to = placeName(); c.dkm = d / 1000; c.left = d; c.tm = d / 12.5; return; }
+    c.st = 'wait'; c.tm = 40 + Math.random() * 80; }
+  function status(c) { if (!c.st || c.st === 'wait') return '빈차 · 손님 찾는 중'; if (c.st === 'rest') return '휴식 중'; return '운행 중 · ' + c.to + '까지 ' + (c.left >= 1000 ? (c.left / 1000).toFixed(1) + ' km' : Math.round(c.left / 10) * 10 + ' m') + ' 남음'; }
+  function coTick(dt) { if (!S.co) return; var m = coPerMin() * dt / 60; coAcc += m; S.co.fleet.forEach(function (c) { c.earned += perMin(c) * dt / 60; carTick(c, dt); }); coT += dt;
     if (coAcc >= 1) { var w = Math.floor(coAcc); coAcc -= w; RR.biz.G.money += w; S.co.earned += w; }
     if (coT >= 300) { coT = 0; RR.toast && RR.toast('미니택시 운수(주) · 지난 5분 회사 수입 +' + won(coPerMin() * 5), 3.5); } }
   /* the company's cars on the map: as many of the traffic's cars as it has (up to eight near you) wear its colours */
@@ -81,7 +93,7 @@ window.RR = window.RR || {};
   function showFleet() { if (!S.co || !RR.cars) return; var want = Math.min(8, S.co.fleet.length), have = RR.cars.filter(function (c) { return c.coCar; }), t = RR.taxi, opt = fleetLook(), key = JSON.stringify(opt);
     have.forEach(function (c) { if (c.coKey !== key) { c.opt = opt; c.coKey = key; if (c.m) { RR.scene().remove(c.m); c.m = null; } } });
     for (var i = have.length; i < want; i++) { var cand = RR.cars.filter(function (c) { return !c.coCar && (c.kind === 'car' || c.kind === 'taxi') && c.q && Math.hypot(c.q.x - t.x, c.q.y - t.y) > 60; }); if (!cand.length) break; var c = cand[Math.floor(Math.random() * cand.length)];
-      c.coCar = true; c.kind = 'taxi'; c.body = 'sedan'; c.opt = opt; c.coKey = key; if (c.m) { RR.scene().remove(c.m); c.m = null; } } }
+      c.coCar = true; c.coNo = i + 1; c.kind = 'taxi'; c.body = 'sedan'; c.opt = opt; c.coKey = key; if (c.m) { RR.scene().remove(c.m); c.m = null; } } }
 
   // ---------- the screen: the garage's tabs and the company ----------
   var TABS = [['perf', '성능'], ['car', '차종·색'], ['out', '외관'], ['in', '소품'], ['co', '회사']], tab = 'perf', open = false;
@@ -111,7 +123,8 @@ window.RR = window.RR || {};
     row('차 한 대 더 (법인 면허 + 새 쏘나타 + 기사 채용)', dp.name + '에 ' + (dp.cap - co.fleet.length) + '대 자리 남음', co.fleet.length >= dp.cap ? '자리 없음' : won(CO_CAR), co.fleet.length < dp.cap && money() >= CO_CAR ? '' : 'lock', function () {
       if (co.fleet.length >= dp.cap) { RR.toast && RR.toast('차고지가 꽉 찼어요 · 차고지를 넓혀야 해요', 2.5); return; } if (!spend(CO_CAR)) return; addCar(); var c = co.fleet[co.fleet.length - 1]; RR.toast && RR.toast(c.no + '호차 · ' + c.name + ' 기사 (★' + c.rate.toFixed(1) + ') 출발!', 3); RR.biz.save(); draw(); });
     if (nx) row('차고지 옮기기 · ' + nx.name, '차 ' + nx.cap + '대까지', won(nx.price), money() >= nx.price ? '' : 'lock', function () { if (!spend(nx.price)) return; co.depot++; RR.toast && RR.toast(nx.name + '로 옮겼어요', 2.5); RR.biz.save(); draw(); });
-    co.fleet.forEach(function (c) { row(c.no + '호차 · ' + c.name + ' 기사 ★' + c.rate.toFixed(1), '1분에 약 ' + won(perMin(c)) + ' · 지금까지 ' + won(c.earned), '기사 바꾸기', '', function () { var d = driver(); c.name = d.name; c.rate = d.rate; RR.toast && RR.toast(c.no + '호차에 ' + d.name + ' 기사 (★' + d.rate.toFixed(1) + ')', 2.5); RR.biz.save(); draw(); }); }); }
+    row('운행 현황', '회사 차는 전체 지도(미니맵을 누르면)에 번호로 보여요 · 차고지를 누르면 길안내', '', 'own', null).querySelector('button').style.visibility = 'hidden';
+    co.fleet.forEach(function (c) { row(c.no + '호차 · ' + c.name + ' 기사 ★' + c.rate.toFixed(1), '<b style="color:' + (c.st === 'ride' ? '#7fe08a' : c.st === 'rest' ? '#b9b2a1' : '#ffd23a') + '">' + status(c) + '</b><br>운행 ' + (c.trips || 0) + '회 · ' + (c.km || 0).toFixed(1) + ' km' + (c.last ? ' · 마지막 손님 ' + c.last : '') + ' · 1분에 약 ' + won(perMin(c)) + ' · 지금까지 ' + won(c.earned), '기사 바꾸기', '', function () { var d = driver(); c.name = d.name; c.rate = d.rate; RR.toast && RR.toast(c.no + '호차에 ' + d.name + ' 기사 (★' + d.rate.toFixed(1) + ')', 2.5); RR.biz.save(); draw(); }); }); }
   $('g-close').addEventListener('click', function () { close(); });
   function close() { open = false; sec.hidden = true; if (RR.biz) RR.biz.back(); }
 
@@ -127,6 +140,9 @@ window.RR = window.RR || {};
     hails: function () { return Math.max(2, Math.min(6, Math.round(4 + (rating() - 4.3) * 3))); },
     rating: rating,
     perMin: coPerMin, company: function () { return S && S.co; },
+    /* the depot: the company's, or before there is one the taxi's own garage (the first depot's place) */
+    depot: function () { var d = DEPOTS[S && S.co ? S.co.depot : 0]; return { nm: S && S.co ? d.name : '내 차고지 (' + d.name + ')', x: d.at[0], y: d.at[1] }; },
+    status: status,
     tick: function (dt) { if (!S) return; coTick(dt); fleetT -= dt; if (fleetT <= 0) { fleetT = 3; showFleet(); } },
     open: function (t) { if (t) tab = t; open = true; sec.hidden = false; draw(); setTimeout(function () { var c = sec.firstElementChild; c.style.zoom = 1; var r = c.getBoundingClientRect(), k = Math.min(1, (innerHeight - 12) / r.height, innerWidth * .96 / r.width); c.style.zoom = Math.max(.45, k).toFixed(3); }, 0); },
     isOpen: function () { return open; }, close: close

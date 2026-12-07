@@ -108,7 +108,7 @@ window.RR = window.RR || {};
     if (RR.walk && RR.walking) RR.walk.in(); t.v = 0; REGION.carry(p.x - REGION.X0, p.y - REGION.Y0, p.a || 0, 0, RR.keepState ? RR.keepState() : null); if (msg) toast(msg, 2.5); }
 
   // ---------- waiting until the map is built ----------
-  var driveT = 0, areaT = 0, wasOK = true, THR = window.THREE, occ = null, fares = [], route = null, routeMesh = null, dest = null, destM = null, groups = null, hash = null, mini = null, miniT = 0, spawnT = 0, guideT = 0, rerouteT = 0, titleA = 0, lastV = 0, harshT = 0, lightsWas = null;
+  var driveT = 0, areaT = 0, wasOK = true, THR = window.THREE, occ = null, fares = [], route = null, routeMesh = null, dest = null, destM = null, groups = null, hash = null, nav = null, navMk = null, mini = null, miniT = 0, spawnT = 0, guideT = 0, rerouteT = 0, titleA = 0, lastV = 0, harshT = 0, lightsWas = null;
   (function wait() { if (!ready()) { setLoading(); return setTimeout(wait, 200); } setLoading(); init(); })();
 
   var bizGen = 0;
@@ -198,13 +198,18 @@ window.RR = window.RR || {};
   function entrance(x, y) { var G = (RR.gates || []).slice().sort(function (a, b) { return Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y); })[0]; if (!G) return null;
     for (var d = 14; d < 60; d += 6) { var q = nearLane(G.x - G.hx * d, G.y - G.hy * d, null, null, 12); if (q && !q.L.seg.r.ban && q.L.seg.r.k !== 'service') return q; } return null; }
   function setDest(d) { dest = d; destMark(d); rerouteT = 0; }
+  /* the way to the depot (null: no more): the road by it, its name; the pillar over it as over a passenger's place */
+  function navTo(d) { if (!d) { nav = null; if (!occ) destMark(null); navMk = null; clearRoute(); return; } if (!groups) buildGroups();
+    var q = nearLane(d.x, d.y, null, null, 120); if (!q) { toast('차고지로 가는 길을 찾지 못했어요', 3); return; }
+    nav = { x: q.x - q.hy * (RR.LW / 2 + 1.1), y: q.y + q.hx * (RR.LW / 2 + 1.1), lx: q.x, ly: q.y, q: q, nm: d.nm, depot: true }; navMk = null; rerouteT = 0; route = null;
+    toast(d.nm + '로 길안내를 시작해요' + (occ ? ' (손님을 내려 드린 뒤)' : ''), 3); }
   /* a destination the taxi can reach without leaving the region (a one-way street fed only from outside it is not one) */
   function reachableDest(t) { var a = nearLane(t.x, t.y, Math.sin(t.a), -Math.cos(t.a), 30, t.z || 0) || nearLane(t.x, t.y, Math.sin(t.a), -Math.cos(t.a), 30), d = null;   /* (its height not yet settled: the lane under it whatever its height) */ for (var i = 0; i < 12; i++) { d = pickDest(t); if (!d || !a) return d; if (findRoute(a, d.q)) return d; } return d; }
   function board(f) { var t = RR.taxi, d = reachableDest(t); if (!d) return; fares.splice(fares.indexOf(f), 1); RR.scene().remove(f.o);
     occ = { E: 0, fare: Math.round(FARE.base * (1 + night(clock()))), steps: 0, t: 0, nm: d.nm, dest: d, k0: t.knocks || 0, harsh: 0 }; setDest(d); RR.sound && RR.sound('door');
     toast('손님: "' + d.nm + (d.nm.slice(-2) === '근처' ? '로' : '(으)로') + ' 가 주세요"' + (d.gate ? ' · 남산은 일반 차량 통행제한이라 입구에서 내려 드려요' : ''), d.gate ? 6 : 4); }
   function dropOff() { var fare = Math.round(occ.fare / 100) * 100; G.money += fare; G.trips++; G.todayTrips++; G.today += fare; G.km += occ.E / 1000;
-    var stars = RR.career.ride({ knocks: (RR.taxi.knocks || 0) - (occ.k0 || 0), harsh: occ.harsh || 0 }); toast('도착 · 요금 ' + won(fare) + (night(clock()) ? ' (심야 할증)' : '') + (occ.out ? ' (시계외 할증)' : '') + ' · ' + (occ.E / 1000).toFixed(1) + ' km · 손님 평점 ' + stars, 4); occ = null; dest = null; destMark(null); clearRoute(); RR.sound('coin'); save(); }
+    var stars = RR.career.ride({ knocks: (RR.taxi.knocks || 0) - (occ.k0 || 0), harsh: occ.harsh || 0 }); toast('도착 · 요금 ' + won(fare) + (night(clock()) ? ' (심야 할증)' : '') + (occ.out ? ' (시계외 할증)' : '') + ' · ' + (occ.E / 1000).toFixed(1) + ' km · 손님 평점 ' + stars, 4); occ = null; dest = null; destMark(null); navMk = null; clearRoute(); RR.sound('coin'); save(); }
   function clock() { return RR.hold != null ? RR.hold : RR.clock; }
 
   // ---------- the minimap: the region's roads once; the taxi, the route, fares and the destination on it ----------
@@ -217,6 +222,7 @@ window.RR = window.RR || {};
     x.fillStyle = '#20242b'; x.fillRect(0, 0, W, W); x.drawImage(m.c, -sx, -sy);
     if (route) { x.strokeStyle = '#ffd23a'; x.lineWidth = 2; x.beginPath(); route.line.forEach(function (p, i) { var q = P(p[0], p[1]); if (i) x.lineTo(q[0], q[1]); else x.moveTo(q[0], q[1]); }); x.stroke(); }
     fares.forEach(function (f) { var q = P(f.x, f.y); x.fillStyle = '#000'; x.fillRect(q[0] - 3, q[1] - 3, 6, 6); x.fillStyle = '#ffd23a'; x.fillRect(q[0] - 2, q[1] - 2, 4, 4); });
+    var dp0 = RR.career.depot && RR.career.depot(); if (dp0) { var qd = P(dp0.x, dp0.y); if (qd[0] > -6 && qd[1] > -6 && qd[0] < W + 6 && qd[1] < W + 6) { x.fillStyle = '#000'; x.fillRect(qd[0] - 4, qd[1] - 4, 8, 8); x.fillStyle = '#4aa8ff'; x.fillRect(qd[0] - 3, qd[1] - 3, 6, 6); } }
     if (dest) { var q = P(dest.x, dest.y); q = [Math.max(4, Math.min(W - 4, q[0])), Math.max(4, Math.min(W - 4, q[1]))]; x.fillStyle = '#000'; x.fillRect(q[0] - 4, q[1] - 4, 8, 8); x.fillStyle = '#ff4a3a'; x.fillRect(q[0] - 3, q[1] - 3, 6, 6); }
     x.save(); x.translate(W / 2, W / 2); x.rotate(t.a); x.fillStyle = '#000'; x.beginPath(); x.moveTo(0, -7); x.lineTo(5, 5); x.lineTo(-5, 5); x.fill(); x.fillStyle = '#e8913a'; x.beginPath(); x.moveTo(0, -5); x.lineTo(3.5, 3.5); x.lineTo(-3.5, 3.5); x.fill(); x.restore(); }
   /* ---------- the whole city's map: a tap on the minimap opens it over the screen (the game waits meanwhile); drag to
@@ -249,6 +255,9 @@ window.RR = window.RR || {};
     BM.base.pl.forEach(function (p) { if (p.lv > 1 && s < .3) return; var q = P(p.x, p.y); if (q[0] < -50 || q[1] < -50 || q[0] > W + 50 || q[1] > H + 50) return; x.font = '700 12px Galmuri11, sans-serif'; var w = x.measureText(p.nm).width; if (!free(q[0] - w / 2 - 4, q[1] - 16, q[0] + w / 2 + 4, q[1] + 6)) return; x.fillStyle = '#000'; x.fillRect(q[0] - 3.5, q[1] - 3.5, 7, 7); x.fillStyle = p.lv === 1 ? '#7fd1ff' : '#c9e7a8'; x.fillRect(q[0] - 2.5, q[1] - 2.5, 5, 5); txt(p.nm, q[0], q[1] - 10, 12, p.lv === 1 ? '#bfe6ff' : '#e6f2d8'); });
     fares.forEach(function (f) { var q = P(f.x, f.y); x.fillStyle = '#000'; x.fillRect(q[0] - 5, q[1] - 5, 10, 10); x.fillStyle = '#ffd23a'; x.fillRect(q[0] - 4, q[1] - 4, 8, 8); });
     if (dest) { var q = P(dest.x, dest.y); x.fillStyle = '#000'; x.fillRect(q[0] - 7, q[1] - 7, 14, 14); x.fillStyle = '#ff4a3a'; x.fillRect(q[0] - 5.5, q[1] - 5.5, 11, 11); txt(dest.nm || '목적지', q[0], q[1] - 16, 13, '#ffb3aa'); }
+    (RR.cars || []).forEach(function (c) { if (!c.coCar || !c.q) return; var q = P(c.q.x, c.q.y); x.fillStyle = '#000'; x.fillRect(q[0] - 5, q[1] - 5, 10, 10); x.fillStyle = '#e8913a'; x.fillRect(q[0] - 4, q[1] - 4, 8, 8); if (free(q[0] - 18, q[1] - 19, q[0] + 18, q[1] - 5)) txt((c.coNo || '') + '호차', q[0], q[1] - 12, 11, '#ffd0a0'); });   /* the company's cars, by number */
+    var dp = RR.career.depot && RR.career.depot(); if (dp) { var qd = P(dp.x, dp.y); BM.dq = qd; x.fillStyle = '#000'; x.beginPath(); x.arc(qd[0], qd[1], 13, 0, 6.3); x.fill(); x.fillStyle = nav ? '#ffd23a' : '#4aa8ff'; x.beginPath(); x.arc(qd[0], qd[1], 11, 0, 6.3); x.fill(); txt('P', qd[0], qd[1] + 1, 14, '#0d1a2a');
+      txt(dp.nm + (nav ? ' · 안내 중 (누르면 취소)' : ' · 누르면 길안내'), qd[0], qd[1] - 22, 13, '#bfe0ff'); }   /* the depot: a tap on it starts (or stops) the way there */
     var tq = P(t.x, t.y); x.save(); x.translate(tq[0], tq[1]); x.rotate(t.a); x.scale(1.6, 1.6); x.fillStyle = '#000'; x.beginPath(); x.moveTo(0, -7); x.lineTo(5, 5); x.lineTo(-5, 5); x.fill(); x.fillStyle = '#e8913a'; x.beginPath(); x.moveTo(0, -5); x.lineTo(3.5, 3.5); x.lineTo(-3.5, 3.5); x.fill(); x.restore(); }
   function bigAsk() { if (!BM.raf) BM.raf = requestAnimationFrame(bigDraw); }
   function bigClamp() { var D = RR.D, fit = Math.min(innerWidth / D.w, innerHeight / D.h); BM.s = Math.max(fit * .9, Math.min(3, BM.s)); BM.cx = Math.max(0, Math.min(D.w, BM.cx)); BM.cy = Math.max(0, Math.min(D.h, BM.cy)); }
@@ -258,12 +267,13 @@ window.RR = window.RR || {};
   $('mini').addEventListener('click', bigOpen); $('bm-x').addEventListener('click', bigClose); $('bm-me').addEventListener('click', function () { BM.cx = RR.taxi.x; BM.cy = RR.taxi.y; BM.s = Math.max(BM.s, .6); bigClamp(); bigAsk(); });
   (function () { var cv = $('bm-c'), zoomAt = function (px, py, f) { var W = innerWidth, H = innerHeight, wx = BM.cx + (px - W / 2) / BM.s, wy = BM.cy + (py - H / 2) / BM.s; BM.s *= f; bigClamp(); BM.cx = wx - (px - W / 2) / BM.s; BM.cy = wy - (py - H / 2) / BM.s; bigClamp(); bigAsk(); };
     var pts = function () { return Object.keys(BM.pt).map(function (k) { return BM.pt[k]; }); };
-    cv.addEventListener('pointerdown', function (e) { try { cv.setPointerCapture(e.pointerId); } catch (er) {} BM.pt[e.pointerId] = { x: e.clientX, y: e.clientY }; });
+    cv.addEventListener('pointerdown', function (e) { try { cv.setPointerCapture(e.pointerId); } catch (er) {} BM.pt[e.pointerId] = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }; BM.multi = Object.keys(BM.pt).length > 1 || BM.multi && Object.keys(BM.pt).length > 0; });
     cv.addEventListener('pointermove', function (e) { var p = BM.pt[e.pointerId]; if (!p) return; var ps = pts();
       if (ps.length === 1) { BM.cx -= (e.clientX - p.x) / BM.s; BM.cy -= (e.clientY - p.y) / BM.s; bigClamp(); bigAsk(); }   /* one finger: the map follows it */
       else if (ps.length >= 2) { var o = ps[0] === p ? ps[1] : ps[0], d0 = Math.hypot(p.x - o.x, p.y - o.y), d1 = Math.hypot(e.clientX - o.x, e.clientY - o.y); if (d0 > 5) zoomAt((e.clientX + o.x) / 2, (e.clientY + o.y) / 2, d1 / d0); }   /* two: pinched in or out round the middle of them */
       p.x = e.clientX; p.y = e.clientY; });
-    var up = function (e) { delete BM.pt[e.pointerId]; }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    var up = function (e) { var p = BM.pt[e.pointerId]; delete BM.pt[e.pointerId]; if (!p) return; var tap = !BM.multi && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < 10; if (!Object.keys(BM.pt).length) BM.multi = false;
+      if (tap && BM.dq && Math.hypot(e.clientX - BM.dq[0], e.clientY - BM.dq[1]) < 30) { if (nav) { navTo(null); toast('길안내를 멈췄어요', 2); } else navTo(RR.career.depot()); bigAsk(); if (nav) setTimeout(bigClose, 350); } };   /* a tap (not a drag) on the depot */ cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
     cv.addEventListener('wheel', function (e) { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * .0015)); }, { passive: false });
     addEventListener('resize', function () { if (BM.open) { bigClamp(); bigAsk(); } }); })();
   RR.bigMap = { open: bigOpen, close: bigClose, isOpen: function () { return BM.open; }, view: function () { return { s: BM.s, cx: BM.cx, cy: BM.cy }; } };
@@ -297,7 +307,10 @@ window.RR = window.RR || {};
       if (dest && slow && Math.hypot(dest.x - t.x, dest.y - t.y) < 14) dropOff(); }
     // the route: to the destination with a passenger, else to the nearest fare; again when the taxi leaves it
     if (RR.mode === 'drive' && RR.drive) { if (RR.drive.active() && RR.drive.arrived()) { RR.drive.clear(); toast('목적지에 도착했어요', 3); } driveT -= dt; if (RR.drive.active() && RR.drive.off() > 250 && driveT <= 0) { driveT = 10; RR.drive.reroute(); } }   /* the drive's way: arrived, or gone off it - found again */
-    var goal = RR.mode === 'drive' ? (RR.drive ? RR.drive.goal() : null) : occ && dest ? dest : null; if (!goal && fares.length && RR.mode !== 'drive') { var nf = null; fares.forEach(function (f) { if (!nf || Math.hypot(f.x - t.x, f.y - t.y) < Math.hypot(nf.x - t.x, nf.y - t.y)) nf = f; }); goal = nf; }
+    /* the depot, when asked for on the city map: after a passenger's ride, before the next fare; there, its screen opens */
+    if (nav && !occ && slow && Math.hypot(nav.x - t.x, nav.y - t.y) < 18) { var nm0 = nav.nm; navTo(null); toast(nm0 + '에 도착했어요', 3); RR.paused = true; show(null); document.body.classList.add('ingar'); RR.career.open(RR.career.company() ? 'co' : 'perf'); }
+    if (!occ && navMk !== nav) { navMk = nav; destMark(nav); }
+    var goal = RR.mode === 'drive' ? (RR.drive ? RR.drive.goal() : null) : occ && dest ? dest : nav ? nav : null; if (!goal && fares.length && RR.mode !== 'drive') { var nf = null; fares.forEach(function (f) { if (!nf || Math.hypot(f.x - t.x, f.y - t.y) < Math.hypot(nf.x - t.x, nf.y - t.y)) nf = f; }); goal = nf; }
     rerouteT -= dt; if (goal && rerouteT <= 0) { rerouteT = 1.5; var off = !route || route.goal !== goal || offRoute(t);
       if (off) { var hx = Math.sin(t.a), hy = -Math.cos(t.a), a = nearLane(t.x, t.y, hx, hy, 30, t.z || 0) || nearLane(t.x, t.y, hx, hy, 30), b = goal.q || nearLane(goal.lx != null ? goal.lx : goal.x, goal.ly != null ? goal.ly : goal.y, null, null, 30) || null;
         if (goal.L && !goal.q) b = { L: goal.L, s: goal.s }; route = a && b ? findRoute(a, b) : null; if (route) route.goal = goal; drawRoute(); } }
@@ -305,7 +318,7 @@ window.RR = window.RR || {};
     // the guide: how far, and the next turn
     guideT -= dt; if (guideT <= 0) { guideT = .25; var g = $('guide'), txt = '';
       if (route) { var at = progress(t), left = Math.max(0, route.len - at), nxt = null; route.marks.some(function (mk) { if (mk.d > at + 2 && mk.turn !== 0) { nxt = mk; return true; } return false; });
-        txt = (RR.mode === 'drive' && RR.drive && RR.drive.active() ? RR.drive.name() + ' · ' + dist(RR.drive.left()) : occ ? '목적지 ' + dest.nm + ' · ' + dist(left) : '손님 · ' + dist(left)) + (nxt && nxt.d - at < 400 ? ' · ' + dist(nxt.d - at) + ' 앞 ' + TURN[nxt.turn] : ''); }
+        txt = (RR.mode === 'drive' && RR.drive && RR.drive.active() ? RR.drive.name() + ' · ' + dist(RR.drive.left()) : occ ? '목적지 ' + dest.nm + ' · ' + dist(left) : goal === nav && nav ? nav.nm + ' · ' + dist(left) : '손님 · ' + dist(left)) + (nxt && nxt.d - at < 400 ? ' · ' + dist(nxt.d - at) + ' 앞 ' + TURN[nxt.turn] : ''); }
       else if (occ && dest) txt = '목적지 ' + dest.nm + ' · 직선 ' + dist(Math.hypot(dest.x - t.x, dest.y - t.y));
       g.hidden = !txt; g.textContent = txt;
       if (RR.mode === 'drive') { $('m-st').textContent = '드라이브'; $('m-st').className = 'st'; $('m-fare').textContent = (G.dkm || 0).toFixed(1) + ' km'; $('m-to').textContent = RR.drive && RR.drive.active() ? RR.drive.name() : '손님 없이 자유롭게 달려요'; } else {
@@ -339,5 +352,5 @@ window.RR = window.RR || {};
   addEventListener('keydown', function (e) { if (e.key === 'h' && !e.repeat) RR.audio && RR.audio.horn(true); }); addEventListener('keyup', function (e) { if (e.key === 'h') RR.audio && RR.audio.horn(false); });
   var sndLabel = function () { $('p-snd').textContent = '소리 · ' + (!RR.audio || RR.audio.isOn() ? '켬' : '끔'); }; setTimeout(sndLabel, 0);
   $('p-snd').addEventListener('click', function () { if (RR.audio) { RR.audio.setOn(!RR.audio.isOn()); sndLabel(); } });
-  RR.biz = { _pickDest: function (f) { if (!groups) buildGroups(); return pickDest(f); }, save: function () { save(); }, back: function () { document.body.classList.remove('ingar'); openPause(); }, plainCost: function (v) { plainCost = v; }, findRoute: function (a, b) { if (!groups) buildGroups(); return findRoute(a, b); }, nearLane: function (x, y, hx, hy, r) { if (!groups) buildGroups(); return nearLane(x, y, hx, hy, r); }, pickDest: function (p) { return pickDest(p); }, G: G, fares: function () { return fares; }, occ: function () { return occ; }, route: function () { return route; }, dest: function () { return dest; }, play: play, board: board };
+  RR.biz = { _pickDest: function (f) { if (!groups) buildGroups(); return pickDest(f); }, save: function () { save(); }, back: function () { document.body.classList.remove('ingar'); openPause(); }, plainCost: function (v) { plainCost = v; }, findRoute: function (a, b) { if (!groups) buildGroups(); return findRoute(a, b); }, nearLane: function (x, y, hx, hy, r) { if (!groups) buildGroups(); return nearLane(x, y, hx, hy, r); }, pickDest: function (p) { return pickDest(p); }, G: G, fares: function () { return fares; }, occ: function () { return occ; }, route: function () { return route; }, dest: function () { return dest; }, nav: function () { return nav; }, navTo: function (d) { navTo(d); }, play: play, board: board };
 })();
