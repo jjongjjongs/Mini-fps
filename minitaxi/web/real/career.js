@@ -22,7 +22,7 @@ window.RR = window.RR || {};
 (function () {
   var $ = function (id) { return document.getElementById(id); }, PRICE_SCALE = .05;
   var DAY_IN = 163450, DAY_COST = 145006, COST_K = .75, SHIFT_MIN = 5, CO_FOUND = 1500000, CO_CAR = 600000;
-  var DEPOTS = [{ cap: 5, price: 0, name: '성수동 차고지' }, { cap: 10, price: 1000000, name: '장안동 차고지' }, { cap: 20, price: 3000000, name: '가양동 차고지' }, { cap: 40, price: 8000000, name: '송파 대형 차고지' }];
+  var DEPOTS = [{ cap: 5, price: 0, name: '솔뫼동 차고지' }, { cap: 10, price: 1000000, name: '새빛동 차고지' }, { cap: 20, price: 3000000, name: '강변 차고지' }, { cap: 40, price: 8000000, name: '남강 대형 차고지' }];   /* named for 한빛시's districts (the real map's were Seoul's 성수동, 장안동, 가양동, 송파) */
   var NAMES = ['김민수', '이영호', '박정훈', '최성민', '정재원', '강동현', '조현우', '윤상철', '장미경', '임수진', '한지훈', '오세영', '서태윤', '신동욱', '권혁준', '황보람', '안재석', '송민호', '전경희', '홍길수', '문지영', '배성호', '유하늘', '노승재', '하은비', '곽도윤', '석민재', '변지수', '남궁혁', '표서연'];
   var ITEMS = [
     // parts
