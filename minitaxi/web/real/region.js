@@ -5,6 +5,9 @@
    together into the one block of data real.js reads (window.OSMDATA, SEOULARROWS, SEOULLINES), in the region's own
    metres (x east, y south from its north-west corner); then real.js is run. */
 (function () {
+  /* the map: 한빛시, a made-up city of 3 x 3 km (tools/fake_city.py, in city/), built once whole - the real Seoul and
+     country map (seoul/, tools/seoul_tiles.py ...) is no longer shipped; the code for it is kept for a map of that kind */
+  var MAP = 'city/';
   var RG = window.REGION = { T: 1000, n: 2 }; (window.TM = window.TM || []).push(['page', performance.now()]);
   function gunzip(buf) {
     if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('no DecompressionStream'));
@@ -19,20 +22,22 @@
   var parse = function (t) { try { return t ? JSON.parse(t) : null; } catch (e) { return null; } };
   /* a tile: from its block (pack_tiles.py: B x B tiles a file, a line a tile) when the index says the map is packed, else
      its own file; only the tile's own line is parsed */
-  function tilePath(ix, iy) { var B = RG.index && RG.index.blk; return B ? 'seoul/b/' + Math.floor(ix / B) + '_' + Math.floor(iy / B) + '.txt' : 'seoul/' + ix + '_' + iy + '.json'; }
+  function tilePath(ix, iy) { var B = RG.index && RG.index.blk; return B ? MAP + 'b/' + Math.floor(ix / B) + '_' + Math.floor(iy / B) + '.txt' : MAP + ix + '_' + iy + '.json'; }
   function getTile(ix, iy) { return cached(tilePath(ix, iy)).then(function (t) { if (!t || !(RG.index && RG.index.blk)) return parse(t);
     var key = ix + '_' + iy + '\t', i = t.indexOf(key) === 0 ? 0 : t.indexOf('\n' + key); if (i < 0) return null; if (i > 0) i++; var j = t.indexOf('\n', i); return parse(t.slice(i + key.length, j < 0 ? t.length : j)); }); }
   /* where to build: where the taxi was carried over from (this page reloading itself at a region's edge), else where the
      saved game left it, else by Gwanghwamun */
   var st = null; try { st = JSON.parse(sessionStorage.getItem('minitaxi.region') || 'null'); } catch (e) {} RG.carried = !!st;
   if (!st) try { var sv = JSON.parse(localStorage.getItem('minitaxi.save.v1') || 'null'); if (sv && sv.pos) st = { x: sv.pos.x, y: sv.pos.y, a: sv.pos.a, v: 0 }; } catch (e) {}
-  var IXP = fetch('seoul/index.json').then(function (r) { return r.json(); }).then(function (IX) { var have = {}; IX.tiles.forEach(function (t) { have[t[0] + '_' + t[1]] = 1; }); RG.index = IX; RG.have = have; return IX; });
+  var IXP = fetch(MAP + 'index.json').then(function (r) { return r.json(); }).then(function (IX) { var have = {}; IX.tiles.forEach(function (t) { have[t[0] + '_' + t[1]] = 1; }); RG.index = IX; RG.have = have; if (IX.fake) RG.n = IX.nx; return IX; });
   /* the region's tiles: the 2 x 2 whose middle is nearest (cx, cy) (absolute metres) */
-  function regionAt(cx, cy) { var T = RG.T, tx0 = Math.round(cx / T) - 1, ty0 = Math.round(cy / T) - 1, want = []; for (var i = 0; i < RG.n; i++) for (var j = 0; j < RG.n; j++) if (RG.have[(tx0 + i) + '_' + (ty0 + j)]) want.push([tx0 + i, ty0 + j]); return { tx0: tx0, ty0: ty0, want: want }; }
+  function regionAt(cx, cy) { if (RG.index && RG.index.fake) { var all = []; RG.index.tiles.forEach(function (t) { all.push([t[0], t[1]]); }); return { tx0: 0, ty0: 0, want: all }; }   /* a made-up city: always the whole of it */
+    var T = RG.T, tx0 = Math.round(cx / T) - 1, ty0 = Math.round(cy / T) - 1, want = []; for (var i = 0; i < RG.n; i++) for (var j = 0; j < RG.n; j++) if (RG.have[(tx0 + i) + '_' + (ty0 + j)]) want.push([tx0 + i, ty0 + j]); return { tx0: tx0, ty0: ty0, want: want }; }
   RG.load = function (st) { return IXP.then(function (IX) {
     var T = IX.T, have = RG.have;
     /* where to be: where the taxi was carried over from, else Sejong-daero by Gwanghwamun (37.5720 N, 126.9768 E) */
-    var cx = st ? st.x : (126.9768 - IX.W) * IX.kx, cy = st ? st.y : (IX.N - 37.5720) * IX.ky;
+    if (st && IX.fake && !(st.x > 30 && st.y > 30 && st.x < IX.nx * IX.T - 30 && st.y < IX.ny * IX.T - 30)) st = null;   /* a place saved on the old (real) map: start afresh by the city hall */
+    var cx = st ? st.x : IX.start ? IX.start[0] : (126.9768 - IX.W) * IX.kx, cy = st ? st.y : IX.start ? IX.start[1] : (IX.N - 37.5720) * IX.ky;
     var ra = regionAt(cx, cy), tx0 = ra.tx0, ty0 = ra.ty0; if (RG.X0 != null) RG.cameFrom = [-Math.sign(tx0 * T - RG.X0), -Math.sign(ty0 * T - RG.Y0)]; RG.X0 = tx0 * T; RG.Y0 = ty0 * T; RG.tx0 = tx0; RG.ty0 = ty0;
     RG.start = st ? { x: st.x - RG.X0, y: st.y - RG.Y0, a: st.a, v: st.v || 0, keep: st.keep || null } : null;
     return tilesOf(ra).then(function (tl) { var d = build(tl, IX, RG.X0, RG.Y0); window.OSMDATA = d.D; window.SEOULARROWS = d.arrows; window.SEOULLINES = d.lines;
@@ -40,18 +45,18 @@
   }).catch(function (e) { document.body.insertAdjacentHTML('beforeend', '<div class="chip" style="left:50%;top:45%;transform:translateX(-50%)">지도를 불러오지 못했어요: ' + e + '</div>'); }); };
   /* a region's tiles, fetched (or from the cache) and parsed, with each big river's whole shape put in */
   /* the coast (tools/korea_coast.py, coastg.json: OSM's coastline as rings of land, to 3 m), for the sea: wanted before the first region */
-  var COASTP = null; function coast() { if (!COASTP) COASTP = getJ('seoul/coastg.json').then(function (t) { var d = JSON.parse(t); var dec = function (e) { var x = e[1], y = e[2], P = [[x, y]], b = [x, y, x, y]; for (var i = 3; i + 1 < e.length; i += 2) { x += e[i]; y += e[i + 1]; P.push([x, y]); if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; } return { p: P, b: b }; }; RG.coast = d.ga.map(dec); RG.beach = (d.be || []).map(dec); }).catch(function () { RG.coast = null; }); return COASTP; }
+  var COASTP = null; function coast() { if (!COASTP && RG.index && RG.index.fake) { RG.coast = null; COASTP = Promise.resolve(); } if (!COASTP) COASTP = getJ(MAP + 'coastg.json').then(function (t) { var d = JSON.parse(t); var dec = function (e) { var x = e[1], y = e[2], P = [[x, y]], b = [x, y, x, y]; for (var i = 3; i + 1 < e.length; i += 2) { x += e[i]; y += e[i + 1]; P.push([x, y]); if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; } return { p: P, b: b }; }; RG.coast = d.ga.map(dec); RG.beach = (d.be || []).map(dec); }).catch(function () { RG.coast = null; }); return COASTP; }
   /* the country's road tunnels and 지하차도 with their real sizes (tools/korea_tunnels.py, tunnels.json: 국토교통부
      전국도로터널정보표준데이터), matched in real.js to the map's tunnel roads */
-  var TUNP = null; function tunnels() { if (!TUNP) TUNP = getJ('seoul/tunnels.json').then(function (t) { RG.tunnels = JSON.parse(t); }).catch(function () { RG.tunnels = []; }); return TUNP; }
+  var TUNP = null; function tunnels() { if (!TUNP && RG.index && RG.index.fake) { RG.tunnels = []; TUNP = Promise.resolve(); } if (!TUNP) TUNP = getJ(MAP + 'tunnels.json').then(function (t) { RG.tunnels = JSON.parse(t); }).catch(function () { RG.tunnels = []; }); return TUNP; }
   /* and the road bridges (tools/korea_bridges.py, bridges.json: 국토교통부 전국교량표준데이터) */
-  var BRIP = null; function bridges() { if (!BRIP) BRIP = getJ('seoul/bridges.json').then(function (t) { RG.bridges = JSON.parse(t); }).catch(function () { RG.bridges = []; }); return BRIP; }
+  var BRIP = null; function bridges() { if (!BRIP && RG.index && RG.index.fake) { RG.bridges = []; BRIP = Promise.resolve(); } if (!BRIP) BRIP = getJ(MAP + 'bridges.json').then(function (t) { RG.bridges = JSON.parse(t); }).catch(function () { RG.bridges = []; }); return BRIP; }
   function tilesOf(ra) {
     return Promise.all(ra.want.map(function (t) { return getTile(t[0], t[1]); }).concat([coast(), tunnels(), bridges()])).then(function (tl) { tl = tl.slice(0, ra.want.length); tl.forEach(function (t, i) { if (t) t.__t = ra.want[i]; }); tl = tl.filter(Boolean);   /* (each tile knows where it is: its heights go into the region's grid) */ if (!tl.length) throw new Error('구역 데이터 없음');
       /* a big river is kept once, in w/<id>.json.gz; fetch each the region's tiles name */
       var ids = {}; tl.forEach(function (t) { ['water', 'islands'].forEach(function (k) { (t[k] || []).forEach(function (it) { if (it.f) ids[it.id] = 1; }); }); });
       (window.TM = window.TM || []).push(['tiles got', performance.now()]); var ks = Object.keys(ids), big = {};
-      return Promise.all(ks.map(function (id) { return cached('seoul/w/' + id + '.json').then(parse).then(function (p) { big[id] = p; }).catch(function () {}); }))
+      return Promise.all(ks.map(function (id) { return cached(MAP + 'w/' + id + '.json').then(parse).then(function (p) { big[id] = p; }).catch(function () {}); }))
         .then(function () { tl.forEach(function (t) { ['water', 'islands'].forEach(function (k) { (t[k] || []).forEach(function (it) { if (it.f) it.p = big[it.id]; }); t[k] = (t[k] || []).filter(function (it) { return !it.f || it.p; }); }); }); return tl; }); }); }
   RG.load(st);
   /* the tiles put together into the one block of data real.js reads, in the region's own metres (its corner at X0, Y0) */
@@ -78,7 +83,7 @@
   var GPK = { h: 'house', a: 'apartments', r: 'retail', o: 'office', s: 'school', i: 'industrial', w: 'warehouse', c: 'church', f: 'farm_auxiliary', y: 'yes' };   /* korea_bld.py's use letters, as OSM's building kinds */
   function build(tl, IX, X0, Y0) {
     var Wr = RG.n * RG.T, Hr = RG.n * RG.T, sh = function (p) { return [Math.round((p[0] - X0) * 10) / 10, Math.round((p[1] - Y0) * 10) / 10]; };
-    var nodes = {}, ways = {}, D = { name: '서울', w: Wr, h: Hr, pts: [], sig: [], roads: [], blds: [], parks: [], water: [], plazas: [], islands: [], walls: [], trees: [], monu: [], pois: [], stops: [], exits: [], restr: [], rails: [], woods: [], gb: [], credit: IX.credit, region: { X0: X0, Y0: Y0 } };
+    var nodes = {}, ways = {}, D = { name: IX.name || '서울', w: Wr, h: Hr, pts: [], sig: [], roads: [], blds: [], parks: [], water: [], plazas: [], islands: [], walls: [], trees: [], monu: [], pois: [], stops: [], exits: [], restr: [], rails: [], woods: [], gb: [], credit: IX.credit, region: { X0: X0, Y0: Y0 } };
     var arrows = [], lines = {}, rails = {}, sigs = {}, restr = {}, whole = { water: {}, islands: {} };
     tl.forEach(function (t) { var nd = t.nodes || {}; for (var k in nd) nodes[k] = nd[k]; (t.ways || []).forEach(function (w) { if (w.of == null) { ways[w.id] = w; return; } var W2 = ways[w.id]; if (!W2 || W2.of == null && !W2.part) { W2 = ways[w.id] = {}; for (var q in w) W2[q] = w[q]; W2.n = []; W2.part = 1; } for (var i = 0; i < w.n.length; i++) W2.n[w.of + i] = w.n[i]; });   /* a tile holds only its own stretch of a long road (from its index 'of' on); the stretches put back together, gaps left where no tile of the region has it */ (t.sig || []).forEach(function (s) { sigs[s] = 1; }); (t.restr || []).forEach(function (r) { restr[r.f + '>' + r.v + '>' + r.to + r.t] = r; });
       (t.blds || []).forEach(function (b) { b.p = b.p.map(sh); D.blds.push(b); }); ['parks', 'plazas'].forEach(function (k) { (t[k] || []).forEach(function (r) { D[k].push(r.map(sh)); }); });
@@ -158,7 +163,7 @@
   RG.provinceAt = function (x, y) { return RG.areasAt(x, y).filter(function (A) { return A.lv === 4; })[0] || null; };
   /* the taxi works in Seoul and Gyeonggi only; everywhere else is for the drive mode (an older index without provinces:
      everywhere) */
-  RG.taxiOK = function (x, y) { var IX = RG.index; if (!IX || !IX.areas || !IX.areas.some(function (A) { return A.lv === 4; })) return true; var P = RG.provinceAt(x, y); return !!P && /^(서울특별시|경기도)$/.test(P.nm); };
+  RG.taxiOK = function (x, y) { var IX = RG.index; if (IX && IX.fake) return true; if (!IX || !IX.areas || !IX.areas.some(function (A) { return A.lv === 4; })) return true; var P = RG.provinceAt(x, y); return !!P && /^(서울특별시|경기도)$/.test(P.nm); };
   RG.prefetch = function (x, y, a) { if (!RG.have) return; var ax = x + RG.X0 + Math.sin(a) * 250, ay = y + RG.Y0 - Math.cos(a) * 250, ra = regionAt(ax, ay);
     ra.want.forEach(function (t) { cached(tilePath(t[0], t[1])); });
     /* the region beyond the near edge (or edges, at a corner): 600 m past the taxi toward each edge within 700 m that it is heading for (350 m for the edge it has just come over: only if

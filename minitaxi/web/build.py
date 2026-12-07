@@ -24,8 +24,10 @@ if not art:
     shutil.copyfile(here / 'vendor' / 'Galmuri11-Bold.woff2', out.parent / 'Galmuri11-Bold.woff2')   # the pixel font (SIL OFL 1.1, vendor/Galmuri-OFL.md)
     shutil.copyfile(here / 'real' / 'real.js', out.parent / 'real.js')
     sd = out.parent / 'seoul'
-    if sd.exists(): shutil.rmtree(sd)
-    shutil.copytree(here / 'seoul', sd)   # Seoul's tiles (© OpenStreetMap contributors, ODbL; 서울특별시, 공공누리 1유형)
+    if sd.exists(): shutil.rmtree(sd)   # the real map's tiles: no longer shipped (0.70: the game is in the made-up 한빛시)
+    cd = out.parent / 'city'
+    if cd.exists(): shutil.rmtree(cd)
+    shutil.copytree(here / 'city', cd)   # 한빛시 (tools/fake_city.py)
 rh = (here / 'real' / 'real.html').read_text(encoding='utf-8')
 lib = '\n'.join('<script>\n%s\n</script>' % (here / 'src' / n).read_text(encoding='utf-8') for n in ('pix.js', 'cars.js'))
 own = '\n'.join('<script>\n%s\n</script>' % (here / 'real' / n).read_text(encoding='utf-8') for n in ('region.js', 'biz.js', 'sound.js', 'career.js', 'stars.js', 'drive.js', 'walk.js'))

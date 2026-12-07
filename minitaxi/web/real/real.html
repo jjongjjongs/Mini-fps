@@ -47,8 +47,9 @@
   .mbtn { display: block; width: 100%; margin: 6px 0; padding: 8px; font-size: 17px; border-radius: 6px; border: 3px solid #000; background: #e8913a; color: #1b1206; box-shadow: 3px 3px 0 #000; font-family: inherit; }
   .mbtn.alt { background: #2c323c; color: #f4efe2; } .mbtn:disabled { opacity: .5; } .sub { color: #b9b2a1; font-size: 13px; margin-bottom: 14px; }
   ul.notes { text-align: left; font-size: 13px; color: #b9b2a1; padding-left: 18px; } #u-prog { height: 10px; background: #333; border-radius: 3px; overflow: hidden; margin: 10px 0; } #u-fill { height: 100%; width: 0; background: #e8913a; }
+  #dmb { display: none !important; }   /* the country map (drive.js): the made-up city has none - the drive is a free drive round it */
 </style></head><body>
-<div id="info" class="chip"><b id="spd">0 km/h</b><span id="road">-</span><span id="city"> · 서울</span></div>
+<div id="info" class="chip"><b id="spd">0 km/h</b><span id="road">-</span><span id="city"> · 한빛시</span></div>
 <div id="toast" class="chip"></div>
 <button id="back" class="btn">❚❚ 메뉴</button><button id="cam" class="btn">운전석</button><button id="tod" class="btn">시간: 지금</button><button id="wx" class="btn">날씨: 맑음</button><button id="dmb" class="btn">전국 지도</button>
 <svg id="wheel" viewBox="-60 -60 120 120"><g id="wg"><circle r="51" fill="none" stroke="#2b2e36" stroke-width="12"/><circle r="56.5" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="1.5"/>
@@ -59,7 +60,7 @@
 <section id="s-title" class="scr" hidden><div class="tcard">
   <div class="thead"><div class="roof"><div class="t1">TAXI</div><div class="t2">미니 택시</div></div><div class="meterbox"><span class="lamp">빈차</span><span class="dig">9,600</span></div></div>
   <div class="check"></div>
-  <button id="go-cont" class="tbtn" hidden>이어서 운행</button><button id="go-new" class="tbtn alt">택시 운행 · 새로 시작</button><button id="go-drive" class="tbtn drive">드라이브 · 전국 어디든</button><button id="go-upd" class="tbtn dim" hidden>업데이트 확인</button>
+  <button id="go-cont" class="tbtn" hidden>이어서 운행</button><button id="go-new" class="tbtn alt">택시 운행 · 새로 시작</button><button id="go-drive" class="tbtn drive">드라이브 · 손님 없이 자유 주행</button><button id="go-upd" class="tbtn dim" hidden>업데이트 확인</button>
   <div class="check"></div>
   <div class="tsmall" id="up-state"></div>
   <span id="ver" hidden></span>

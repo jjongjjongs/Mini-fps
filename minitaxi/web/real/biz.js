@@ -20,7 +20,7 @@ window.RR = window.RR || {};
      구간; 광명시 is in Seoul's taxi zone (통합사업구역), so not outside), with the night surcharge at most 60 % together
      (서울시 교통분야 누리집 1659). Not marked: 위례신도시's shared zone is not marked - its part outside Seoul counts as outside */
   var ZONE = { 2297418: 1, 2409171: 1 };
-  function outside() { var t = RR.taxi, A = t && window.REGION && REGION.areaAt ? REGION.areaAt(t.x, t.y) : null; return !!(REGION && REGION.index && REGION.index.areas) && !(A && ZONE[A.id]); }
+  function outside() { var t = RR.taxi, A = t && window.REGION && REGION.areaAt ? REGION.areaAt(t.x, t.y) : null; return !!(REGION && REGION.index && REGION.index.areas) && !REGION.index.fake && !(A && ZONE[A.id]); }   /* (the made-up city: no city limits inside it) */
   function surcharge(min) { return Math.min(.6, night(min) + (outside() ? .2 : 0)); }
   function won(n) { return Math.round(n).toLocaleString('ko-KR') + '원'; }
   function load() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }
@@ -41,7 +41,7 @@ window.RR = window.RR || {};
   function titleLabels() { var s = load(); $('go-cont').hidden = !s; if (s) $('go-cont').textContent = '이어서 운행 · ' + won(s.money || 0); }
   titleLabels();
   var ready = function () { return window.RR && RR.ready; };
-  function setLoading() { setTimeout(fit, 0); var r = ready(); ['go-cont', 'go-new', 'go-drive'].forEach(function (id) { $(id).disabled = !r; $(id).style.opacity = r ? 1 : .55; }); if (!r) $('up-state').textContent = '서울 지도를 불러오는 중…'; else if ($('up-state').textContent === '서울 지도를 불러오는 중…') $('up-state').textContent = ''; }
+  function setLoading() { setTimeout(fit, 0); var r = ready(); ['go-cont', 'go-new', 'go-drive'].forEach(function (id) { $(id).disabled = !r; $(id).style.opacity = r ? 1 : .55; }); if (!r) $('up-state').textContent = '한빛시 지도를 불러오는 중…'; else if ($('up-state').textContent === '서울 지도를 불러오는 중…') $('up-state').textContent = ''; }
   function play() { if (!ready()) return; playing = true; show(null); RR.setCam(camPref()); RR.paused = false; save(); }
   /* two games on one map: 택시 운행 (passengers and the meter, in Seoul and Gyeonggi) and 드라이브 (no passengers, anywhere
      in the country) */
@@ -260,7 +260,7 @@ window.RR = window.RR || {};
         txt = (RR.mode === 'drive' && RR.drive && RR.drive.active() ? RR.drive.name() + ' · ' + dist(RR.drive.left()) : occ ? '목적지 ' + dest.nm + ' · ' + dist(left) : '손님 · ' + dist(left)) + (nxt && nxt.d - at < 400 ? ' · ' + dist(nxt.d - at) + ' 앞 ' + TURN[nxt.turn] : ''); }
       else if (occ && dest) txt = '목적지 ' + dest.nm + ' · 직선 ' + dist(Math.hypot(dest.x - t.x, dest.y - t.y));
       g.hidden = !txt; g.textContent = txt;
-      if (RR.mode === 'drive') { $('m-st').textContent = '드라이브'; $('m-st').className = 'st'; $('m-fare').textContent = (G.dkm || 0).toFixed(1) + ' km'; $('m-to').textContent = RR.drive && RR.drive.active() ? RR.drive.name() : '전국 지도에서 목적지를 고르세요'; } else {
+      if (RR.mode === 'drive') { $('m-st').textContent = '드라이브'; $('m-st').className = 'st'; $('m-fare').textContent = (G.dkm || 0).toFixed(1) + ' km'; $('m-to').textContent = RR.drive && RR.drive.active() ? RR.drive.name() : '손님 없이 자유롭게 달려요'; } else {
       $('m-st').textContent = occ ? '주행' + (outside() ? ' · 시계외' : night(clock()) ? ' · 할증' : '') : '빈차'; $('m-st').className = 'st' + (occ ? ' on' : ''); $('m-fare').textContent = occ ? won(Math.round(occ.fare / 100) * 100) : '-'; $('m-to').textContent = occ ? dest.nm : ''; }
       var cpm = RR.career.perMin(); $('money').textContent = won(G.money) + ' · 오늘 ' + G.todayTrips + '회' + (cpm ? ' · 회사 +' + won(cpm) + '/분' : ''); }
     miniT -= dt; if (miniT <= 0) { miniT = .2; drawMini(); } drawCab(); }

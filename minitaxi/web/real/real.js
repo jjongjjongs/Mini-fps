@@ -164,7 +164,7 @@ function* worldGen(bg) {
     RR.tunnelsAdded = made; })();
   var adj = {}; D.roads.forEach(function (r, ri) { for (var i = 0; i < r.n.length - 1; i++) { var a = r.n[i], b = r.n[i + 1]; if (a === b) continue; (adj[a] = adj[a] || []).push({ to: b, r: ri, fw: 1 }); (adj[b] = adj[b] || []).push({ to: a, r: ri, fw: 0 }); } });
   var sigSet = new Set(D.sig);
-  var key = function (n) { var e = adj[n]; if (!e || e.length !== 2) return true; var r0 = D.roads[e[0].r], r1 = D.roads[e[1].r]; return r0.k !== r1.k || r0.l !== r1.l || r0.o !== r1.o || (r0.o && e[0].fw === e[1].fw) || sigSet.has(n); };
+  var key = function (n) { var e = adj[n]; if (!e || e.length !== 2) return true; var r0 = D.roads[e[0].r], r1 = D.roads[e[1].r]; return r0.k !== r1.k || r0.l !== r1.l || r0.o !== r1.o || (r0.o && e[0].fw === e[1].fw) || !r0.br !== !r1.br || !r0.tn !== !r1.tn || sigSet.has(n); };   /* a bridge or a tunnel is its own segment, though it goes on as the same road (한빛시's bridges ran on from their avenues and were drawn as the avenue, on the water) */
   // chains between key nodes: a segment keeps the attributes of its first way, and runs the way that way's traffic goes
   var segs = [], seen = new Set();
   Object.keys(adj).forEach(function (k) { var n = +k; if (!key(n)) return; adj[n].forEach(function (e0) { var id = n + '>' + e0.to + '@' + e0.r; if (seen.has(id)) return;
