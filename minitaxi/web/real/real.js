@@ -1027,7 +1027,7 @@ var gates = []; segs.forEach(function (s) { if (!s.r.ban) return; [[s.A, false],
   function blocked(c, q0, q1) { var L = lenOf(c), W = c.wd || 1.86, B1 = obb(q1, L, W), B0 = obb(q0, L, W), gx = Math.floor(q1.x / 12), gy = Math.floor(q1.y / 12), bad = false;
     var test = function (O) { if (!hits(B1, O)) return; if (!hits(B0, O)) { bad = true; return; } if (Math.hypot(O.x - q1.x, O.y - q1.y) < Math.hypot(O.x - q0.x, O.y - q0.y)) bad = true; };   // already touching: only moving apart
     for (var a = -1; a <= 1 && !bad; a++) for (var b = -1; b <= 1 && !bad; b++) (cgrid[(gx + a) + ',' + (gy + b)] || []).forEach(function (o) { if (o !== c && o.q && !bad && !zOff(o.q.z, q1.z)) test(obb(o.q, lenOf(o), o.wd || 1.86)); });
-    if (!bad && !zOff(taxi.z, q1.z)) test({ x: taxi.x, y: taxi.y, ux: Math.sin(taxi.a), uy: -Math.cos(taxi.a), l: TL / 2, w: TW / 2 });
+    if (!bad && !RR.ghost && !zOff(taxi.z, q1.z)) test({ x: taxi.x, y: taxi.y, ux: Math.sin(taxi.a), uy: -Math.cos(taxi.a), l: TL / 2, w: TW / 2 });
     return bad; }
   /* (for tests) why a car is standing: what each of the rules above says about it right now */
   RR.why = function (c) { var p = c.p, rem = p.len - c.s, q0 = c.q || posOn(p, c.s), o = { id: c.id, at: [Math.round(q0.x), Math.round(q0.y)], on: p.kind, wait: Math.round(c.wait || 0), go: !!c.go, rem: +rem.toFixed(1) };
@@ -1061,7 +1061,7 @@ var gates = []; segs.forEach(function (s) { if (!s.r.ban) return; [[s.A, false],
       if (g2 != null) { if (g1 < -.5 && g2 < -.5) { if ((dx0 * q0.hx + dy0 * q0.hy) < 0) return; } else if (g2 < g1 - .8 || (Math.abs(g2 - g1) <= .8 && o.id < c.id)) {} else return; }   // the other yields
       ahead = Math.min(ahead, g1 - GAPB); });
     // the taxi in front
-    var q = posOn(p, c.s), ex = taxi.x - q.x, ey = taxi.y - q.y, al = ex * q.hx + ey * q.hy, lat = Math.abs(ex * q.hy - ey * q.hx); if (!zOff(taxi.z, q.z) && al > 0 && al < 40 && lat < 2.2) ahead = Math.min(ahead, al - (lenOf(c) + 4.8) / 2 - GAP0);
+    var q = posOn(p, c.s), ex = taxi.x - q.x, ey = taxi.y - q.y, al = ex * q.hx + ey * q.hy, lat = Math.abs(ex * q.hy - ey * q.hx); if (!RR.ghost && !zOff(taxi.z, q.z) && al > 0 && al < 40 && lat < 2.2) ahead = Math.min(ahead, al - (lenOf(c) + 4.8) / 2 - GAP0);
     /* the speed that still stops in time: ahead >= v x HEAD + v^2 / (2 DEC) */
     var a2 = Math.max(0, ahead), want = ahead < .3 ? 0 : Math.min(p.max * c.k, -DEC * HEAD + Math.sqrt(DEC * DEC * HEAD * HEAD + 2 * DEC * a2)); c.v += Math.max(-7 * dt, Math.min(2.2 * dt, want - c.v)); if (c.v < 0) c.v = 0;
     /* the last word, whatever the rules above decided: a car never moves its body into another's (or the taxi's). Its
@@ -1082,7 +1082,7 @@ var gates = []; segs.forEach(function (s) { if (!s.r.ban) return; [[s.A, false],
 
   // ---------- the taxi ----------
   var TL = MT.carSize('car', 'sedan').L, TW = MT.carSize('car', 'sedan').W, sigJs = junctions.filter(function (J) { return J.sig; });
-  function taxiStep(dt) {
+  function taxiStep(dt) { if (RR.ghost) { taxi.v = 0; return; }   /* the boss's room (biz.js): no taxi on the road - only its place, where the camera looks, so the traffic keeps round there */
     /* the garage's parts (career.js): pull, brakes, top speed; on a wet road the brakes lose a third, worn tyres more */
     var pf = RR.perf || {}, wet = 1 - (RR.rain || 0) * .35 * (pf.wet != null ? pf.wet : 1);
     var g = ground(taxi.x, taxi.y), max = g === 128 || taxi.onRoad ? 22 * (pf.top || 1) : 6;   /* (on a road the map of the land does not show: in a tunnel, up on a deck) */   // 80 km/h on the road, slowly off it
@@ -2140,7 +2140,7 @@ var gates = []; segs.forEach(function (s) { if (!s.r.ban) return; [[s.A, false],
       else { qt.setFromAxisAngle(up, Math.atan2(q.hx, q.hy)); mt.compose(new THR.Vector3(q.x, q.z || 0, q.y), qt, new THR.Vector3((c.wd || 1.86) / 1.8, c.kind === 'bus' ? 2 : 1, lenOf(c) / 4.5)); }   /* the far box the car's own size (it is drawn 1.8 x 4.5 m) */ carMesh.setMatrixAt(k, mt); }); carMesh.count = cars.length; carMesh.instanceMatrix.needsUpdate = true;
     /* from the driver's seat the taxi's body is not drawn, but its headlamps' light on the road ahead still is */
     if (RR.gateArms) { var gA = RR.mode === 'drive' ? 1.4 : 0; RR.gateArms.forEach(function (p) { p.rotation.z += (gA - p.rotation.z) * .08; }); }   /* 남산's barriers: up in the drive mode */
-    taxiMesh.visible = camMode !== 'free' || !!RR.showTaxi; var tch = taxiMesh.children; for (var ci = 0; ci < tch.length - 1; ci++) tch[ci].visible = camMode === 'chase' || !!RR.showTaxi;   /* showTaxi: tests' pictures */ tch[tch.length - 1].visible = !!RR.lightsOn; taxiMesh.position.set(taxi.x, taxi.z || 0, taxi.y); taxiMesh.rotation.order = 'YXZ'; taxiMesh.rotation.y = Math.atan2(-Math.sin(taxi.a), Math.cos(taxi.a)); taxiMesh.rotation.x = Math.atan(taxi.gr || 0);   /* (the slope under it, nose up when its front is higher, whichever way it moves) */
+    taxiMesh.visible = !RR.ghost && (camMode !== 'free' || !!RR.showTaxi); var tch = taxiMesh.children; for (var ci = 0; ci < tch.length - 1; ci++) tch[ci].visible = camMode === 'chase' || !!RR.showTaxi;   /* showTaxi: tests' pictures */ tch[tch.length - 1].visible = !!RR.lightsOn; taxiMesh.position.set(taxi.x, taxi.z || 0, taxi.y); taxiMesh.rotation.order = 'YXZ'; taxiMesh.rotation.y = Math.atan2(-Math.sin(taxi.a), Math.cos(taxi.a)); taxiMesh.rotation.x = Math.atan(taxi.gr || 0);   /* (the slope under it, nose up when its front is higher, whichever way it moves) */
     var so = RR.sunOff || [-120, 200, 90]; sun.position.set(taxi.x + so[0], so[1] + (taxi.z || 0), taxi.y + so[2]); sun.target.position.set(taxi.x, taxi.z || 0, taxi.y); if (RR.sky) RR.sky.position.set(cpos.x, 0, cpos.z);
     lightMs.forEach(function (l) { var st = lightFor(l.L, 0, T), ar = l.lamps.A ? lightFor(l.L, -1, T) : null; ['R', 'Y', 'G'].forEach(function (c) { var on = st === c || (c === 'Y' && ar === 'Y'); l.lamps[c].material = on ? RR.lightMats[c] : RR.offMats[c]; }); if (l.lamps.A) l.lamps.A.material = ar === 'G' ? RR.lightMats.A : RR.offMats.A; });
     var f1 = performance.now(); if (RR.bldStep) RR.bldStep(5);   /* the far buildings, 5 ms a frame */

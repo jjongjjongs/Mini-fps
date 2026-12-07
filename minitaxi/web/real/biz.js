@@ -67,7 +67,7 @@ window.RR = window.RR || {};
   var camPref = function () { return $('cam').textContent === '뒤에서' ? 'cab' : 'chase'; };
   /* the Android back key (MainActivity asks SV.back): out of a screen, else into the pause screen; on the title, let the app close */
   window.SV = window.SV || {};
-  SV.back = function () { if (BM.open) { bigClose(); return true; } if (RR.career && RR.career.isOpen()) { RR.career.close(); return true; } if (cur === 's-upd') { show(playing ? null : 's-title'); return true; } if (cur === 's-pause') { RR.paused = false; show(null); return true; } if (cur === 's-title') return false; if (playing) { openPause(); return true; } return false; };
+  SV.back = function () { if (BM.open) { bigClose(); return true; } if (TY.on && !(RR.career && RR.career.isOpen())) { boss(false); return true; } if (RR.career && RR.career.isOpen()) { RR.career.close(); return true; } if (cur === 's-upd') { show(playing ? null : 's-title'); return true; } if (cur === 's-pause') { RR.paused = false; show(null); return true; } if (cur === 's-title') return false; if (playing) { openPause(); return true; } return false; };
   document.addEventListener('visibilitychange', function () { if (document.hidden) { save(); if (playing && cur === null) openPause(); } });
 
   // the in-app update (Android: window.MiniUpdate; events come back through SV.upd.on) - as on the old title
@@ -94,7 +94,7 @@ window.RR = window.RR || {};
 
   // ---------- the save: money and progress, and where the taxi was (absolute metres in the Seoul tiles) ----------
   function save() { if (!ready() || RR.mode === 'drive') return;   /* a drive does not move the taxi's saved place */ var s = load() || {}; s.money = G.money; s.trips = G.trips; s.km = G.km; s.v = 4; delete s.career; delete s.fuel; if (RR.career) s.biz = RR.career.save();   /* the old game's working life is not kept */
-    var t = RR.taxi; s.pos = { x: t.x + REGION.X0, y: t.y + REGION.Y0, a: t.a }; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} }
+    var t = TY.on && TY.home ? TY.home : RR.taxi; s.pos = { x: t.x + REGION.X0, y: t.y + REGION.Y0, a: t.a };   /* (in the boss's room: where the taxi was left) */ try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} }
   setInterval(function () { if (playing) save(); }, 8000);
   /* the drive keeps its own place (the player asked: back where the last drive stopped), apart from the taxi's: every 3 s
      while driving, and on leaving for the title or the phone's home screen */
@@ -291,6 +291,7 @@ window.RR = window.RR || {};
     if (!playing) { cabC.hidden = true; titleA += dt * .12; RR.setCam('free'); RR.freeCam([t.x + Math.cos(titleA) * 16, 6, t.y + Math.sin(titleA) * 16], [t.x, 1.2, t.y]); return; }
     if (RR.paused) { cabC.hidden = true; return; }
     RR.career.tick(dt);
+    if (TY.on) { bossFrame(dt); return; }   /* the boss's room: no passengers, no driving */
     if (lightsWas !== null && !!RR.lightsOn !== lightsWas) toast(RR.lightsOn ? (RR.rain > .45 ? '비가 와서 전조등을 켰어요' : '어두워져서 전조등을 켰어요') : '밝아져서 전조등을 껐어요', 2.5); lightsWas = !!RR.lightsOn;
     /* hard braking with a passenger (over 6.5 m/s2 from above 18 km/h) loses a star or so */
     if (occ) { var dec = (lastV - t.v) / dt; harshT -= dt; if (dec > 6.5 && lastV > 5 && harshT <= 0) { occ.harsh++; harshT = 2; } } lastV = t.v;
@@ -325,6 +326,49 @@ window.RR = window.RR || {};
       $('m-st').textContent = occ ? '주행' + (outside() ? ' · 시계외' : night(clock()) ? ' · 할증' : '') : '빈차'; $('m-st').className = 'st' + (occ ? ' on' : ''); $('m-fare').textContent = occ ? won(Math.round(occ.fare / 100) * 100) : '-'; $('m-to').textContent = occ ? dest.nm : ''; }
       var cpm = RR.career.perMin(); $('money').textContent = won(G.money) + ' · 오늘 ' + G.todayTrips + '회' + (cpm ? ' · 회사 +' + won(cpm) + '/분' : ''); }
     miniT -= dt; if (miniT <= 0) { miniT = .2; drawMini(); } drawCab(); }
+  /* ---------- the boss's room (사장실, as in 0.15): no driving - the city from high above, the company's cars among the
+     traffic in its colours with their number and driver; a panel of every car (what it is doing now, its fares, the
+     company's day) where a tap follows that car; the fares as the drivers take them; time at x1, x3, x6 ---------- */
+  var TY = { on: false, follow: 0, cp: null, cl: null, labs: {} };
+  (function () { var st3 = document.createElement('style'); st3.textContent = 'body.boss .btn, body.boss #wheel, body.boss .pedal, body.boss #info, body.boss #meter, body.boss #money, body.boss #mini, body.boss #guide, body.boss #act, body.boss #cab, body.boss #horn { display: none !important; }'
+      + ' #ty { position: fixed; left: 0; top: 0; right: 0; bottom: 0; pointer-events: none; z-index: 6; } #ty > * { pointer-events: auto; }'
+      + ' #ty .top { position: absolute; left: calc(10px + env(safe-area-inset-left)); top: 8px; font-size: 14px; padding: 6px 10px; background: rgba(16,19,25,.85); border: 2px solid #000; border-radius: 6px; }'
+      + ' #ty .side { position: absolute; right: calc(8px + env(safe-area-inset-right)); top: 8px; bottom: 8px; width: min(290px, 40vw); background: rgba(16,19,25,.9); border: 3px solid #000; border-radius: 6px; padding: 8px; overflow-y: auto; }'
+      + ' #ty h3 { margin: 0 0 4px; font-size: 15px; color: #f2a531; } #ty .car { padding: 6px; border-bottom: 1px solid #2a2f38; font-size: 13px; cursor: pointer; } #ty .car.on { background: #2b2414; outline: 2px solid #f2a531; }'
+      + ' #ty .car .st { font-size: 11px; color: #9aa3ad; margin-top: 2px; } #ty .feed { position: absolute; left: calc(10px + env(safe-area-inset-left)); bottom: 62px; font-size: 13px; line-height: 1.6; color: #ffd27a; text-shadow: 1px 1px 0 #000, -1px -1px 0 #000; max-width: 52vw; }'
+      + ' #ty .bot { position: absolute; left: calc(10px + env(safe-area-inset-left)); bottom: 10px; display: flex; gap: 6px; } #ty .bot button { font: inherit; font-size: 13px; padding: 8px 10px; border: 2px solid #000; border-radius: 5px; background: #2a2f38; color: #eee; } #ty .bot button.on { background: #f2a531; color: #111; }';
+    document.head.appendChild(st3); document.body.insertAdjacentHTML('beforeend', '<div id="ty" hidden><div class="top" id="ty-top"></div><div class="side" id="ty-side"></div><div class="feed" id="ty-feed"></div><div class="bot" id="ty-bot"></div></div>');
+    var bot = $('ty-bot'); [[1, '▶ ×1'], [3, '▶▶ ×3'], [6, '▶▶▶ ×6']].forEach(function (q) { var b = document.createElement('button'); b.textContent = q[1]; b.dataset.sp = q[0]; b.addEventListener('click', function () { RR.career.speed(q[0]); }); bot.appendChild(b); });
+    var mg = document.createElement('button'); mg.textContent = '회사 관리'; mg.addEventListener('click', function () { boss(false, true); TY.ret = true; RR.paused = true; show(null); document.body.classList.add('ingar'); RR.career.open('co'); }); bot.appendChild(mg);
+    var dv = document.createElement('button'); dv.textContent = '운전석으로'; dv.addEventListener('click', function () { boss(false); }); bot.appendChild(dv); })();
+  function boss(on, keepSpeed) { var t = RR.taxi; if (on === TY.on) return; if (on && (!RR.career.company() || occ)) { toast(occ ? '손님을 모시는 중에는 사장실에 갈 수 없어요' : '택시회사를 세우면 사장실이 열려요', 3); return; }
+    TY.on = on; document.body.classList.toggle('boss', on); $('ty').hidden = !on;
+    if (on) { TY.home = { x: t.x, y: t.y, z: t.z, a: t.a }; RR.ghost = true; clearFares(); clearRoute(); destMark(null); navMk = null; TY.follow = 0; TY.cp = null; RR.paused = false; show(null); RR.setCam('free'); }
+    else { RR.ghost = false; if (TY.home) { t.x = TY.home.x; t.y = TY.home.y; t.z = TY.home.z; t.a = TY.home.a; t.v = 0; } if (!keepSpeed) RR.career.speed(1); Object.keys(TY.labs).forEach(function (k) { RR.scene().remove(TY.labs[k]); }); TY.labs = {}; RR.setCam(camPref()); save(); } }
+  function label(no, name) { var c = document.createElement('canvas'), x = c.getContext('2d'), s = no + '호차 ' + name; x.font = '700 26px Galmuri11, sans-serif'; var w = Math.ceil(x.measureText(s).width) + 20; c.width = w; c.height = 46;
+    x.fillStyle = '#e8762c'; x.fillRect(0, 0, w, 36); x.beginPath(); x.moveTo(w / 2 - 8, 36); x.lineTo(w / 2 + 8, 36); x.lineTo(w / 2, 46); x.fill(); x.font = '700 26px Galmuri11, sans-serif'; x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.fillText(s, 10, 19);
+    var sp = new THR.Sprite(new THR.SpriteMaterial({ map: new THR.CanvasTexture(c), depthTest: false, fog: false })); sp.scale.set(w / 46 * 2.6, 2.6, 1); sp.center.set(.5, 0); sp.renderOrder = 9; return sp; }
+  function bossFrame(dt) { var t = RR.taxi, co = RR.career.company(); if (!co) { boss(false); return; }
+    var cars = (RR.cars || []).filter(function (c) { return c.coCar && c.q; }), byNo = {}; cars.forEach(function (c) { byNo[c.coNo] = c; });
+    /* the labels over the company's cars */
+    var seen = {}; cars.forEach(function (c) { var d = co.fleet[c.coNo - 1]; if (!d) return; var key = c.coNo + d.name; seen[key] = 1; var L = TY.labs[key]; if (!L) { L = TY.labs[key] = label(c.coNo, d.name); RR.scene().add(L); } L.position.set(c.q.x, (c.q.z || 0) + 3.2, c.q.y); });
+    Object.keys(TY.labs).forEach(function (k) { if (!seen[k]) { RR.scene().remove(TY.labs[k]); delete TY.labs[k]; } });
+    /* the camera: high behind the followed car, or over the depot; the (unseen) taxi goes with it, so the traffic is round there */
+    var f = TY.follow && byNo[TY.follow], dp = RR.career.depot(), tx, ty, tz, h;
+    if (f) { tx = f.q.x; ty = f.q.y; tz = f.q.z || 0; h = 42; } else { tx = dp.x; ty = dp.y; tz = RR.TH ? RR.TH(dp.x, dp.y) : 0; h = 110; }
+    var P = [tx - h * .35, tz + h, ty + h * .75], L2 = [tx, tz, ty], k = TY.cp ? Math.min(1, dt * 2.5) : 1; TY.cp = TY.cp ? TY.cp.map(function (v, i) { return v + (P[i] - v) * k; }) : P; TY.cl = TY.cl ? TY.cl.map(function (v, i) { return v + (L2[i] - v) * k; }) : L2;
+    RR.setCam('free'); RR.freeCam(TY.cp, TY.cl); t.x = tx; t.y = ty; t.z = tz;
+    /* the panel, the fares, the speed */
+    guideT -= dt; if (guideT > 0) return; guideT = .25;
+    var fl = co.fleet, ride = fl.filter(function (c) { return c.st === 'ride'; }).length, fares0 = fl.reduce(function (a, c) { return a + (c.fares || 0); }, 0);
+    $('ty-top').innerHTML = '사장실 · ' + co.name + ' · 가진 돈 <b style="color:#ffd23a">' + won(G.money) + '</b>';
+    var html = '<h3>' + co.name + '</h3><div style="font-size:12px;margin-bottom:6px">차 ' + fl.length + '대 · 지금 ' + ride + '대 손님 태움 · 받은 요금 ' + won(fares0) + ' · 1분에 약 <b style="color:#7fe08a">' + won(RR.career.perMin()) + '</b></div>'
+      + '<div class="car' + (TY.follow ? '' : ' on') + '" data-no="0"><b>차고지 위에서 보기</b><div class="st">' + dp.nm + '</div></div>';
+    fl.forEach(function (c) { var col = c.st === 'ride' ? '#7fe08a' : c.st === 'rest' ? '#b9b2a1' : '#ffd23a';
+      html += '<div class="car' + (TY.follow === c.no ? ' on' : '') + '" data-no="' + c.no + '"><b>' + c.no + '호차</b> ' + c.name + ' ★' + c.rate.toFixed(1) + '<div class="st"><b style="color:' + col + '">' + RR.career.status(c) + '</b><br>운행 ' + (c.trips || 0) + '회 · 받은 요금 ' + won(c.fares || 0) + (byNo[c.no] ? ' · <span style="color:#ffd0a0">누르면 따라가요</span>' : ' · 멀리 있어요') + '</div></div>'; });
+    var side = $('ty-side'); if (side._h !== html) { side._h = html; side.innerHTML = html; side.querySelectorAll('.car').forEach(function (r) { r.addEventListener('click', function () { var no = +r.dataset.no; if (no && !byNo[no]) { toast(no + '호차는 지금 멀리 있어요 · 가까운 차를 골라 보세요', 2.5); return; } TY.follow = TY.follow === no ? 0 : no; TY.cp = TY.cp; }); }); }
+    $('ty-feed').innerHTML = RR.career.feed().slice(0, 4).map(function (e, i) { return '<div style="opacity:' + (1 - i * .2) + '">' + e.s + '</div>'; }).join('');
+    $('ty-bot').querySelectorAll('button[data-sp]').forEach(function (b) { b.className = +b.dataset.sp === RR.career.speed() ? 'on' : ''; }); }
   function dist(m) { return m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.round(m / 10) * 10 + ' m'; }
   function progress(t) { var ln = route.line, best = route.at, bd = 1e9; for (var i = Math.max(0, route.at - 10); i < Math.min(ln.length, route.at + 60); i++) { var d = Math.hypot(ln[i][0] - t.x, ln[i][1] - t.y); if (d < bd) { bd = d; best = i; } } route.at = best; route.off = bd; return route.cum[best]; }
   function offRoute(t) { progress(t); if (route.off > 22) { route.at = 0; var ln = route.line, bd = 1e9; for (var i = 0; i < ln.length; i++) { var d = Math.hypot(ln[i][0] - t.x, ln[i][1] - t.y); if (d < bd) { bd = d; route.at = i; } } route.off = bd; } return route.off > 22; }   /* lost the place on it: look along all of it before giving it up */
@@ -352,5 +396,5 @@ window.RR = window.RR || {};
   addEventListener('keydown', function (e) { if (e.key === 'h' && !e.repeat) RR.audio && RR.audio.horn(true); }); addEventListener('keyup', function (e) { if (e.key === 'h') RR.audio && RR.audio.horn(false); });
   var sndLabel = function () { $('p-snd').textContent = '소리 · ' + (!RR.audio || RR.audio.isOn() ? '켬' : '끔'); }; setTimeout(sndLabel, 0);
   $('p-snd').addEventListener('click', function () { if (RR.audio) { RR.audio.setOn(!RR.audio.isOn()); sndLabel(); } });
-  RR.biz = { _pickDest: function (f) { if (!groups) buildGroups(); return pickDest(f); }, save: function () { save(); }, back: function () { document.body.classList.remove('ingar'); openPause(); }, plainCost: function (v) { plainCost = v; }, findRoute: function (a, b) { if (!groups) buildGroups(); return findRoute(a, b); }, nearLane: function (x, y, hx, hy, r) { if (!groups) buildGroups(); return nearLane(x, y, hx, hy, r); }, pickDest: function (p) { return pickDest(p); }, G: G, fares: function () { return fares; }, occ: function () { return occ; }, route: function () { return route; }, dest: function () { return dest; }, nav: function () { return nav; }, navTo: function (d) { navTo(d); }, play: play, board: board };
+  RR.biz = { _pickDest: function (f) { if (!groups) buildGroups(); return pickDest(f); }, save: function () { save(); }, back: function () { document.body.classList.remove('ingar'); if (TY.ret) { TY.ret = false; RR.paused = false; boss(true); return; } openPause(); }, plainCost: function (v) { plainCost = v; }, findRoute: function (a, b) { if (!groups) buildGroups(); return findRoute(a, b); }, nearLane: function (x, y, hx, hy, r) { if (!groups) buildGroups(); return nearLane(x, y, hx, hy, r); }, pickDest: function (p) { return pickDest(p); }, G: G, fares: function () { return fares; }, occ: function () { return occ; }, route: function () { return route; }, dest: function () { return dest; }, nav: function () { return nav; }, navTo: function (d) { navTo(d); }, boss: function (on) { boss(on); }, bossOn: function () { return TY.on; }, bossFollow: function (n) { TY.follow = n; }, play: play, board: board };
 })();
